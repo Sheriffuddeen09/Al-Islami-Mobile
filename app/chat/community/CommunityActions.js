@@ -1,7 +1,29 @@
+
 import { useState } from "react";
-import { BellOff, Delete, EyeOff, Link2, LogOut, Search, Shield, Trash, UserCircle, Vote } from "lucide-react";
-import toast from "react-hot-toast";
+
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+
+import {
+  Search,
+  UserCircle,
+  Vote,
+  Link2,
+  Shield,
+  LogOut,
+  Trash2,
+  X,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
+
 import AddCommunityMemberModal from "./AddCommunityMemberModal";
 import RemoveCommunityMemberModal from "./RemoveCommunityMemberModal";
 import CommunitySearch from "./CommunitySearch";
@@ -21,7 +43,9 @@ export default function CommunityActions({
   setCommunityMessages,
   isAdmin,
   authUser,
-  setMessages, onBack, communityMessagesCache
+  setMessages,
+  onBack,
+  communityMessagesCache,
 }) {
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [selectedCommunity, setSelectedCommunity] = useState(null);
@@ -31,418 +55,402 @@ export default function CommunityActions({
   const [showAddModal, setShowAddModal] = useState(false);
   const [showPollVotingModal, setShowPollVotingModal] = useState(false);
   const [showRemoveModal, setShowRemoveModal] = useState(false);
-  const [showCommunitySearchModal, setShowCommunitySearchModal] = useState(false);
+  const [showCommunitySearchModal, setShowCommunitySearchModal] =
+    useState(false);
   const [communityClearMessage, setCommunityClearMessage] = useState(false);
   const [communityDeleteMessage, setCommunityDeleteMessage] = useState(false);
-  const [adminCommunityDeleteMessage, setAdminCommunityDeleteMessage] = useState(false);
+  const [adminCommunityDeleteMessage, setAdminCommunityDeleteMessage] =
+    useState(false);
   const [showInviteModal, setShowInviteModal] = useState(false);
-  const [showReportCommunityModal, setShowReportCommunityModal] = useState(false);
+  const [showReportCommunityModal, setShowReportCommunityModal] =
+    useState(false);
 
-
-      
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
+  const colors = [
+    "#f87171",
+    "#60a5fa",
+    "#4ade80",
+    "#c084fc",
+    "#f472b6",
+    "#facc15",
+    "#fb923c",
+    "#818cf8",
+    "#2dd4bf",
+    "#22d3ee",
+    "#34d399",
+    "#a3e635",
+    "#fbbf24",
+    "#fb7185",
+    "#e879f9",
+    "#a78bfa",
+    "#38bdf8",
+    "#94a3b8",
+    "#9ca3af",
+    "#a1a1aa",
+    "#a8a29e",
+    "#a3a3a3",
+    "#ef4444",
+    "#3b82f6",
+  ];
 
   const getColor = (name = "") => {
-    const index = name.charCodeAt(0) % colors.length;
+    const index =
+      (name.charCodeAt(0) || 0) % colors.length;
+
     return colors[index];
   };
 
   const getInitial = (name) => {
     if (!name) return "?";
     return name.charAt(0).toUpperCase();
-  }; 
+  };
 
-const members = activeCommunity?.members || [];
+  const members = activeCommunity?.members || [];
 
-  
-
-  const handleUnfollowCommunity =
-  async (community) => {
+  // UNFOLLOW COMMUNITY
+  const handleUnfollowCommunity = async (selected) => {
+    if (!selected?.id || unfollowLoading !== null) return;
 
     try {
-
-      setUnfollowLoading(
-        community.id
-      );
+      setUnfollowLoading(selected.id);
 
       await api.post(
-        `/api/communities/${community.id}/unfollow`
+        `/api/communities/${selected.id}/unfollow`
       );
 
-      setCommunities(prev =>
-        prev.filter(
-          c => c.id !== community.id
-        )
+      setCommunities((prev) =>
+        prev.filter((item) => item.id !== selected.id)
       );
 
-      setExploreCommunities(prev => [
-
+      setExploreCommunities?.((prev) => [
         {
-          ...community,
-          membership_status:
-            "left",
+          ...selected,
+          membership_status: "left",
         },
-
-        ...prev,
-
+        ...prev.filter((item) => item.id !== selected.id),
       ]);
 
       if (
-        activeCommunity?.id ===
-        community.id
+        Number(activeCommunity?.id) === Number(selected.id)
       ) {
-
-        setActiveCommunity(
-          null
-        );
-
-        setCommunityMessages(
-          []
-        );
-
+        setActiveCommunity(null);
+        setCommunityMessages([]);
       }
 
-      setShowLeaveModal(
-        false
-      );
+      setShowLeaveModal(false);
+      setSelectedCommunity(null);
 
-      setSelectedCommunity(
-        null
-      );
-
-      toast.success(
-        `You unfollowed ${community.community_name}.`
-      );
-
-    } catch (err) {
-
+      Toast.show({
+        type: "success",
+        text1: `You unfollowed ${selected.community_name}.`,
+      });
+    } catch (error) {
       console.error(
-        "Failed to unfollow",
-        err
+        "Failed to unfollow:",
+        error.response?.data || error
       );
 
-      toast.error(
-        "Failed to unfollow community.",
-        "error"
-      );
-
+      Toast.show({
+        type: "error",
+        text1: "Failed to unfollow community.",
+      });
     } finally {
-
-      setUnfollowLoading(
-        null
-      );
-
+      setUnfollowLoading(null);
     }
-
   };
 
   return (
-    <>
-      {/* MENU BUTTON */}
+    <View className="w-full">
 
-        
+      {/* MENU BUTTONS */}
+
+      <MenuButton
+        label="Search"
+        icon={Search}
+        onPress={() => setShowCommunitySearchModal(true)}
+      />
+
+      {isAdmin && (
         <MenuButton
-            label= "Search"
-            icon= {Search}
-            onClick= {() => {
-              setShowCommunitySearchModal(true);
-            }}
-      />
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Add Member to Channel"
-            icon= {UserCircle}
-            onClick= {() => {
-              setShowAddModal(true);
-            }}
-      />
-      }
+          label="Add Member to Channel"
+          icon={UserCircle}
+          onPress={() => setShowAddModal(true)}
+        />
+      )}
 
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Poll Voting"
-            icon= {Vote}
-            onClick= {() => {
-              setShowPollVotingModal(true);
-            }}
-      />
-      }
+      {isAdmin && (
+        <MenuButton
+          label="Poll Voting"
+          icon={Vote}
+          onPress={() => setShowPollVotingModal(true)}
+        />
+      )}
 
-      {
-        !isAdmin &&
-      <MenuButton
-            label= "Report Channel"
-            icon= {UserCircle}
-            onClick= {() => {
-              setShowReportCommunityModal(true);
-            }}
-      />
-      }
+      {!isAdmin && (
+        <MenuButton
+          label="Report Channel"
+          icon={UserCircle}
+          onPress={() => setShowReportCommunityModal(true)}
+        />
+      )}
 
-  
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Invite Via Link"
-            icon= {Link2}
-            onClick= {() => {
-              setShowInviteModal(true);
-            }}
-      />
-      }
+      {isAdmin && (
+        <MenuButton
+          label="Invite Via Link"
+          icon={Link2}
+          onPress={() => setShowInviteModal(true)}
+        />
+      )}
 
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Remove Member in Channel"
-            icon= {Shield}
-            onClick= {() => {
-              setShowRemoveModal(true);
-            }}
-      />
-      }
-{/*  */}
-      {
-        !isAdmin &&
-      <MenuButton
-            label= "Unfollow Channel"
-            icon= {LogOut}
-            onClick= {() => {
-              setSelectedCommunity(community);
-              setShowLeaveModal(true);
-            }}
-      />
-      }
+      {isAdmin && (
+        <MenuButton
+          label="Remove Member in Channel"
+          icon={Shield}
+          onPress={() => setShowRemoveModal(true)}
+        />
+      )}
 
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Clear Channel Message"
-            icon= {Delete}
-            onClick= {() => {
-              setCommunityClearMessage(true);
-            }}
-      />
-      }
+      {!isAdmin && (
+        <MenuButton
+          label="Unfollow Channel"
+          icon={LogOut}
+          onPress={() => {
+            setSelectedCommunity(community);
+            setShowLeaveModal(true);
+          }}
+        />
+      )}
 
-      {
-        !isAdmin &&
-      <MenuButton
-            label= "Delete Channel"
-            icon= {Trash}
-            onClick= {() => {
-              setCommunityDeleteMessage(true);
-            }}
-      />
-      }
+      {isAdmin && (
+        <MenuButton
+          label="Clear Channel Message"
+          icon={Trash2}
+          onPress={() => setCommunityClearMessage(true)}
+        />
+      )}
 
-      {
-        isAdmin &&
-      <MenuButton
-            label= "Delete Channel"
-            icon= {Trash}
-            onClick= {() => {
-              setAdminCommunityDeleteMessage(true);
-            }}
-      />
-      }
+      {!isAdmin && (
+        <MenuButton
+          label="Delete Channel"
+          icon={Trash2}
+          onPress={() => setCommunityDeleteMessage(true)}
+        />
+      )}
 
-      {/* MODAL */}
-      {showLeaveModal && selectedCommunity && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-sm rounded-2xl bg-white text-center p-6">
+      {isAdmin && (
+        <MenuButton
+          label="Delete Channel"
+          icon={Trash2}
+          onPress={() => setAdminCommunityDeleteMessage(true)}
+        />
+      )}
 
-            <h2 className="text-lg text-black font-semibold">
-              Unfollow Channel?
-            </h2>
+      {/* UNFOLLOW CONFIRMATION */}
 
-            <p className="mt-2 text-sm text-gray-800">
-              You will stop receiving updates from{" "}
-              <span className="font-semibold">
-                {selectedCommunity.community_name}
-              </span>.
-              You can follow it again later from Explore.
-            </p>
+      <Modal
+        visible={showLeaveModal && !!selectedCommunity}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (unfollowLoading === null) {
+            setShowLeaveModal(false);
+            setSelectedCommunity(null);
+          }
+        }}
+      >
+        <View className="flex-1 bg-black/60 justify-center items-center px-5">
+          <View className="bg-white w-full max-w-sm rounded-2xl p-6">
 
-            <div className="mt-6 flex justify-end gap-3">
+            <View className="flex-row justify-between items-center">
+              <Text className="text-lg text-gray-900 font-bold">
+                Unfollow Channel?
+              </Text>
 
-              {/* CANCEL */}
-              <button
-                onClick={() => {
+              <Pressable
+                disabled={unfollowLoading !== null}
+                onPress={() => {
                   setShowLeaveModal(false);
                   setSelectedCommunity(null);
                 }}
-                className="px-4 py-2 rounded-lg text-black border border-gray-800"
               >
-                Cancel
-              </button>
+                <X size={21} color="#6b7280" />
+              </Pressable>
+            </View>
+
+            <Text className="mt-3 text-sm text-gray-600 leading-6">
+              You will stop receiving updates from{" "}
+              <Text className="font-bold text-gray-900">
+                {selectedCommunity?.community_name}
+              </Text>
+              . You can follow it again later from Explore.
+            </Text>
+
+            <View className="mt-6 flex-row justify-end gap-3">
+
+              {/* CANCEL */}
+              <Pressable
+                disabled={unfollowLoading !== null}
+                onPress={() => {
+                  setShowLeaveModal(false);
+                  setSelectedCommunity(null);
+                }}
+                className="px-4 py-3 rounded-lg border border-gray-300"
+              >
+                <Text className="text-gray-800 font-semibold">
+                  Cancel
+                </Text>
+              </Pressable>
 
               {/* CONFIRM */}
-              <button
-                onClick={() =>
+              <Pressable
+                onPress={() =>
                   handleUnfollowCommunity(selectedCommunity)
                 }
-                disabled={
-                  unfollowLoading === selectedCommunity.id
-                }
-                className="px-4 py-2 rounded-lg bg-red-600 text-white disabled:opacity-50"
+                disabled={unfollowLoading !== null}
+                className={`px-4 py-3 rounded-lg min-w-[125px] items-center justify-center ${
+                  unfollowLoading === selectedCommunity?.id
+                    ? "bg-red-400"
+                    : "bg-red-600"
+                }`}
               >
-                {unfollowLoading === selectedCommunity.id
-                  ? "Leaving"
-                  : "Leave Channel"}
-              </button>
+                {unfollowLoading === selectedCommunity?.id ? (
+                  <View className="flex-row items-center gap-2">
+                    <ActivityIndicator
+                      size="small"
+                      color="white"
+                    />
+                    <Text className="text-white font-semibold">
+                      Leaving
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-white font-semibold">
+                    Leave Channel
+                  </Text>
+                )}
+              </Pressable>
 
-            </div>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
-          </div>
-        </div>
+      {/* ADD MEMBER */}
+      {showAddModal && (
+        <AddCommunityMemberModal
+          communityId={activeCommunity?.id}
+          onClose={() => setShowAddModal(false)}
+          setActiveCommunity={setActiveCommunity}
+        />
       )}
-    {
-      showAddModal &&(
-      <AddCommunityMemberModal 
-       communityId={activeCommunity.id}
-       onClose={() =>setShowAddModal(false)}
-       setActiveCommunity={setActiveCommunity}
-      />)
-    }
 
-    {
-      showRemoveModal &&
-      <RemoveCommunityMemberModal
-      chat={activeCommunity}
-       onClose={() =>setShowRemoveModal(false)}
-      currentUserId={authUser.id}
-      setActiveCommunity={setActiveCommunity}
-      />
-    }
-
-    {showCommunitySearchModal && (
-          <CommunitySearch
-            members={members}
-            getColor={getColor}
-            getInitial={getInitial}
-            showCommunitySearchModal={showCommunitySearchModal} 
-            setShowCommunitySearchModal={setShowCommunitySearchModal}
-    
-          />
-    
-    )}
-
-     {showReportCommunityModal && (
-      
-          <ReportCommunityModal
-            community={activeCommunity}
-            onClose={() => setShowReportCommunityModal(false)}
-          />
-      
+      {/* REMOVE MEMBER */}
+      {showRemoveModal && (
+        <RemoveCommunityMemberModal
+          chat={activeCommunity}
+          onClose={() => setShowRemoveModal(false)}
+          currentUserId={authUser?.id}
+          setActiveCommunity={setActiveCommunity}
+        />
       )}
-    
-    {communityClearMessage && (
-            <ClearCommunityModal
-              communityId={activeCommunity?.id}
-              onClose={() => setCommunityClearMessage(false)}
-              onCleared={() => setMessages([])}
-            />
-          )}
-   
 
-        
-        
-        {communityDeleteMessage && (
-                  <DeleteCommunityModal
-                    community={activeCommunity}
-                    onClose={() => setCommunityDeleteMessage(false)}
-                    setCommunities={setCommunities}
-                    setActiveCommunity={setActiveCommunity}
-                  />
-              )}
+      {/* COMMUNITY SEARCH */}
+      {showCommunitySearchModal && (
+        <CommunitySearch
+          members={members}
+          getColor={getColor}
+          getInitial={getInitial}
+          showCommunitySearchModal={showCommunitySearchModal}
+          setShowCommunitySearchModal={setShowCommunitySearchModal}
+        />
+      )}
 
-              
-              {showInviteModal && (
-                      <InviteViaLinkModal
-                        community={activeCommunity}
-                        onClose={() => setShowInviteModal(false)}
-                      />
-                    )}
-              
+      {/* REPORT COMMUNITY */}
+      {showReportCommunityModal && (
+        <ReportCommunityModal
+          community={activeCommunity}
+          onClose={() => setShowReportCommunityModal(false)}
+        />
+      )}
 
-        {adminCommunityDeleteMessage && (
-                  <AdminDeleteCommunityModal
-                    activeCommunity={activeCommunity}
-                    onClose={() => setAdminCommunityDeleteMessage(false)}
-                    setCommunities={setCommunities}
-                    setActiveCommunity={setActiveCommunity}
-                  />
-              )}
+      {/* CLEAR COMMUNITY */}
+      {communityClearMessage && (
+        <ClearCommunityModal
+          communityId={activeCommunity?.id}
+          onClose={() => setCommunityClearMessage(false)}
+          onCleared={() => setMessages([])}
+        />
+      )}
 
-       {
-          showPollVotingModal &&
-          <PollVotingModal
+      {/* DELETE COMMUNITY */}
+      {communityDeleteMessage && (
+        <DeleteCommunityModal
+          community={activeCommunity}
+          onClose={() => setCommunityDeleteMessage(false)}
+          setCommunities={setCommunities}
+          setActiveCommunity={setActiveCommunity}
+        />
+      )}
+
+      {/* INVITE VIA LINK */}
+      {showInviteModal && (
+        <InviteViaLinkModal
+          community={activeCommunity}
+          onClose={() => setShowInviteModal(false)}
+        />
+      )}
+
+      {/* ADMIN DELETE COMMUNITY */}
+      {adminCommunityDeleteMessage && (
+        <AdminDeleteCommunityModal
+          activeCommunity={activeCommunity}
+          onClose={() => setAdminCommunityDeleteMessage(false)}
+          setCommunities={setCommunities}
+          setActiveCommunity={setActiveCommunity}
+        />
+      )}
+
+      {/* POLL VOTING */}
+      {showPollVotingModal && (
+        <PollVotingModal
           community={activeCommunity}
           setMessages={setMessages}
-          onClose={()=> setShowPollVotingModal(false)}
+          onClose={() => setShowPollVotingModal(false)}
           onBack={onBack}
           communityMessagesCache={communityMessagesCache}
           activeCommunity={activeCommunity}
           setCommunityMessages={setCommunityMessages}
-          />
+        />
+      )}
 
-      }
-
-    </>
+    </View>
   );
-
-  
 }
 
+
+// REUSABLE MENU BUTTON
 function MenuButton({
   label,
-  onClick,
+  onPress,
   icon: Icon,
 }) {
   return (
-    <button
-      onClick={onClick}
-      className={`
-        w-full flex items-center justify-between
-        px-4 py-3 rounded-xl
-        gap- lg:px-4 md:px-10
-        transition-all duration-200
-        hover:bg-gray-500 hover:text-white
-      `}
+    <Pressable
+      onPress={onPress}
+      className="w-full flex-row items-center justify-between px-4 py-3 rounded-xl active:bg-gray-700"
     >
-      <div className="flex items-center gap-3">
-        {Icon && <Icon size={25} />}
-        <span className="font-medium text-[16px">{label}</span>
-      </div>
-    </button>
+      <View className="flex-row items-center gap-3">
+        {Icon && (
+          <Icon
+            size={25}
+            color="currentColor"
+          />
+        )}
+
+        <Text className="font-medium text-base text-gray-900">
+          {label}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
-

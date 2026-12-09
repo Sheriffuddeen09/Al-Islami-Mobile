@@ -1,6 +1,17 @@
+
 import { useMemo, useState } from "react";
-import { Search } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  Modal,
+  FlatList,
+} from "react-native";
+
+import { Search, X, Users } from "lucide-react-native";
+import { useRouter } from "expo-router";
 
 export default function CommunitySearch({
   members = [],
@@ -10,103 +21,151 @@ export default function CommunitySearch({
   setShowCommunitySearchModal,
 }) {
   const [searchTerm, setSearchTerm] = useState("");
-  const navigate = useNavigate();
 
-  // 🔍 FILTER COMMUNITIES
+  const router = useRouter();
+
+  // FILTER MEMBERS
   const filteredCommunities = useMemo(() => {
-    if (!searchTerm) return members;
+    if (!searchTerm.trim()) return members;
 
-    return members.filter((community) => {
-      const name = `${community.name || ""}`.toLowerCase();
-      return name.includes(searchTerm.toLowerCase());
+    return members.filter((member) => {
+      const name = `${member.first_name || ""} ${
+        member.last_name || ""
+      }`.toLowerCase();
+
+      return name.includes(searchTerm.toLowerCase().trim());
     });
   }, [searchTerm, members]);
 
+  const closeModal = () => {
+    setShowCommunitySearchModal(false);
+    setSearchTerm("");
+  };
+
+  const viewProfile = (member) => {
+    closeModal();
+    router.push(`/profile/${member.id}`);
+  };
+
+  const renderMember = ({ item }) => {
+    const color = getColor?.(item.first_name) || "bg-gray-500";
+    const initial =
+      getInitial?.(item.first_name) ||
+      item.first_name?.charAt(0)?.toUpperCase() ||
+      "?";
+
+    return (
+      <View className="flex-row items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
+
+        {/* MEMBER DETAILS */}
+        <View className="flex-row items-center gap-3 flex-1">
+
+          {/* AVATAR */}
+          <View
+            className={`w-11 h-11 rounded-full items-center justify-center ${color}`}
+          >
+            <Text className="text-white text-sm font-bold">
+              {initial}
+            </Text>
+          </View>
+
+          {/* NAME */}
+          <View className="flex-1">
+            <Text
+              className="text-gray-900 font-semibold"
+              numberOfLines={1}
+            >
+              {item.first_name} {item.last_name}
+            </Text>
+          </View>
+        </View>
+
+        {/* VIEW PROFILE */}
+        <Pressable
+          onPress={() => viewProfile(item)}
+          className="bg-blue-600 px-4 py-2 rounded-lg active:bg-blue-700"
+        >
+          <Text className="text-white text-xs font-semibold">
+            View
+          </Text>
+        </Pressable>
+      </View>
+    );
+  };
+
   return (
-    <>
-      {/* SEARCH BUTTON */}
-    
+    <Modal
+      visible={!!showCommunitySearchModal}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={closeModal}
+    >
+      <View className="flex-1 bg-black/50 justify-center items-center px-4">
 
-      {/* MODAL */}
-      {showCommunitySearchModal && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+        <View className="bg-white w-full max-w-md h-[500px] rounded-2xl overflow-hidden">
 
-          <div className="bg-white  w-full max-w-md h-[500px] rounded-xl text-black shadow-lg flex flex-col">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between p-4 border-b border-gray-200">
 
-            {/* HEADER */}
-            <div className="p-4 border-b flex justify-between items-center">
-              <h2 className="font-semibold text-lg">Search Communities</h2>
-              <button onClick={() => setShowCommunitySearchModal(false)}>
-                ✕
-              </button>
-            </div>
+            <View className="flex-row items-center gap-2">
+              <Search size={20} color="#111827" />
 
-            {/* INPUT */}
-            <div className="p-3 border-b">
-              <input
-                type="text"
-                placeholder="Search community..."
+              <Text className="text-gray-900 font-semibold text-lg">
+                Search Communities
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={closeModal}
+              className="w-9 h-9 items-center justify-center rounded-full active:bg-gray-100"
+            >
+              <X size={22} color="#374151" />
+            </Pressable>
+          </View>
+
+          {/* SEARCH INPUT */}
+          <View className="p-3 border-b border-gray-200">
+            <View className="flex-row items-center bg-gray-50 border border-gray-300 rounded-xl px-3">
+
+              <Search size={18} color="#9ca3af" />
+
+              <TextInput
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500"
+                onChangeText={setSearchTerm}
+                placeholder="Search member..."
+                placeholderTextColor="#9ca3af"
+                autoCapitalize="none"
+                className="flex-1 px-3 py-3 text-gray-900"
               />
-            </div>
 
-            {/* RESULTS */}
-            <div className="flex-1 overflow-y-auto">
-
-              {filteredCommunities.length === 0 ? (
-                <p className="text-center text-gray-700 p-5">
-                  No members found
-                </p>
-              ) : (
-                filteredCommunities.map((member) => (
-                  <div
-                    key={member.id}
-                    className="flex items-center justify-between gap-3 p-3 hover:bg-gray-100 transition"
-                  >
-
-                    {/* LEFT SIDE */}
-                    <div className="flex items-center gap-3">
-
-                      {/* AVATAR */}
-                      <div
-                        className={`w-10 h-10 rounded-full flex items-center justify-center text-white text-sm font-bold ${getColor(
-                          member.first_name
-                        )}`}
-                      >
-                        {getInitial(member.first_name)}
-                      </div>
-
-                      {/* NAME */}
-                      <div>
-                        <p className="font-medium">
-                          {member.first_name} {member.last_name}
-                        </p>
-                      </div>
-
-                    </div>
-
-                    {/* ✅ VIEW PROFILE BUTTON */}
-                    <button
-                      onClick={() => {
-                        setShowCommunitySearchModal(false);
-                        navigate(`/profile/${member.id}`); // 🔥 GO TO PROFILE
-                      }}
-                      className="text-xs bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700"
-                    >
-                      View
-                    </button>
-
-                  </div>
-                ))
+              {searchTerm.length > 0 && (
+                <Pressable onPress={() => setSearchTerm("")}>
+                  <X size={18} color="#6b7280" />
+                </Pressable>
               )}
+            </View>
+          </View>
 
-            </div>
+          {/* RESULTS */}
+          <FlatList
+            data={filteredCommunities}
+            keyExtractor={(item) => String(item.id)}
+            renderItem={renderMember}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <View className="flex-1 items-center justify-center py-16">
+                <Users size={35} color="#9ca3af" />
 
-          </div>
-        </div>
-      )}
-    </>
+                <Text className="text-gray-600 text-sm mt-3">
+                  No members found
+                </Text>
+              </View>
+            }
+          />
+        </View>
+      </View>
+    </Modal>
   );
 }

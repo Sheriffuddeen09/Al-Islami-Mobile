@@ -1,7 +1,18 @@
+
 import { useState } from "react";
-import toast from "react-hot-toast";
+
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+
+import { Trash2, X } from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
-import { Loader2 } from "lucide-react";
 
 export default function AdminDeleteCommunityModal({
   activeCommunity,
@@ -12,83 +23,125 @@ export default function AdminDeleteCommunityModal({
   const [loading, setLoading] = useState(false);
 
   const handleDeleteChannel = async () => {
-  try {
+    if (!activeCommunity?.id || loading) return;
 
-    setLoading(true);
+    try {
+      setLoading(true);
 
-    await api.post(
-      `/api/communities/${activeCommunity.id}/admin-delete`
-    );
+      await api.post(
+        `/api/communities/${activeCommunity.id}/admin-delete`
+      );
 
-    toast.success(
-      "Channel deleted"
-    );
+      Toast.show({
+        type: "success",
+        text1: "Channel deleted",
+      });
 
-    // Remove from admin list only
-    setCommunities((prev) =>
-      prev.filter(
-        (community) =>
-          community.id !== activeCommunity.id
-      )
-    );
+      // Remove from admin list only
+      setCommunities((prev) =>
+        prev.filter(
+          (community) =>
+            community.id !== activeCommunity.id
+        )
+      );
 
-    setActiveCommunity(null);
+      setActiveCommunity(null);
 
-    onClose?.();
+      onClose?.();
+    } catch (error) {
+      console.error(
+        "Delete channel error:",
+        error.response?.data || error
+      );
 
-  } catch (err) {
-
-    toast.error(
-      err.response?.data?.message ||
-      "Failed to delete channel"
-    );
-
-  } finally {
-
-    setLoading(false);
-
-  }
-};
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Failed to delete channel",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 bg-black/40  flex items-center justify-center z-50">
-    <div className="bg-white text-black w-80 rounded-xl p-5 shadow-lg text-center">
+    <Modal
+      visible={!!activeCommunity}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={loading ? undefined : onClose}
+    >
+      <View className="flex-1 bg-black/50 items-center justify-center px-5">
+        <View className="bg-white w-full max-w-sm rounded-2xl p-5 shadow-lg">
 
-      <h2 className="text-lg font-semibold text-gray-900">
-        Delete Channel
-      </h2>
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between">
+            <View className="flex-row items-center gap-2">
+              <View className="w-10 h-10 rounded-full bg-red-100 items-center justify-center">
+                <Trash2 size={20} color="#dc2626" />
+              </View>
 
-      <p className="text-sm text-gray-800 text-center mt-2">
-        Are you sure you want to delete this Channel
-        from your chat list?
-      </p>
+              <Text className="text-lg font-bold text-gray-900">
+                Delete Channel
+              </Text>
+            </View>
 
-      <div className="flex justify-end gap-3 mt-5">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="w-8 h-8 rounded-full bg-gray-100 items-center justify-center"
+            >
+              <X size={18} color="#4b5563" />
+            </Pressable>
+          </View>
 
-        <button
-          onClick={onClose}
-          className="px-4 py-2 rounded-lg border text-black"
-        >
-          Cancel
-        </button>
+          {/* MESSAGE */}
+          <Text className="text-sm text-gray-600 mt-4 leading-6">
+            Are you sure you want to delete this Channel
+            from your chat list?
+          </Text>
 
-        <button
-          onClick={handleDeleteChannel}
-          disabled={loading}
-          className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Deleting
-            </>
-          ) : (
-            "Delete"
-          )}
-        </button>
+          {/* ACTIONS */}
+          <View className="flex-row justify-end gap-3 mt-6">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="px-5 py-2.5 rounded-lg border border-gray-300"
+            >
+              <Text className="text-gray-800 font-semibold">
+                Cancel
+              </Text>
+            </Pressable>
 
-      </div>
-      </div>
-    </div>
+            <Pressable
+              onPress={handleDeleteChannel}
+              disabled={loading}
+              className={`px-5 py-2.5 rounded-lg flex-row items-center justify-center gap-2 ${
+                loading ? "bg-red-300" : "bg-red-500"
+              }`}
+            >
+              {loading ? (
+                <>
+                  <ActivityIndicator
+                    size="small"
+                    color="white"
+                  />
+
+                  <Text className="text-white font-semibold">
+                    Deleting
+                  </Text>
+                </>
+              ) : (
+                <Text className="text-white font-semibold">
+                  Delete
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

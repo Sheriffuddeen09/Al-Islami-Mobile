@@ -5,6 +5,10 @@ change this to react native  and use tailwind
 * Assignment
 * Api
 * chatbox
+* chatcomponent
+* community
+* online
+* advertisement
 
 
 npm install @jitsi/react-native-sdk --force

@@ -1,476 +1,197 @@
-import React, {
-  useEffect,
-  useState,
-} from "react";
+
+import React, { useEffect, useState } from "react";
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import { X } from "lucide-react-native";
 
 export default function MessageActionModal({
-
   open,
-
   type,
-
   message,
-
   onClose,
-
   onConfirm,
 }) {
-
-  const [editText, setEditText] =
-    useState("");
-
-  const [loading, setLoading] =
-    useState(false);
+  const [editText, setEditText] = useState("");
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-
-    if (
-      open &&
-      type === "edit" &&
-      message
-    ) {
-
-      setEditText(
-        message.message
-      );
+    if (open && type === "edit" && message) {
+      setEditText(message.message || "");
     }
-
-  }, [
-    open,
-    type,
-    message,
-  ]);
+  }, [open, type, message]);
 
   const handleClose = () => {
-
     if (loading) return;
     onClose();
   };
 
   const handleConfirm = async () => {
-
-    if (loading) return;
+    if (loading || !message) return;
 
     try {
-
       setLoading(true);
 
-      await onConfirm(
-        message,
-        editText
-      );
+      await onConfirm(message, editText);
 
       onClose();
-
     } catch (err) {
-
-      console.log(err);
-
+      console.log("Message action error:", err);
     } finally {
-
       setLoading(false);
     }
   };
 
-  if (!open || !message) {
-    return null;
-  }
-
   const titles = {
-
-    edit:
-      "Edit Message",
-
-    delete:
-      "Delete Message",
-
-    clear:
-      "Clear Message",
+    edit: "Edit Message",
+    delete: "Delete Message",
+    clear: "Clear Message",
   };
 
   const descriptions = {
-
-    edit:
-      "Update this message content",
-
-    delete:
-      "Are you sure you want to delete this message?",
-
-    clear:
-      "This will clear the message content but keep the message shell.",
+    edit: "Update this message content",
+    delete: "Are you sure you want to delete this message?",
+    clear: "This will clear the message content but keep the message shell.",
   };
 
+  if (!message) return null;
+
+  const isEdit = type === "edit";
+  const isDelete = type === "delete";
+
+  const confirmLabel = isEdit
+    ? "Save"
+    : isDelete
+    ? "Delete"
+    : "Clear";
+
   return (
-
-    <div
-      onClick={handleClose}
-      className="
-        fixed
-        inset-0
-        z-[99999]
-
-        bg-black/50
-
-        flex
-        items-center
-        justify-center
-
-        p-4
-      "
+    <Modal
+      visible={open}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={handleClose}
     >
-
-      {/* MODAL */}
-
-      <div
-        onClick={(e) =>
-          e.stopPropagation()
-        }
-        className="
-          w-full
-          max-w-md
-          bg-[var(--bg-color)]
-          text-[var(--text-color)]
-          relative
-          rounded-3xl
-
-          shadow-2xl
-
-          text-center
-          border
-          border-white/10
-
-          overflow-hidden
-
-          animate-in
-          fade-in
-          zoom-in-95
-          duration-200
-        "
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1"
       >
-
-        <button
-            onClick={
-              handleClose
-            }
-            disabled={loading}
-            className="
-              p-2
-              rounded-full
-
-              hover:bg-white/10
-              absolute right-4 top-4
-              transition
-
-              disabled:opacity-50
-            "
-          >
-
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="size-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-
-          </button>
-        {/* HEADER */}
-
-        <div
-          className="
-            px-5
-            py-4
-
-            border-b
-            border-white/10
-
-            flex
-            items-center
-            justify-between
-            flex-col
-          "
+        <Pressable
+          onPress={handleClose}
+          className="flex-1 items-center justify-center bg-black/60 px-4"
         >
-
-          <div>
-
-            <h2
-              className="
-                text-lg
-                font-bold
-              "
-            >
-              {titles[type]}
-            </h2>
-
-            <p
-              className="
-                text-sm 
-                text-center
-                opacity-70
-                mt-3
-                font-semibold
-                text-[var(--text-color)]
-              "
-            >
-              {
-                descriptions[
-                  type
-                ]
-              }
-            </p>
-
-          </div>
-
-          
-
-        </div>
-
-        {/* BODY */}
-
-        <div className="p-5">
-
-          {/* EDIT */}
-
-          {type === "edit" && (
-
-            <textarea
-
-              value={editText}
-
-              onChange={(e) =>
-                setEditText(
-                  e.target.value
-                )
-              }
-
-              autoFocus
-
-              rows={5}
-
-              disabled={loading}
-
-              className="
-                w-full
-
-                rounded-2xl
-
-                bg-black/20
-
-                border
-                border-white/10
-                 scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                outline-none
-
-                resize-none
-
-                p-4
-
-                text-sm
-
-                focus:border-green-500
-
-                disabled:opacity-50
-              "
-            />
-
-          )}
-
-          {/* DELETE */}
-
-          {type === "delete" && (
-
-            <div
-              className="
-                text-sm
-                opacity-80
-                -mt-8
-              "
-            >
-              This action cannot be
-              undone.
-            </div>
-
-          )}
-
-          {/* CLEAR */}
-
-          {type === "clear" && (
-
-            <div
-              className="
-                text-sm
-                opacity-80
-                -mt-8
-              "
-            >
-              Message text and files
-              will be removed.
-            </div>
-
-          )}
-
-        </div>
-
-        {/* FOOTER */}
-
-        <div
-          className="
-            px-5
-            py-4
-
-            border-t
-            border-white/10
-
-            flex
-            justify-end
-            gap-3
-          "
-        >
-
-          {/* CANCEL */}
-
-          <button
-            onClick={
-              handleClose
-            }
-            disabled={loading}
-            className="
-              px-5
-              py-2.5
-
-              rounded-2xl
-
-              bg-white/10
-
-              hover:bg-white/20
-
-              transition
-
-              text-sm
-              font-medium
-
-              disabled:opacity-50
-            "
+          <Pressable
+            onPress={() => {}}
+            className="w-full max-w-md overflow-hidden rounded-3xl border border-white/10 bg-white dark:bg-gray-900"
           >
-            Cancel
-          </button>
+            {/* HEADER */}
+            <View className="flex-row items-start justify-between border-b border-gray-200 px-5 py-5 dark:border-white/10">
+              <View className="flex-1 pr-3">
+                <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                  {titles[type] || "Message Action"}
+                </Text>
 
-          {/* CONFIRM */}
+                <Text className="mt-3 text-center text-sm font-semibold text-gray-500 dark:text-gray-400">
+                  {descriptions[type]}
+                </Text>
+              </View>
 
-          <button
-            onClick={
-              handleConfirm
-            }
-            disabled={
-              loading ||
+              <Pressable
+                onPress={handleClose}
+                disabled={loading}
+                className="rounded-full p-2"
+                hitSlop={8}
+              >
+                <X size={20} color="#9ca3af" />
+              </Pressable>
+            </View>
 
-              (
-                type === "edit" &&
-                !editText.trim()
-              )
-            }
-            className={`
-              min-w-[110px]
+            {/* BODY */}
+            <View className="p-5">
+              {isEdit && (
+                <TextInput
+                  value={editText}
+                  onChangeText={setEditText}
+                  multiline
+                  numberOfLines={5}
+                  textAlignVertical="top"
+                  editable={!loading}
+                  autoFocus
+                  placeholder="Enter your message..."
+                  placeholderTextColor="#9ca3af"
+                  className="min-h-32 rounded-2xl border border-gray-300 bg-gray-100 p-4 text-sm text-gray-900 dark:border-white/10 dark:bg-black/20 dark:text-white"
+                />
+              )}
 
-              px-5
-              py-2.5
+              {isDelete && (
+                <Text className="-mt-2 text-center text-sm text-gray-500 dark:text-gray-400">
+                  This action cannot be undone.
+                </Text>
+              )}
 
-              rounded-2xl
+              {type === "clear" && (
+                <Text className="-mt-2 text-center text-sm text-gray-500 dark:text-gray-400">
+                  Message text and files will be removed.
+                </Text>
+              )}
+            </View>
 
-              text-sm
-              font-semibold
+            {/* FOOTER */}
+            <View className="flex-row justify-end gap-3 border-t border-gray-200 px-5 py-4 dark:border-white/10">
+              {/* CANCEL */}
+              <Pressable
+                onPress={handleClose}
+                disabled={loading}
+                className="rounded-2xl bg-gray-200 px-5 py-3 dark:bg-white/10"
+              >
+                <Text className="text-sm font-medium text-gray-800 dark:text-white">
+                  Cancel
+                </Text>
+              </Pressable>
 
-              transition
-
-              flex
-              items-center
-              justify-center
-              gap-2
-
-              disabled:opacity-50
-
-              ${
-                type ===
-                "delete"
-
-                  ? `
-                    bg-red-600
-                    hover:bg-red-700
-                    text-white
-                  `
-
-                  : `
-                    bg-green-600
-                    hover:bg-green-700
-                    text-white
-                  `
-              }
-            `}
-          >
-
-            {loading ? (
-              <>
-
-                {/* SPINNER */}
-
-                <svg
-                  className="
-                    animate-spin
-                    h-4
-                    w-4
-                  "
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                >
-
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8v8H4z"
-                  />
-
-                </svg>
-
-                Processing...
-
-              </>
-            ) : (
-              <>
-                {type === "edit"
-                  ? "Save"
-
-                  : type ===
-                    "delete"
-
-                  ? "Delete"
-
-                  : "Clear"}
-              </>
-            )}
-
-          </button>
-
-        </div>
-
-      </div>
-
-    </div>
+              {/* CONFIRM */}
+              <Pressable
+                onPress={handleConfirm}
+                disabled={
+                  loading ||
+                  (isEdit && !editText.trim())
+                }
+                className={`min-w-28 flex-row items-center justify-center gap-2 rounded-2xl px-5 py-3 ${
+                  isDelete ? "bg-red-600" : "bg-green-600"
+                } ${
+                  loading || (isEdit && !editText.trim())
+                    ? "opacity-50"
+                    : ""
+                }`}
+              >
+                {loading ? (
+                  <>
+                    <ActivityIndicator
+                      size="small"
+                      color="#ffffff"
+                    />
+                    <Text className="text-sm font-semibold text-white">
+                      Processing...
+                    </Text>
+                  </>
+                ) : (
+                  <Text className="text-sm font-semibold text-white">
+                    {confirmLabel}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

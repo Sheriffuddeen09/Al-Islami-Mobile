@@ -1,8 +1,27 @@
-// CommunitySettings.jsx
 
 import { useState } from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  ScrollView,
+  Modal,
+  Dimensions,
+} from "react-native";
+
+import {
+  ArrowLeft,
+  X,
+} from "lucide-react-native";
+
 import CommunityActions from "./CommunityActions";
 import MembersList from "./MembersList";
+
+const API_BASE =
+  process.env.EXPO_PUBLIC_API_URL ||
+  "http://10.0.2.2:8000";
 
 export default function CommunitySettings({
   activeCommunity,
@@ -10,49 +29,53 @@ export default function CommunitySettings({
   onBack,
   setActiveCommunity,
   setCommunityMessages,
-  community, 
+  community,
   setExploreCommunities,
   setCommunities,
   communities,
-  chats, activeChat,
-  setMessages, uiMode, communityMessagesCache
+  chats,
+  activeChat,
+  setMessages,
+  uiMode,
+  communityMessagesCache,
 }) {
+  const [showAvatarPreview, setShowAvatarPreview] =
+    useState(false);
 
+  const [previewData, setPreviewData] = useState(null);
 
-    const [showAvatarPreview, setShowAvatarPreview] = useState(false);
-    const [previewData, setPreviewData] = useState(null);
-    const [expandedMessages, setExpandedMessages] = useState({});
-    
+  const [expandedMessages, setExpandedMessages] =
+    useState({});
 
-       
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
+  if (!activeCommunity) return null;
 
-    
+  const colors = [
+    "#f87171",
+    "#60a5fa",
+    "#4ade80",
+    "#c084fc",
+    "#f472b6",
+    "#facc15",
+    "#fb923c",
+    "#818cf8",
+    "#2dd4bf",
+    "#22d3ee",
+    "#34d399",
+    "#a3e635",
+    "#fbbf24",
+    "#fb7185",
+    "#e879f9",
+    "#a78bfa",
+    "#38bdf8",
+    "#94a3b8",
+    "#9ca3af",
+    "#a1a1aa",
+    "#a8a29e",
+    "#a3a3a3",
+    "#ef4444",
+    "#3b82f6",
+  ];
+
   const getColor = (name = "") => {
     const index = name.charCodeAt(0) % colors.length;
     return colors[index];
@@ -61,215 +84,278 @@ export default function CommunitySettings({
   const getInitial = (name) => {
     if (!name) return "?";
     return name.charAt(0).toUpperCase();
-  }; 
-  
-  const role = activeCommunity?.my_role;
+  };
 
+  const getImageUrl = (image) => {
+    if (!image) return null;
+
+    if (
+      image.startsWith("http://") ||
+      image.startsWith("https://") ||
+      image.startsWith("file://")
+    ) {
+      return image;
+    }
+
+    if (image.startsWith("/storage/")) {
+      return `${API_BASE}${image}`;
+    }
+
+    if (image.startsWith("storage/")) {
+      return `${API_BASE}/${image}`;
+    }
+
+    return `${API_BASE}/storage/${image.replace(/^\/+/, "")}`;
+  };
+
+  const role = activeCommunity?.my_role;
 
   const isAdmin =
     role === "admin" ||
     role === "owner";
 
-        const isExpanded =
-      expandedMessages[activeCommunity.id];
+  const isExpanded =
+    !!expandedMessages[activeCommunity.id];
 
-    const messageText =
-      activeCommunity.community_description || "";
+  const messageText =
+    activeCommunity.community_description || "";
 
-    const shouldTrim =
-      messageText.length > 250;
+  const shouldTrim =
+    messageText.length > 250;
 
-    const displayText =
-      shouldTrim && !isExpanded
-        ? messageText.slice(0, 250) + " "
-        : messageText;
+  const displayText =
+    shouldTrim && !isExpanded
+      ? messageText.slice(0, 250) + " "
+      : messageText;
 
-  if (!activeCommunity) {
+  const avatarImage = getImageUrl(
+    activeCommunity.community_image
+  );
 
-    return null;
-  }
+  const openAvatarPreview = () => {
+    setPreviewData({
+      image: activeCommunity.community_image,
+      name: activeCommunity.community_name,
+    });
+
+    setShowAvatarPreview(true);
+  };
+
+  const closeAvatarPreview = () => {
+    setShowAvatarPreview(false);
+  };
+
+  const actionsProps = {
+    isAdmin,
+    onBack,
+    community,
+    communityMessagesCache,
+    setCommunities,
+    setExploreCommunities,
+    activeCommunity,
+    setActiveCommunity,
+    setCommunityMessages,
+    communities,
+    chats,
+    activeChat,
+    authUser,
+    setMessages,
+  };
+
+  const isCompact = uiMode !== "full";
 
   return (
-
-    <div className="h-full max-h-full overflow-y-auto scrollbar-thumb-gray-200 scrollbar-track-transparent
-    scrollbar-thin flex flex-col bg-[var(--bg-color)] text-[var(--text-color)]">
+    <View className="flex-1 bg-[#111b21]">
 
       {/* HEADER */}
-      <div className="h-16 shadow-md flex items-center gap-3 px-4">
+      <View className="h-16 flex-row items-center gap-3 px-4 border-b border-white/10">
 
-        {/* MOBILE BACK */}
-        <button
-          onClick={onBack}
-          className={`${uiMode !== "full" ? "block" : "hidden"}`}>
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-          </svg>
-        </button>
-{/*   */}
-        <h2 className="font-bold">
+        {isCompact && (
+          <Pressable
+            onPress={onBack}
+            className="w-9 h-9 items-center justify-center"
+          >
+            <ArrowLeft size={23} color="white" />
+          </Pressable>
+        )}
+
+        <Text className="text-white font-bold text-base">
           Channel Settings
-        </h2>
+        </Text>
+      </View>
 
-      </div>
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 30 }}
+      >
+        <View className="p-4">
 
-      <div className="p-4">
+          {/* COMMUNITY PROFILE */}
+          <View className="items-center">
 
-        <div className="flex flex-col items-center">
-
-          {activeCommunity.community_image ? (
-
-            <img
-              src={`
-                http://127.0.0.1:8000/storage/${activeCommunity.community_image}
-              `}
-              className="w-24 h-24 rounded-full object-cover cursor-pointer"
-
-               onClick={() => {
-                setPreviewData({
-                  image: activeCommunity.community_image,
-                  name: activeCommunity.community_name,
-                });
-                setShowAvatarPreview(true);
-              }}
-            />
-
-          ) : (
-
-           <>
-            <div
-              className={`
-                w-24
-                cursor-pointer
-                h-24
-                rounded-full
-                flex
-                items-center
-                justify-center
-                font-bold
-                text-4xl
-                text-white
-                shrink-0
-                ${getColor(
-                  community.community_name
-                )}
-              `}
-              onClick={() => {
-                setPreviewData({
-                  image: activeCommunity.community_image,
-                  name: activeCommunity.community_name,
-                });
-                setShowAvatarPreview(true);
-              }}
+            {/* AVATAR */}
+            <Pressable
+              onPress={openAvatarPreview}
+              className="active:opacity-80"
             >
-              {getInitial(
-                community?.community_name
+              {avatarImage ? (
+                <Image
+                  source={{ uri: avatarImage }}
+                  className="w-24 h-24 rounded-full"
+                  resizeMode="cover"
+                />
+              ) : (
+                <View
+                  className="w-24 h-24 rounded-full items-center justify-center"
+                  style={{
+                    backgroundColor: getColor(
+                      activeCommunity.community_name
+                    ),
+                  }}
+                >
+                  <Text className="text-white font-bold text-4xl">
+                    {getInitial(
+                      activeCommunity.community_name
+                    )}
+                  </Text>
+                </View>
               )}
-            </div>
-            
-           </>
+            </Pressable>
 
-          )}
+            {/* COMMUNITY NAME */}
+            <Text className="mt-2 text-white text-xl font-bold text-center">
+              {activeCommunity.community_name}
+            </Text>
 
-          <h2 className="mt-2 text-xl font-bold">
+            {/* DESCRIPTION */}
+            {!!messageText && (
+              <View className="mt-1 mb-2">
+                <Text className="text-gray-300 text-sm text-center leading-5">
+                  {displayText}
+                  {shouldTrim && !isExpanded ? "..." : ""}
+                </Text>
 
-            {
-              activeCommunity.community_name
-            }
+                {shouldTrim && (
+                  <Pressable
+                    onPress={() =>
+                      setExpandedMessages((prev) => ({
+                        ...prev,
+                        [activeCommunity.id]: !prev[
+                          activeCommunity.id
+                        ],
+                      }))
+                    }
+                    className="mt-1 items-center"
+                  >
+                    <Text className="text-green-400 text-xs font-semibold">
+                      {isExpanded ? "See less" : "See more"}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
 
-          </h2>
-
-          <p className="text-sm text-center mb-2 mt-1">
-
-            {displayText}
-
-            {shouldTrim && (
-                    <button
-                      onClick={() =>
-                        setExpandedMessages((prev) => ({
-                          ...prev,
-                          [activeCommunity.id]:
-                            !prev[activeCommunity.id],
-                        }))
-                      }
-                      className="
-                        text-green-400
-                        text-xs
-                        font-semibold
-                        hover:underline
-                      "
-                    >
-                      {isExpanded
-                        ? ""
-                        : "See more"}
-                    </button>
-                  )}
-          </p>
-
-        </div>
-
-        {/* MEMBERS */}
-        <MembersList activeCommunity={activeCommunity} currentUser={authUser} />
-        <div className={`lg:block hidden border-t pt-3 scrollbar-thin scrollbar-thumb-green-500 scrollbar-track-transparent
-            ${uiMode !== "full" ? "overflow-y-auto h-32" : ""}`}>
-        <CommunityActions isAdmin={isAdmin} onBack={onBack}
-          community={community} communityMessagesCache={communityMessagesCache}
-          setCommunities={setCommunities}
-          setExploreCommunities={setExploreCommunities}
-          activeCommunity={activeCommunity}
-          setActiveCommunity={setActiveCommunity}
-          setCommunityMessages={setCommunityMessages}
-          communities={communities} chats={chats} 
-          activeChat={activeChat}
-          authUser={authUser}
-          setMessages={setMessages}
+          {/* MEMBERS */}
+          <MembersList
+            activeCommunity={activeCommunity}
+            currentUser={authUser}
           />
-          </div>
 
-          <div className={`lg:hidden block border-t pt-3 scrollbar-thin scrollbar-thumb-green-500 scrollbar-track-transparent
-            ${uiMode !== "full" ? "md:h-full h-60" : ""}`}>
-        <CommunityActions isAdmin={isAdmin} onBack={onBack}
-          community={community}
-          setCommunities={setCommunities}
-          setExploreCommunities={setExploreCommunities}
-          activeCommunity={activeCommunity}
-          setActiveCommunity={setActiveCommunity}
-          setCommunityMessages={setCommunityMessages}
-          communities={communities} chats={chats} 
-          activeChat={activeChat}
-          authUser={authUser} communityMessagesCache={communityMessagesCache}
-          setMessages={setMessages}
-          />
-          </div>
-      </div>
+          {/* DESKTOP ACTIONS EQUIVALENT */}
+          <View
+            className={`border-t border-white/10 pt-3 ${
+              Dimensions.get("window").width >= 1024
+                ? "flex"
+                : "hidden"
+            }`}
+          >
+            <CommunityActions {...actionsProps} />
+          </View>
 
-    {showAvatarPreview && (
-  <div
-    className="fixed inset-0 z-[999] bg-black/80 flex items-center justify-center"
-    onClick={() => setShowAvatarPreview(false)}
-  >
-    <div
-      className="relative"
-      onClick={(e) => e.stopPropagation()}
-    >
-      {previewData?.image ? (
-        <img
-          src={previewData.image}
-          alt={previewData.name}
-          className="w-72 h-64 sm:w-80 sm:h-80 object-cover rounded-xl shadow-2xl"
-        />
-      ) : (
-        <div
-          className={`w-64 h-72 sm:w-80 sm:h-80 flex items-center justify-center font-bold rounded-full text-white text-[180px] ${getColor(
-            previewData?.name
-          )}`}
+          {/* MOBILE / TABLET ACTIONS */}
+          <View
+            className={`border-t border-white/10 pt-3 ${
+              Dimensions.get("window").width < 1024
+                ? "flex"
+                : "hidden"
+            }`}
+          >
+            <CommunityActions {...actionsProps} />
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* AVATAR PREVIEW */}
+      <Modal
+        visible={showAvatarPreview}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closeAvatarPreview}
+      >
+        <Pressable
+          onPress={closeAvatarPreview}
+          className="flex-1 bg-black/90 items-center justify-center px-5"
         >
-          {getInitial(previewData?.name)}
-        </div>
-      )}
-    </div>
-  </div>
-)}
+          <Pressable
+            onPress={() => {}}
+            className="items-center justify-center"
+          >
+            {/* CLOSE BUTTON */}
+            <Pressable
+              onPress={closeAvatarPreview}
+              className="self-end mb-4 w-10 h-10 rounded-full bg-black/50 items-center justify-center"
+            >
+              <X size={24} color="white" />
+            </Pressable>
 
-    </div>
+            {/* PREVIEW IMAGE */}
+            {previewData?.image ? (
+              <Image
+                source={{
+                  uri: getImageUrl(previewData.image),
+                }}
+                style={{
+                  width: Math.min(
+                    Dimensions.get("window").width - 40,
+                    340
+                  ),
+                  height: Math.min(
+                    Dimensions.get("window").height * 0.65,
+                    340
+                  ),
+                }}
+                resizeMode="contain"
+                className="rounded-xl"
+              />
+            ) : (
+              <View
+                className="items-center justify-center rounded-full"
+                style={{
+                  width: 280,
+                  height: 280,
+                  backgroundColor: getColor(
+                    previewData?.name
+                  ),
+                }}
+              >
+                <Text
+                  style={{ fontSize: 150 }}
+                  className="text-white font-bold"
+                >
+                  {getInitial(previewData?.name)}
+                </Text>
+              </View>
+            )}
+
+            <Text className="text-white font-semibold text-lg mt-4">
+              {previewData?.name}
+            </Text>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
   );
 }

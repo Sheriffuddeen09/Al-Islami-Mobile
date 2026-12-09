@@ -1,313 +1,618 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
-X, Image, LoaderCircle, Megaphone, Handshake, Link as LinkIcon, FileVideo, Info, } from "lucide-react";
-import toast from "react-hot-toast";
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  Alert,
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import { VideoView, useVideoPlayer } from "expo-video";
+import {
+  X,
+  Image as ImageIcon,
+  FileVideo,
+  Megaphone,
+  Handshake,
+  Link as LinkIcon,
+  Info,
+  Trash2,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../Api/axios";
+
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
+
 export default function CreateAdvertisementModal({
-isOpen, onClose, }) {
-const [loading, setLoading] = useState(false);
-const [preview, setPreview] = useState("");
-const [isVideo, setIsVideo] = useState(false);
-const [formData, setFormData] = useState({
-title: "", description: "", link: "", type: "advertisement", media: null, });
-if (!isOpen) return null;
+  isOpen,
+  onClose,
+}) {
+  const [loading, setLoading] = useState(false);
+  const [preview, setPreview] = useState(null);
 
-const handleChange = (e) => {
-setFormData((prev) => ({
-...prev, [e.target.name]: e.target.value, }));
-};
-const handleFile = (e) => {
-const file = e.target.files[0];
-if (!file) return;
-const extension = file.name
-.split(".")
-.pop()
-.toLowerCase();
-setIsVideo(
-["mp4", "mov", "avi", "webm"].includes(extension)
-);
+  const [formData, setFormData] = useState({
+    title: "",
+    description: "",
+    link: "",
+    type: "advertisement",
+    media: null,
+  });
 
-setPreview(URL.createObjectURL(file));
-setFormData((prev) => ({
-...prev, media: file, }));
-};
-const resetForm = () => {
-setFormData({
-title: "", description: "", link: "", type: "advertisement",
-media: null, });
-setPreview("");
-setIsVideo(false);
-};
-const handleSubmit = async () => {
-if (!formData.media) {
-return toast.error(
-"Please upload an image or video." );
+  useEffect(() => {
+    if (!isOpen) {
+      resetForm();
+    }
+  }, [isOpen]);
+
+  const resetForm = () => {
+    setFormData({
+      title: "",
+      description: "",
+      link: "",
+      type: "advertisement",
+      media: null,
+    });
+
+    setPreview(null);
+  };
+
+  const closeModal = () => {
+    if (loading) return;
+
+    resetForm();
+    onClose?.();
+  };
+
+  const handleChange = (name, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const handleFile = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images", "videos"],
+        allowsEditing: false,
+        quality: 1,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const asset = result.assets[0];
+
+      if (asset.fileSize && asset.fileSize > MAX_FILE_SIZE) {
+        Toast.show({
+          type: "error",
+          text1: "File is too large.",
+          text2: "Advertisement media must not exceed 50 MB.",
+        });
+        return;
+      }
+
+      const isVideo =
+        asset.type === "video" ||
+        asset.mimeType?.startsWith("video/");
+
+      const extension =
+        asset.fileName?.split(".").pop()?.toLowerCase() ||
+        (isVideo ? "mp4" : "jpg");
+
+      const allowedVideoExtensions = [
+        "mp4",
+        "mov",
+        "avi",
+        "webm",
+      ];
+
+      const allowedImageExtensions = [
+        "jpg",
+        "jpeg",
+        "png",
+        "webp",
+        "gif",
+      ];
+
+      if (
+        isVideo &&
+        !allowedVideoExtensions.includes(extension)
+      ) {
+        Toast.show({
+          type: "error",
+          text1: "Unsupported video format.",
+        });
+        return;
+      }
+
+      if (
+        !isVideo &&
+        !allowedImageExtensions.includes(extension)
+      ) {
+        Toast.show({
+          type: "error",
+          text1: "Unsupported image format.",
+        });
+        return;
+      }
+
+      const mimeType =
+        asset.mimeType ||
+        (isVideo
+          ? `video/${extension === "mov" ? "quicktime" : extension}`
+          : extension === "jpg" || extension === "jpeg"
+          ? "image/jpeg"
+          : `image/${extension}`);
+
+      const file = {
+        uri: asset.uri,
+        name:
+          asset.fileName ||
+          `advertisement_${Date.now()}.${extension}`,
+        type: mimeType,
+        size: asset.fileSize,
+      };
+
+      setFormData((prev) => ({
+        ...prev,
+        media: file,
+      }));
+
+      setPreview({
+        uri: asset.uri,
+        type: isVideo ? "video" : "image",
+      });
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1: "Unable to select media.",
+      });
+    }
+  };
+
+  const removeMedia = () => {
+    setFormData((prev) => ({
+      ...prev,
+      media: null,
+    }));
+
+    setPreview(null);
+  };
+
+  const handleSubmit = async () => {
+    if (!formData.media) {
+      Toast.show({
+        type: "error",
+        text1: "Please upload an image or video.",
+      });
+      return;
+    }
+
+    if (!formData.title.trim()) {
+      Toast.show({
+        type: "error",
+        text1: "Please enter an advertisement title.",
+      });
+      return;
+    }
+
+    if (!formData.description.trim()) {
+      Toast.show({
+        type: "error",
+        text1: "Please enter a description.",
+      });
+      return;
+    }
+
+    if (formData.media.size && formData.media.size > MAX_FILE_SIZE) {
+      Toast.show({
+        type: "error",
+        text1: "File must not exceed 50 MB.",
+      });
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const data = new FormData();
+
+      data.append("title", formData.title.trim());
+      data.append("description", formData.description.trim());
+      data.append("link", formData.link.trim());
+      data.append("type", formData.type);
+
+      data.append("media", {
+        uri: formData.media.uri,
+        name: formData.media.name,
+        type: formData.media.type,
+      });
+
+      const response = await api.post(
+        "/api/advertisement/create",
+        data,
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+          },
+        }
+      );
+
+      Toast.show({
+        type: "success",
+        text1:
+          response.data.message ||
+          "Advertisement submitted successfully.",
+      });
+
+      resetForm();
+      onClose?.();
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1:
+          error?.response?.data?.message ||
+          "Something went wrong.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <Modal
+      visible={isOpen}
+      transparent
+      animationType="slide"
+      onRequestClose={closeModal}
+    >
+      <View className="flex-1 bg-black/60 justify-center">
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          className="flex-1 justify-center px-3 py-5"
+        >
+          <View className="bg-white dark:bg-gray-950 rounded-3xl overflow-hidden max-h-[95%]">
+            {/* HEADER */}
+            <View className="p-5 border-b border-gray-200 dark:border-gray-800 flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="font-bold text-2xl text-gray-900 dark:text-white">
+                  Advertisement / Sponsorship
+                </Text>
+
+                <Text className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+                  Submit your advertisement for approval.
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={closeModal}
+                disabled={loading}
+                className="p-2 rounded-full bg-gray-100 dark:bg-gray-800"
+              >
+                <X
+                  color="#9ca3af"
+                  size={23}
+                />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{
+                padding: 20,
+                paddingBottom: 30,
+              }}
+            >
+              {/* UPLOAD */}
+              <Pressable
+                onPress={handleFile}
+                disabled={loading}
+                className="border-2 border-dashed border-gray-400 dark:border-gray-600 rounded-2xl p-7 items-center"
+              >
+                <View className="flex-row items-center gap-4 mb-3">
+                  <ImageIcon
+                    size={30}
+                    color="#3b82f6"
+                  />
+
+                  <FileVideo
+                    size={30}
+                    color="#3b82f6"
+                  />
+                </View>
+
+                <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                  Upload Image or Video
+                </Text>
+
+                <Text className="text-sm text-gray-500 text-center mt-2">
+                  Select an image or video from your device.
+                </Text>
+
+                <Text className="text-sm text-gray-500 mt-2">
+                  MP4, MOV and common image formats.
+                </Text>
+
+                <Text className="text-sm text-red-500 mt-2 font-semibold">
+                  Maximum file size: 50 MB
+                </Text>
+              </Pressable>
+
+              {/* PREVIEW */}
+              {preview && (
+                <View className="mt-5">
+                  <View className="flex-row items-center justify-between mb-3">
+                    <Text className="font-semibold text-gray-900 dark:text-white">
+                      Preview
+                    </Text>
+
+                    <Pressable
+                      onPress={removeMedia}
+                      disabled={loading}
+                      className="flex-row items-center"
+                    >
+                      <Trash2
+                        size={17}
+                        color="#ef4444"
+                      />
+
+                      <Text className="text-red-500 ml-1 text-sm">
+                        Remove
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {preview.type === "video" ? (
+                    <AdvertisementVideo uri={preview.uri} />
+                  ) : (
+                    <Image
+                      source={{ uri: preview.uri }}
+                      className="w-full h-56 rounded-2xl bg-gray-200"
+                      resizeMode="contain"
+                    />
+                  )}
+                </View>
+              )}
+
+              {/* TITLE */}
+              <View className="mt-6">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  Title
+                </Text>
+
+                <TextInput
+                  value={formData.title}
+                  onChangeText={(value) =>
+                    handleChange("title", value)
+                  }
+                  placeholder="Advertisement Title"
+                  placeholderTextColor="#9ca3af"
+                  editable={!loading}
+                  className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-4 mt-2 text-gray-900 dark:text-white"
+                />
+              </View>
+
+              {/* DESCRIPTION */}
+              <View className="mt-5">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  Description
+                </Text>
+
+                <TextInput
+                  value={formData.description}
+                  onChangeText={(value) =>
+                    handleChange("description", value)
+                  }
+                  placeholder="Write your advertisement description."
+                  placeholderTextColor="#9ca3af"
+                  multiline
+                  textAlignVertical="top"
+                  editable={!loading}
+                  className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-4 mt-2 min-h-32 text-gray-900 dark:text-white"
+                />
+              </View>
+
+              {/* LINK */}
+              <View className="mt-5">
+                <View className="flex-row items-center">
+                  <LinkIcon
+                    size={18}
+                    color="#9ca3af"
+                  />
+
+                  <Text className="font-semibold text-gray-900 dark:text-white ml-2">
+                    Website Link (Optional)
+                  </Text>
+                </View>
+
+                <TextInput
+                  value={formData.link}
+                  onChangeText={(value) =>
+                    handleChange("link", value)
+                  }
+                  placeholder="https://example.com"
+                  placeholderTextColor="#9ca3af"
+                  keyboardType="url"
+                  autoCapitalize="none"
+                  editable={!loading}
+                  className="w-full border border-gray-300 dark:border-gray-700 rounded-xl p-4 mt-2 text-gray-900 dark:text-white"
+                />
+              </View>
+
+              {/* TYPE */}
+              <View className="mt-6">
+                <Text className="font-bold text-lg text-gray-900 dark:text-white mb-4">
+                  Select Type
+                </Text>
+
+                <View className="flex-row gap-3">
+                  <Pressable
+                    onPress={() =>
+                      handleChange("type", "advertisement")
+                    }
+                    disabled={loading}
+                    className={`flex-1 p-5 rounded-2xl border items-center ${
+                      formData.type === "advertisement"
+                        ? "bg-blue-600 border-blue-600"
+                        : "bg-gray-200 dark:bg-gray-800 border-gray-400 dark:border-gray-700"
+                    }`}
+                  >
+                    <Megaphone
+                      size={27}
+                      color={
+                        formData.type === "advertisement"
+                          ? "#ffffff"
+                          : "#9ca3af"
+                      }
+                    />
+
+                    <Text
+                      className={`font-bold mt-2 text-center ${
+                        formData.type === "advertisement"
+                          ? "text-white"
+                          : "text-gray-900 dark:text-white"
+                      }`}
+                    >
+                      Advertisement
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() =>
+                      handleChange("type", "sponsorship")
+                    }
+                    disabled={loading}
+                    className={`flex-1 p-5 rounded-2xl border items-center ${
+                      formData.type === "sponsorship"
+                        ? "bg-green-600 border-green-600"
+                        : "bg-gray-200 dark:bg-gray-800 border-gray-400 dark:border-gray-700"
+                    }`}
+                  >
+                    <Handshake
+                      size={27}
+                      color={
+                        formData.type === "sponsorship"
+                          ? "#ffffff"
+                          : "#9ca3af"
+                      }
+                    />
+
+                    <Text
+                      className={`font-bold mt-2 text-center ${
+                        formData.type === "sponsorship"
+                          ? "text-white"
+                          : "text-gray-900 dark:text-white"
+                      }`}
+                    >
+                      Sponsorship
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* IMPORTANT INFORMATION */}
+              <View className="rounded-2xl border border-gray-300 dark:border-gray-700 p-4 mt-6">
+                <View className="flex-row items-start">
+                  <Info
+                    size={22}
+                    color="#3b82f6"
+                  />
+
+                  <View className="flex-1 ml-3">
+                    <Text className="font-bold text-gray-900 dark:text-white mb-3">
+                      Important Information
+                    </Text>
+
+                    {[
+                      "Creating an advertisement is FREE.",
+                      "Admin must approve your advertisement.",
+                      "You will receive an email after approval or decline.",
+                      "Visibility can be unlocked after approval.",
+                      "50 badges = 1/4 users.",
+                      "100 badges = 1/2 users.",
+                      "200 badges = 3/4 users.",
+                      "300 badges = All users.",
+                    ].map((item, index) => (
+                      <Text
+                        key={index}
+                        className="text-sm text-gray-600 dark:text-gray-300 mb-2"
+                      >
+                        {"• "}{item}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              {/* BUTTONS */}
+              <View className="flex-row gap-3 mt-6">
+                <Pressable
+                  onPress={closeModal}
+                  disabled={loading}
+                  className="flex-1 p-4 rounded-xl border border-gray-300 dark:border-gray-700 items-center"
+                >
+                  <Text className="font-bold text-gray-800 dark:text-white">
+                    Cancel
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={handleSubmit}
+                  disabled={loading}
+                  className={`flex-1 p-4 rounded-xl items-center justify-center flex-row ${
+                    loading ? "bg-blue-400" : "bg-blue-600"
+                  }`}
+                >
+                  {loading ? (
+                    <>
+                      <ActivityIndicator color="#ffffff" />
+
+                      <Text className="text-white font-bold ml-2">
+                        Submitting
+                      </Text>
+                    </>
+                  ) : (
+                    <Text className="text-white font-bold">
+                      Submit
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </KeyboardAvoidingView>
+      </View>
+    </Modal>
+  );
 }
-try {
-setLoading(true);
-const data = new FormData();
-data.append("title", formData.title);
-data.append(
-"description", formData.description
-);
-data.append("link", formData.link);
-data.append("type", formData.type);
-data.append("media", formData.media);
-const response = await api.post(
-"/api/advertisement/create", data, {
-headers: {
-"Content-Type": "multipart/form-data", }, }
-);
-toast.success(response.data.message);
-resetForm();
-if (onClose) {
-onClose();
-}
-} catch (error) {
-toast.error(
-error?.response?.data?.message || "Something went wrong." );
-} finally {
-setLoading(false);
-}
-};
-return (
-<div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-<div className="bg-[var(--bg-color)] text-[var(--text-color)]  
-w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden max-h-[95vh] overflow-y-auto
-scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
-{/* Header */}
-<div className="p-5 border-b flex items-center justify-between">
-<div>
-<h1 className="font-bold text-2xl">
-Advertisement /
-Sponsorship
-</h1>
-<p className="text-sm">
-Submit your
-advertisement for
-approval. </p>
-</div>
-<button
-onClick={onClose}
-className="hover:bg-gray-700 p-2 rounded-full" >
-<X size={24} />
-</button>
-</div>
-<div className="p-6 space-y-6">
-{/* Upload */}
-<label className="block cursor-pointer">
-<div className="border-2 border-dashed rounded-2xl p-8 text-center hover:border
--blue-500 transition">
-<div className="flex items-center justify-center gap-3 mb-3">
-<Image size={28} />
-<FileVideo size={28} />
-</div>
-<h2 className="font-bold text-lg">
-Upload
-Video
-</h2>
-<p className="text-sm mt-2">
-MP4 and MOV are
-supported. </p>
-<p className="text-sm mt-2">
-the video upload must not be more than 50mb. </p>
-<input
-type="file" hidden
-accept="image/*,video/*" onChange={
-handleFile
-}
-/>
-</div>
-</label>
-{/* Preview */}
-{preview && (
-<div>
-<h3 className="font-semibold mb-2">
-Preview
-</h3>
-{isVideo ? (
-<video
-controls
-className="w-48 h-48 rounded-2xl" >
-<source
-src={
-preview
-}
-/>
-</video>
-) : (
-<img
-src={preview}
-alt="preview" className="w-48  h-48 rounded-2xl"
-/>
-)}
-</div>
-)}
-{/* Title */}
-<div>
-<label className="font-semibold">
-Title
-</label>
-<input
-type="text" name="title" value={
-formData.title
-}
-onChange={
-handleChange
-}
-placeholder="Advertisement Title" className="w-full border text-black rounded-xl p-4 mt-2 outline-none focus:ring-2 focus:ring-blue-500" />
-</div>
-{/* Description */}
-<div>
-<label className="font-semibold">
-Description
-</label>
-<textarea
-rows={5}
-name="description" value={
-formData.description
-}
-onChange={
-handleChange
-}
-placeholder="Write your advertisement description." 
-className="w-full border text-black  scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
- rounded-xl p-4 mt-2 outline-none focus:ring-2 focus:ring-blue-500" />
-</div>
-{/* Link */}
-<div>
-<label className="font-semibold flex items-center gap-2">
-<LinkIcon
-size={18}
-/>
-Website Link
-(Optional)
-</label>
-<input
-type="url" name="link" value={
-formData.link
-}
-onChange={
-handleChange
-}
-placeholder="https://example.com" className="w-full border rounded-xl p-4 mt-2 
-text-black outline-none focus:ring-2 focus:ring-blue-500" />
-</div>
-{/* Type */}
-<div>
-<h3 className="font-bold text-lg mb-4">
-Select Type
-</h3>
-<div className="grid grid-cols-2 gap-4">
-<button
-type="button" onClick={() =>
-setFormData(
-(
-prev
-) => ({
-...prev, type: "advertisement", })
-)
-}
-className={`p-5 rounded-2xl border duration-300 ${
-formData.type ===
-"advertisement" ? "bg-blue-600 text-white"
-: "bg-gray-700" }`}
->
-<Megaphone className="mx-auto mb-2" />
-<h3 className="font-bold">
-Advertisement
-</h3>
-</button>
-<button
-type="button" onClick={() =>
-setFormData(
-(
-prev
-) => ({
-...prev, type: "sponsorship", })
-)
-}
-className={`p-5 rounded-2xl border duration-300 ${
-formData.type ===
-"sponsorship" ? "bg-green-600 text-white"
-: "bg-gray-700" }`}
->
-<Handshake className="mx-auto mb-2" />
-<h3 className="font-bold">
-Sponsorship
-</h3>
-</button>
-</div>
-</div>
-{/* Information */}
-<div className="rounded-2xl sm:p-5 p-2 border">
-<div className="flex gap-3">
-<Info
-size={22}
-className="mt-1" />
-<div>
-<h3 className="font-bold mb-3">
-Important
-Information
-</h3>
-<ul className="space-y-2 text-sm">
-<li>
-• Creating an
-advertisement
-is FREE. </li>
-<li>
-• Admin must
-approve your
-advertisement. </li>
-<li>
-• You will
-receive an
-email after
-approval or
-decline. </li>
-<li>
-• Visibility
-can be
-unlocked
-after
-approval. </li>
-<li>
-• 50 badges = 1/4 users. </li>
-<li>
-• 100 badges = 1/2 users. </li>
-<li>
-• 200 badges = 3/4 users. </li>
-<li>
-• 300 badges = All users. </li>
-</ul>
-</div>
-</div>
-</div>
-{/* Buttons */}
-<div className="flex gap-3">
-<button
-type="button" onClick={onClose}
-className="w-full p-4 rounded-xl border font-bold" >
-Cancel
-</button>
-<button
-type="button" disabled={loading}
-onClick={
-handleSubmit
-}
-className="w-full p-4 rounded-xl font-bold bg-blue-600 text-white
-disabled:opacity-60" >
-{loading ? (
-<div className="flex items-center justify-center gap-2">
-<LoaderCircle className="animate-spin" />
-Submitting</div>
-) : (
-"Submit" )}
-</button>
-</div>
-</div>
-</div>
-</div>
-);
+
+/* VIDEO PREVIEW */
+
+function AdvertisementVideo({ uri }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+  });
+
+  return (
+    <VideoView
+      player={player}
+      style={{
+        width: "100%",
+        height: 224,
+        backgroundColor: "#000000",
+        borderRadius: 16,
+      }}
+      contentFit="contain"
+      nativeControls
+    />
+  );
 }

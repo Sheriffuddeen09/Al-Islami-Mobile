@@ -1,5 +1,59 @@
 
-import { useRef } from "react";
+import { useRef, useEffect } from "react";
+
+import {
+  View,
+  Image,
+  Pressable,
+  Text,
+} from "react-native";
+
+import {
+  VideoView,
+  useVideoPlayer,
+} from "expo-video";
+
+import { Play } from "lucide-react-native";
+
+import api from "../../Api/axios";
+
+// VIDEO COMPONENT
+function CommunityVideo({ uri, onPreview, thumbnail }) {
+  const player = useVideoPlayer(uri, (player) => {
+    player.pause();
+  });
+
+  return (
+    <Pressable
+      onPress={onPreview}
+      className="relative w-full mt-2 overflow-hidden rounded-xl"
+    >
+      {thumbnail ? (
+        <Image
+          source={{ uri: thumbnail }}
+          resizeMode="cover"
+          className="w-full h-[250px]"
+        />
+      ) : (
+        <VideoView
+          player={player}
+          style={{
+            width: "100%",
+            height: 250,
+          }}
+          contentFit="cover"
+          nativeControls={false}
+        />
+      )}
+
+      <View className="absolute inset-0 items-center justify-center">
+        <View className="w-12 h-12 rounded-full bg-black/60 items-center justify-center">
+          <Play size={28} color="white" fill="white" />
+        </View>
+      </View>
+    </Pressable>
+  );
+}
 
 export default function CommunityMediaMessage({
   msg,
@@ -9,11 +63,12 @@ export default function CommunityMediaMessage({
 }) {
   const pressTimer = useRef(null);
   const longPressTriggered = useRef(false);
+  const isPressing = useRef(false);
 
   const files = msg?.files || [];
-  const media = files?.[0] || null;
+  const media = files[0] || null;
 
-  const mediaUrl =
+  const rawMediaUrl =
     media?.file_url ||
     media?.file ||
     "";
@@ -21,157 +76,130 @@ export default function CommunityMediaMessage({
   const isImage = msg?.type === "image";
   const isVideo = msg?.type === "video";
 
-  if (!mediaUrl) {
-    return null;
-  }
+  const getMediaUrl = (url) => {
+    if (!url || typeof url !== "string") return "";
 
-  const handlePointerDown = (e) => {
-    e.stopPropagation();
+    if (
+      url.startsWith("http://") ||
+      url.startsWith("https://") ||
+      url.startsWith("file://") ||
+      url.startsWith("content://")
+    ) {
+      return url;
+    }
+
+    const baseURL =
+      api.defaults?.baseURL ||
+      process.env.EXPO_PUBLIC_API_URL ||
+      "http://10.0.2.2:8000";
+
+    if (url.startsWith("/storage/")) {
+      return `${baseURL}${url}`;
+    }
+
+    if (url.startsWith("storage/")) {
+      return `${baseURL}/${url}`;
+    }
+
+    return `${baseURL}/storage/${url.replace(/^\/+/, "")}`;
+  };
+
+  const mediaUrl = getMediaUrl(rawMediaUrl);
+
+  const clearPressTimer = () => {
+    if (pressTimer.current) {
+      clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+  };
+
+  const handleLongPress = () => {
+    longPressTriggered.current = true;
+
+    setSelectedMessage?.(msg);
+    setReactionMsg?.(msg);
+  };
+
+  const handlePressIn = () => {
+    clearPressTimer();
 
     longPressTriggered.current = false;
+    isPressing.current = true;
 
     pressTimer.current = setTimeout(() => {
-      longPressTriggered.current = true;
-
-      // SELECT MESSAGE
-      setSelectedMessage?.(msg);
-
-      // Show reaction/action state
-      setReactionMsg?.(msg);
+      if (isPressing.current) {
+        handleLongPress();
+      }
     }, 500);
   };
 
-  const handlePointerMove = (e) => {
-    e.stopPropagation();
-
-    // Moving cancels long press
-    clearTimeout(pressTimer.current);
+  const handlePressOut = () => {
+    isPressing.current = false;
+    clearPressTimer();
   };
 
-  const handlePointerUp = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(pressTimer.current);
-  };
-
-  const handleClick = (e) => {
-    e.stopPropagation();
-
-    // A click can fire after a long press.
-    // Don't open the preview in that case.
+  const handlePress = () => {
     if (longPressTriggered.current) {
       longPressTriggered.current = false;
       return;
     }
 
-    // NORMAL TAP
     onPreview?.(msg);
   };
 
-  return (
-    <div
-      className="
-        relative
-        overflow-hidden
-        px-3
-        rounded-lg
-        w-full
-      "
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-    >
+  useEffect(() => {
+    return () => {
+      clearPressTimer();
+    };
+  }, []);
 
+  if (!mediaUrl || (!isImage && !isVideo)) {
+    return null;
+  }
+
+  return (
+    <View className="w-full px-3 overflow-hidden">
       {/* IMAGE */}
       {isImage && (
-        <img
-          src={mediaUrl}
-          alt=""
-          onClick={handleClick}
-          className="
-            w-full
-            mt-2
-            max-h-[250px]
-            object-cover
-            rounded-xl
-            cursor-pointer
-            select-none
-          "
-          draggable={false}
-        />
+        <Pressable
+          onPress={handlePress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          delayLongPress={500}
+          onLongPress={handleLongPress}
+          className="w-full mt-2"
+        >
+          <Image
+            source={{ uri: mediaUrl }}
+            resizeMode="cover"
+            className="w-full h-[250px] rounded-xl"
+          />
+        </Pressable>
       )}
 
       {/* VIDEO */}
       {isVideo && (
-        <div
-          className="
-            relative
-            w-full
-            rounded-xl
-          "
-        >
-          <video
-            controls
-            poster={media?.thumbnail}
-            className="
-              w-full
-              mt-2
-              max-h-[250px]
-              object-cover
-              rounded-lg
-            "
-            onClick={(e) => {
-              // Don't let the video controls interfere
-              // with the long-press logic.
-              if (longPressTriggered.current) {
-                e.stopPropagation();
-              }
-            }}
-          >
-            <source src={mediaUrl} />
-          </video>
-
-          {/* PREVIEW BUTTON */}
-          <button
-            type="button"
-            onClick={handleClick}
-            className="
-              absolute
-              inset-0
-              flex
-              items-center
-              justify-center
-            "
-          >
-            <div
-              className="
-                w-10
-                h-10
-                rounded-full
-                bg-black/50
-                backdrop-blur-md
-                flex
-                items-center
-                justify-center
-              "
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="currentColor"
-                viewBox="0 0 24 24"
-                className="size-8 text-white ml-1"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M4.5 5.653c0-1.427 1.529-2.33 2.779-1.643l11.54 6.347c1.295.712 1.295 2.574 0 3.286L7.28 20.99c-1.25.687-2.779-.216-2.779-1.643V5.653Z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            </div>
-          </button>
-        </div>
+        <CommunityVideo
+          uri={mediaUrl}
+          thumbnail={media?.thumbnail ? getMediaUrl(media.thumbnail) : null}
+          onPreview={onPreview ? () => onPreview(msg) : undefined}
+        />
       )}
-    </div>
+
+      {/* VIDEO LONG PRESS OVERLAY */}
+      {isVideo && (
+        <Pressable
+          onPress={handlePress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onLongPress={handleLongPress}
+          delayLongPress={500}
+          className="absolute top-2 left-3 right-3 h-[250px]"
+          style={{
+            backgroundColor: "transparent",
+          }}
+        />
+      )}
+    </View>
   );
 }

@@ -1,750 +1,652 @@
-import { useState, useRef, useEffect } from "react";
-import EmojiPicker from "emoji-picker-react";
-import { Check } from "lucide-react";
-import ReactCrop from 'react-image-crop';
-import 'react-image-crop/dist/ReactCrop.css';
 
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Modal,
+  View,
+  Text,
+  Image,
+  Pressable,
+  TextInput,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+} from "react-native";
+
+import Slider from "@react-native-community/slider";
+import * as ImageManipulator from "expo-image-manipulator";
+
+import {
+  VideoView,
+  useVideoPlayer,
+} from "expo-video";
+
+import {
+  X,
+  Check,
+  Crop,
+  Send,
+  Smile,
+  Scissors,
+  Play,
+  MessageCircle,
+} from "lucide-react-native";
+
+const EMOJIS = [
+  "😀", "😂", "🥰", "😍", "😊", "😉",
+  "😭", "😢", "😮", "😎", "🤔", "😡",
+  "❤️", "🔥", "👍", "🙏", "👏", "🎉",
+  "💯", "✨", "💖", "🥺", "🤣", "🙌",
+];
+
+const SCREEN_WIDTH = Dimensions.get("window").width;
 
 export default function MediaCommunityPreviewModal({
   show,
-  files,
-  previewUrls,
+  files = [],
+  previewUrls = [],
   caption,
   setCaption,
   onClose,
   onSend,
-  crop,setCrop, cropAppliedMap,  croppedImages, selected, setCropAppliedMap,
-  setTrimMap, setDurationMap, trimMap, durationMap, dragType, setDragType,
-  setTrimAppliedMap, trimAppliedMap, setCroppedImages, showSendOptions, setShowSendOptions
+
+  crop = {},
+  setCrop,
+  cropAppliedMap = {},
+  croppedImages = {},
+  selected = {},
+
+  setCropAppliedMap,
+  setTrimMap,
+  setDurationMap,
+  trimMap = {},
+  durationMap = {},
+
+  dragType,
+  setDragType,
+
+  setTrimAppliedMap,
+  trimAppliedMap = {},
+  setCroppedImages,
+
+  showSendOptions,
+  setShowSendOptions,
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [cropModeMap, setCropModeMap] = useState({});
+  const [imageDimensions, setImageDimensions] = useState({});
+  const [cropping, setCropping] = useState(false);
 
-  const selectedCount = files.filter((_, i) => selected[i]).length;
+  const activeFile = files[activeIndex];
+  const activeUri = previewUrls?.[activeIndex] || activeFile?.uri || "";
+
+  const isImage = activeFile?.type?.startsWith("image/");
+  const isVideo = activeFile?.type?.startsWith("video/");
+
+  const selectedCount = files.filter(
+    (_, index) => selected?.[index]
+  ).length;
 
   const isLimitExceeded = selectedCount > 1;
- 
 
-  const [showEmoji, setShowEmoji] = useState(false);
-  // Tracks pixel dimensions for drawing on the canvas later
-  const [completedCrops, setCompletedCrops] = useState({});
-  // ✅ ADD THIS STATE
-  const [cropModeMap, setCropModeMap] = useState({});
+  const duration = durationMap?.[activeIndex] ?? 0;
 
-  const videoRef = useRef(null);
-
-  // 🔥 STORE PER FILE SETTINGS image
-
-  // 🖼 Crop
-  const activeFile = files[activeIndex];
-
-   const addEmoji = (emojiData) => {
-    setCaption((prev) => prev + emojiData.emoji);
-    setShowEmoji(false);
-  };
-
-  const duration = durationMap[activeIndex] ?? 0;
-  const currentTrim = trimMap[activeIndex] ?? {
+  const currentTrim = trimMap?.[activeIndex] || {
     start: 0,
     end: duration,
   };
 
-const handleDrag = (clientX, rect) => {
-  if (!dragType) return;
+  const isTrimmed =
+    currentTrim.start > 0 ||
+    (duration > 0 && currentTrim.end < duration);
 
-  const percent = Math.min(
-    Math.max((clientX - rect.left) / rect.width, 0),
-    1
+  const player = useVideoPlayer(
+    isVideo && activeUri ? activeUri : null,
+    (videoPlayer) => {
+      videoPlayer.loop = false;
+    }
   );
 
-  const time = percent * duration;
+  useEffect(() => {
+    setActiveIndex(0);
+    setCropModeMap({});
+  }, [files]);
 
-  setTrimMap((prev) => {
-    const current = prev[activeIndex] || {
-      start: 0,
-      end: 5,
-    };
+  useEffect(() => {
+    if (!isVideo || !duration) return;
 
-    let start = current.start;
-    let end = current.end;
-
-    if (dragType === "left") {
-      start = Math.min(time, end - 0.5);
+    try {
+      player.pause();
+      player.currentTime = currentTrim.start || 0;
+    } catch (error) {
+      console.log("Video position update:", error);
     }
+  }, [activeIndex, isVideo]);
 
-    if (dragType === "right") {
-      end = Math.max(time, start + 0.5);
-    }
+  useEffect(() => {
+    if (!isVideo || !duration) return;
 
-    if (dragType === "move") {
-      const length = end - start;
-
-      start = Math.max(0, time - length / 2);
-      end = start + length;
-
-      if (end > duration) {
-        end = duration;
-        start = duration - length;
+    const interval = setInterval(() => {
+      try {
+        if (
+          player.playing &&
+          player.currentTime >= currentTrim.end
+        ) {
+          player.currentTime = currentTrim.start;
+        }
+      } catch (error) {
+        // Ignore temporary player state changes.
       }
-    }
+    }, 250);
 
-    if (videoRef.current) {
-      videoRef.current.currentTime = start;
-    }
+    return () => clearInterval(interval);
+  }, [
+    isVideo,
+    duration,
+    currentTrim.start,
+    currentTrim.end,
+    player,
+  ]);
 
-    return {
-      ...prev,
-      [activeIndex]: { start, end },
-    };
-  });
-};
-
-const trackRef = useRef(null);
-
-
-useEffect(() => {
-  const move = (e) => {
-    if (!dragType || !trackRef.current) return;
-
-    const rect =
-      trackRef.current.getBoundingClientRect();
-
-    handleDrag(e.clientX, rect);
+  const addEmoji = (emoji) => {
+    setCaption((previous) => previous + emoji);
+    setShowEmoji(false);
   };
 
-  const touchMove = (e) => {
-    if (!dragType || !trackRef.current) return;
+  const updateTrim = (field, value) => {
+    if (!duration) return;
 
-    const rect =
-      trackRef.current.getBoundingClientRect();
+    setTrimMap((previous) => {
+      const current = previous?.[activeIndex] || {
+        start: 0,
+        end: duration,
+      };
 
-    handleDrag(
-      e.touches[0].clientX,
-      rect
-    );
-  };
+      let start = current.start;
+      let end = current.end;
 
-  const stop = () => {
-    setDragType(null);
-  };
-
-  window.addEventListener("mousemove", move);
-  window.addEventListener("mouseup", stop);
-
-  window.addEventListener("touchmove", touchMove);
-  window.addEventListener("touchend", stop);
-
-  return () => {
-    window.removeEventListener(
-      "mousemove",
-      move
-    );
-
-    window.removeEventListener(
-      "mouseup",
-      stop
-    );
-
-    window.removeEventListener(
-      "touchmove",
-      touchMove
-    );
-
-    window.removeEventListener(
-      "touchend",
-      stop
-    );
-  };
-}, [dragType, duration, activeIndex]);
-
-
-
-const isTrimmed =
-  currentTrim.start > 0 || currentTrim.end < duration;
-  
-
-const handleTimeUpdate = () => {
-  if (!videoRef.current) return;
-
-  const video = videoRef.current;
-
-  if (video.currentTime >= currentTrim.end) {
-    video.currentTime = currentTrim.start;
-  }
-
-  if (video.currentTime < currentTrim.start) {
-    video.currentTime = currentTrim.start;
-  }
-};
-
-const handlePlay = () => {
-  if (!videoRef.current) return;
-
-  const video = videoRef.current;
-
-  // 🔥 ALWAYS START FROM TRIM START
-  if (video.currentTime < currentTrim.start) {
-    video.currentTime = currentTrim.start;
-  }
-
-  video.play();
-};
-
-
-const getCroppedImg = (image, crop) => {
-  if (!crop || !crop.width || !crop.height) {
-    return null;
-  }
-
-  const canvas = document.createElement("canvas");
-
-  const scaleX = image.naturalWidth / image.width;
-  const scaleY = image.naturalHeight / image.height;
-
-  canvas.width = crop.width;
-  canvas.height = crop.height;
-
-  const ctx = canvas.getContext("2d");
-
-  if (!ctx) {
-    throw new Error("Canvas context missing");
-  }
-
-  ctx.drawImage(
-    image,
-    crop.x * scaleX,
-    crop.y * scaleY,
-    crop.width * scaleX,
-    crop.height * scaleY,
-    0,
-    0,
-    crop.width,
-    crop.height
-  );
-
-  return new Promise((resolve) => {
-    canvas.toBlob((blob) => {
-      resolve(blob);
-    }, "image/jpeg");
-  });
-};
-
-  
- const applyCrop = async () => {
-  try {
-    const activeCrop = crop[activeIndex];
-
-    const imageElement = document.querySelector(
-      "img[alt='Source preview']"
-    );
-
-    if (!imageElement) {
-      alert("Image not found");
-      return;
-    }
-
-    if (
-      !activeCrop ||
-      !activeCrop.width ||
-      !activeCrop.height
-    ) {
-      alert("Select crop area first");
-      return;
-    }
-
-    // GET CROPPED BLOB
-    const croppedBlob = await getCroppedImg(
-      imageElement,
-      activeCrop
-    );
-
-    if (!croppedBlob) return;
-
-    // CONVERT BLOB TO FILE
-    const croppedFile = new File(
-      [croppedBlob],
-      `cropped-${Date.now()}.jpg`,
-      {
-        type: "image/jpeg",
+      if (field === "start") {
+        start = Math.min(value, end - 0.5);
+        start = Math.max(0, start);
       }
-    );
 
-    // SAVE CROPPED FILE
-    setCroppedImages((prev) => ({
-      ...prev,
-      [activeIndex]: croppedFile,
-    }));
+      if (field === "end") {
+        end = Math.max(value, start + 0.5);
+        end = Math.min(duration, end);
+      }
 
-    // MARK APPLIED
-    setCropAppliedMap((prev) => ({
-      ...prev,
+      return {
+        ...previous,
+        [activeIndex]: { start, end },
+      };
+    });
+  };
+
+  const applyTrim = () => {
+    if (!duration) return;
+
+    setTrimAppliedMap((previous) => ({
+      ...previous,
       [activeIndex]: true,
     }));
 
-  } catch (error) {
-    console.error("Crop failed:", error);
-  }
-};
+    try {
+      player.pause();
+      player.currentTime = currentTrim.start;
+    } catch (error) {
+      console.log(error);
+    }
+  };
 
-const getPreviewSrc = (index) => {
-  const item = croppedImages?.[index];
+  const playVideo = () => {
+    try {
+      player.currentTime = currentTrim.start || 0;
+      player.play();
+    } catch (error) {
+      console.error("Video playback error:", error);
+    }
+  };
 
-  if (item instanceof File || item instanceof Blob) {
-    return URL.createObjectURL(item);
-  }
+  const getImageSize = (uri) => {
+    return new Promise((resolve, reject) => {
+      Image.getSize(
+        uri,
+        (width, height) => resolve({ width, height }),
+        reject
+      );
+    });
+  };
 
-  return previewUrls?.[index] || "";
-};
-  // -------------------------
-  // 🎥 TRIM APPLY 
-  // -------------------------
+  const getCropValues = () => {
+    const currentCrop = crop?.[activeIndex] || {
+      x: 10,
+      y: 10,
+      width: 80,
+      height: 80,
+    };
 
-  const applyTrim = () => {
-  setTrimAppliedMap((prev) => ({
-    ...prev,
-    [activeIndex]: true,
-  }));
-};
+    return {
+      x: Math.max(0, Math.min(99, currentCrop.x ?? 10)),
+      y: Math.max(0, Math.min(99, currentCrop.y ?? 10)),
+      width: Math.max(1, Math.min(100, currentCrop.width ?? 80)),
+      height: Math.max(1, Math.min(100, currentCrop.height ?? 80)),
+    };
+  };
 
-  
-  // 🔥 SYNC VIDEO PREVIEW WITH TRIM
-  const handleActiveImageChange = (index) => {
-  setActiveIndex(index);
-};
+  const updateCrop = (field, value) => {
+    const current = getCropValues();
 
- useEffect(() => {
-  if (files.length > 0) {
-    setActiveIndex(0);
-  }
-}, [files]);
+    let next = {
+      ...current,
+      [field]: value,
+    };
 
+    if (field === "x") {
+      next.width = Math.min(next.width, 100 - value);
+    }
 
+    if (field === "y") {
+      next.height = Math.min(next.height, 100 - value);
+    }
+
+    if (field === "width") {
+      next.width = Math.min(value, 100 - next.x);
+    }
+
+    if (field === "height") {
+      next.height = Math.min(value, 100 - next.y);
+    }
+
+    setCrop((previous) => ({
+      ...previous,
+      [activeIndex]: next,
+    }));
+  };
+
+  const applyCrop = async () => {
+    if (!activeUri || cropping) return;
+
+    try {
+      setCropping(true);
+
+      const dimensions =
+        imageDimensions?.[activeIndex] ||
+        await getImageSize(activeUri);
+
+      const values = getCropValues();
+
+      const originX = Math.round(
+        (values.x / 100) * dimensions.width
+      );
+
+      const originY = Math.round(
+        (values.y / 100) * dimensions.height
+      );
+
+      const cropWidth = Math.max(
+        1,
+        Math.round((values.width / 100) * dimensions.width)
+      );
+
+      const cropHeight = Math.max(
+        1,
+        Math.round((values.height / 100) * dimensions.height)
+      );
+
+      const result = await ImageManipulator.manipulateAsync(
+        activeUri,
+        [
+          {
+            crop: {
+              originX,
+              originY,
+              width: Math.min(cropWidth, dimensions.width - originX),
+              height: Math.min(cropHeight, dimensions.height - originY),
+            },
+          },
+        ],
+        {
+          compress: 0.95,
+          format: ImageManipulator.SaveFormat.JPEG,
+        }
+      );
+
+      const croppedFile = {
+        uri: result.uri,
+        name: `cropped-${Date.now()}.jpg`,
+        type: "image/jpeg",
+        width: result.width,
+        height: result.height,
+      };
+
+      setCroppedImages((previous) => ({
+        ...previous,
+        [activeIndex]: croppedFile,
+      }));
+
+      setCropAppliedMap((previous) => ({
+        ...previous,
+        [activeIndex]: true,
+      }));
+
+      setCropModeMap((previous) => ({
+        ...previous,
+        [activeIndex]: false,
+      }));
+    } catch (error) {
+      console.error("Crop failed:", error);
+
+      Alert.alert(
+        "Crop failed",
+        "Unable to crop this image. Please try again."
+      );
+    } finally {
+      setCropping(false);
+    }
+  };
+
+  const getPreviewSrc = (index) => {
+    return croppedImages?.[index]?.uri ||
+      previewUrls?.[index] ||
+      files?.[index]?.uri ||
+      "";
+  };
+
+  const handleImageLoad = async (uri, index) => {
+    if (!uri || imageDimensions?.[index]) return;
+
+    try {
+      const dimensions = await getImageSize(uri);
+
+      setImageDimensions((previous) => ({
+        ...previous,
+        [index]: dimensions,
+      }));
+    } catch (error) {
+      console.log("Image dimensions unavailable:", error);
+    }
+  };
+
+  const sendSelected = () => {
+    if (isLimitExceeded) return;
+
+    const selectedFiles = files.filter(
+      (_, index) => selected?.[index]
+    );
+
+    if (!selectedFiles.length) {
+      Alert.alert(
+        "No media selected",
+        "Please select a file to send."
+      );
+      return;
+    }
+
+    onSend({
+      selectedFiles,
+      cropData: croppedImages,
+      trimData: trimMap,
+    });
+
+    setShowSendOptions(false);
+  };
 
   if (!show) return null;
 
+  
 
-  return (
-    <div className="fixed inset-0 bg-black flex flex-col z-50">
-      <div className="flex justify-between items-center py-2 px-4 text-white">
-        <button className="bg-gray-900 rounded-full p-2" onClick={onClose}>
-          ✕
-        </button>
-        <div className="flex gap-4 font-bold text-sm">
-          {activeFile?.type.startsWith("image/") && <span>Crop</span>}
-          {activeFile?.type.startsWith("video/") && <span>Trim</span>}
-        </div>
-      </div>
-     <div className="flex-1 flex justify-center overflow-hidden">
-  {activeFile?.type.startsWith("image/") && (
-    <div className="relative w-full max-w-md h-[60vh] bg-black scrollbar-thin scrollbar-thumb-green-500 scrollbar-track-black overflow-y-auto overflow-x-hidden rounded-xl">
+return (
+  <Modal
+    visible={show}
+    animationType="slide"
+    presentationStyle="fullScreen"
+    onRequestClose={onClose}
+  >
+    <View className="flex-1 bg-black">
+      {/* HEADER */}
+      <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-800">
+        <Pressable onPress={onClose} className="p-2">
+          <X color="#ffffff" size={24} />
+        </Pressable>
 
-      {/* ✅ TOP ACTION BUTTON */}
-      <div className="sticky top-0 z-20 flex justify-center py-3 bg-black/80 backdrop-blur">
+        <Text className="text-white font-semibold text-base">
+          Preview Media
+        </Text>
 
-        {!cropModeMap?.[activeIndex] ? (
-          <button
-            onClick={() => {
-              setCropModeMap((prev) => ({
-                ...prev,
-                [activeIndex]: true,
-              }));
+        <View className="w-10" />
+      </View>
+
+      {/* MAIN PREVIEW */}
+      <View className="flex-1 justify-center">
+        {/* IMAGE PREVIEW */}
+        {activeFile?.type?.startsWith("image/") && (
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: "center",
+              alignItems: "center",
             }}
-            className="px-4 py-3 rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium shadow"
+            maximumZoomScale={4}
+            minimumZoomScale={1}
+            centerContent
           >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
-</svg>
+            <Image
+              source={{ uri: activeFile.uri }}
+              className="w-full h-full"
+              resizeMode="contain"
+            />
+          </ScrollView>
+        )}
 
-          </button>
-        ) : (
-          <button
-            onClick={() => {
-              applyCrop();
+        {/* VIDEO PREVIEW */}
+        {activeFile?.type?.startsWith("video/") && player && (
+          <View className="flex-1 justify-center">
+            <VideoView
+              player={player}
+              style={{
+                width: "100%",
+                height: "100%",
+              }}
+              contentFit="contain"
+              nativeControls
+            />
 
-              // ✅ HIDE CROP BOX AFTER APPLY
-              setCropModeMap((prev) => ({
-                ...prev,
-                [activeIndex]: false,
-              }));
-            }}
-            className={`px-4 py-3 rounded-lg text-white font-medium shadow ${
-              cropAppliedMap?.[activeIndex]
-                ? "bg-green-700"
-                : "bg-green-600 hover:bg-green-700"
+            {/* VIDEO TRIM CONTROLS */}
+            <View className="absolute bottom-5 left-4 right-4 bg-black/80 rounded-xl p-4">
+              <Text className="text-white font-semibold mb-3">
+                Trim Video
+              </Text>
+
+              <Text className="text-gray-300 text-xs mb-1">
+                Start: {Number(trimStart || 0).toFixed(1)}s
+              </Text>
+
+              <Slider
+                minimumValue={0}
+                maximumValue={Math.max(0, (duration || 0) - 0.5)}
+                value={trimStart || 0}
+                onValueChange={setTrimStart}
+                minimumTrackTintColor="#22c55e"
+                maximumTrackTintColor="#6b7280"
+                thumbTintColor="#ffffff"
+                disabled={!duration || duration < 0.5}
+              />
+
+              <Text className="text-gray-300 text-xs mb-1 mt-2">
+                End: {Number(trimEnd || duration || 0).toFixed(1)}s
+              </Text>
+
+              <Slider
+                minimumValue={Math.min(
+                  (trimStart || 0) + 0.5,
+                  duration || 0
+                )}
+                maximumValue={duration || 1}
+                value={Math.min(
+                  Math.max(trimEnd || duration || 0, (trimStart || 0) + 0.5),
+                  duration || 1
+                )}
+                onValueChange={setTrimEnd}
+                minimumTrackTintColor="#22c55e"
+                maximumTrackTintColor="#6b7280"
+                thumbTintColor="#ffffff"
+                disabled={!duration || duration < 0.5}
+              />
+
+              <View className="flex-row items-center justify-between mt-3">
+                <Pressable
+                  onPress={previewTrim}
+                  className="bg-gray-700 px-4 py-2 rounded-lg"
+                >
+                  <Text className="text-white text-sm">
+                    Preview Trim
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={applyTrim}
+                  className="bg-green-600 px-4 py-2 rounded-lg"
+                  disabled={!duration || duration < 0.5}
+                >
+                  <Text className="text-white text-sm font-semibold">
+                    Apply Trim
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* OTHER FILE TYPES */}
+        {!activeFile?.type?.startsWith("image/") &&
+          !activeFile?.type?.startsWith("video/") && (
+            <View className="flex-1 items-center justify-center px-6">
+              <FileText color="#9ca3af" size={64} />
+
+              <Text className="text-white text-base font-semibold mt-4">
+                {activeFile?.name || "File preview"}
+              </Text>
+
+              <Text className="text-gray-400 text-sm mt-2 text-center">
+                Preview is not available for this file type.
+              </Text>
+            </View>
+          )}
+      </View>
+
+      {/* FILE THUMBNAILS */}
+      {files?.length > 1 && (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          className="max-h-24 border-t border-gray-800"
+          contentContainerStyle={{
+            alignItems: "center",
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+          }}
+        >
+          {files.map((file, index) => (
+            <Pressable
+              key={`${file.uri}-${index}`}
+              onPress={() => setActiveIndex(index)}
+              className={`mr-2 rounded-lg overflow-hidden border-2 ${
+                activeIndex === index
+                  ? "border-green-500"
+                  : "border-gray-700"
+              }`}
+            >
+              {file.type?.startsWith("image/") ? (
+                <Image
+                  source={{ uri: file.uri }}
+                  className="w-16 h-16"
+                  resizeMode="cover"
+                />
+              ) : file.type?.startsWith("video/") ? (
+                <View className="w-16 h-16 bg-gray-800 items-center justify-center">
+                  <Video color="#ffffff" size={24} />
+                </View>
+              ) : (
+                <View className="w-16 h-16 bg-gray-800 items-center justify-center">
+                  <FileText color="#ffffff" size={24} />
+                </View>
+              )}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* CAPTION */}
+      <View className="px-4 py-3 border-t border-gray-800">
+        <TextInput
+          value={caption}
+          onChangeText={setCaption}
+          placeholder="Write a caption..."
+          placeholderTextColor="#9ca3af"
+          multiline
+          className="text-white bg-gray-900 rounded-xl px-4 py-3 min-h-12 max-h-28"
+        />
+
+        {/* EMOJI PICKER */}
+        {showEmojiPicker && (
+          <View className="flex-row flex-wrap mt-3 bg-gray-900 rounded-xl p-3">
+            {emojis.map((emoji, index) => (
+              <Pressable
+                key={`${emoji}-${index}`}
+                onPress={() => setCaption((prev) => prev + emoji)}
+                className="p-2"
+              >
+                <Text className="text-2xl">{emoji}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        <View className="flex-row items-center justify-between mt-3">
+          <Pressable
+            onPress={() => setShowEmojiPicker((prev) => !prev)}
+            className="p-2"
+          >
+            <Smile color="#ffffff" size={23} />
+          </Pressable>
+
+          <Text className="text-gray-400 text-xs">
+            {files?.length || 0} file(s) selected
+          </Text>
+        </View>
+
+        {/* SEND OPTIONS */}
+        <View className="flex-row items-center justify-between mt-3">
+          <Pressable
+            onPress={onClose}
+            className="px-5 py-3 rounded-xl bg-gray-800"
+          >
+            <Text className="text-white font-medium">Cancel</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={handleSend}
+            disabled={loading}
+            className={`px-6 py-3 rounded-xl flex-row items-center ${
+              loading ? "bg-green-800" : "bg-green-600"
             }`}
           >
-            {cropAppliedMap?.[activeIndex]
-              ? <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-</svg>
-
-              : <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-</svg>
-}
-          </button>
-        )}
-
-      </div>
-
-      <div className="min-h-full flex items-center justify-center p-4">
-
-        {/* ✅ ONLY SHOW CROP BOX WHEN ENABLED */}
-        {cropModeMap?.[activeIndex] ? (
-
-          <ReactCrop
-            crop={crop?.[activeIndex]}
-            className="green-crop"
-            onChange={(c) => {
-              setCrop((prev) => ({
-                ...prev,
-                [activeIndex]: c,
-              }));
-            }}
-            onComplete={(pixelCrop) => {
-              setCompletedCrops((prev) => ({
-                ...prev,
-                [activeIndex]: pixelCrop,
-              }));
-            }}
-            aspect={undefined}
-          >
-            <img
-              src={getPreviewSrc(activeIndex)}
-              alt="Source preview"
-              className="max-w-full h-auto object-contain select-none"
-              onLoad={(e) => {
-                const { width, height } = e.currentTarget;
-
-                setCrop((prev) => {
-                  if (prev?.[activeIndex]) return prev;
-
-                  return {
-                    ...prev,
-                    [activeIndex]: {
-                      unit: "%",
-                      x: 10,
-                      y: 10,
-                      width: 80,
-                      height: 80,
-                    },
-                  };
-                });
-              }}
-            />
-          </ReactCrop>
-
-        ) : (
-
-          // ✅ NORMAL IMAGE WITHOUT CROP BOX
-          <img
-            src={getPreviewSrc(activeIndex)}
-            alt="Preview"
-            className="max-w-full h-auto object-contain rounded-lg"
-          />
-
-        )}
-
-      </div>
-    </div>
-  )}
-
-
-  {activeFile?.type.startsWith("video/") && (
-  <div className="w-full flex flex-col items-center text-white">
-    <video
-      ref={videoRef}
-      src={previewUrls[activeIndex]}
-      controls
-      className="max-h-[50vh] rounded"
-      onTimeUpdate={handleTimeUpdate}   // ✅ IMPORTANT onSend
-      onPlay={handlePlay}
-      onLoadedMetadata={(e) => {
-        const dur = e.target.duration;
-        setDurationMap((prev) => ({
-          ...prev,
-          [activeIndex]: dur,
-        }));
-        setTrimMap((prev) => {
-          if (prev[activeIndex]) return prev;
-          return {
-            ...prev,
-            [activeIndex]: {
-              start: 0,
-              end: dur, // ✅ FULL VIDEO
-            },
-          };
-        });
-      }}
-    />
-    <div className="w-full px-4 mt-4">
-     <div
-        ref={trackRef}
-        className="relative w-full h-8 bg-gray-800 rounded-lg overflow-hidden touch-none"
-      >
-  <div
-    className="absolute top-0 h-full bg-green-500/40"
-    style={{
-      left: `${(currentTrim.start / duration) * 100}%`,
-      width: `${((currentTrim.end - currentTrim.start) / duration) * 100}%`,
-    }}
-  />
-  <div
-    onMouseDown={() => setDragType("left")}
-    onTouchStart={() => setDragType("left")}
-    className="absolute top-0 w-3 h-full bg-white rounded shadow cursor-ew-resize z-30"
-    style={{
-      left: `${(currentTrim.start / duration) * 100}%`,
-      transform: "translateX(-50%)",
-    }}
-  />
-  <div
-    onMouseDown={() => setDragType("right")}
-    onTouchStart={() => setDragType("right")}
-    className="absolute top-0 w-3 h-full bg-white rounded shadow cursor-ew-resize z-30"
-    style={{
-      left: `${(currentTrim.end / duration) * 100}%`,
-      transform: "translateX(-50%)",
-    }}
-  />
-  <div
-    onMouseDown={() => setDragType("move")}
-    onTouchStart={() => setDragType("move")}
-    className="absolute top-0 h-full cursor-grab z-20 touch-none"
-    style={{
-      left: `${(currentTrim.start / duration) * 100}%`,
-      width: `${((currentTrim.end - currentTrim.start) / duration) * 100}%`,
-    }}
-  />
-</div>
-    </div>
-      <div className="text-center  text-xs text-white">
-        {isTrimmed
-          ? `${currentTrim.start.toFixed(1)}s — ${currentTrim.end.toFixed(1)}s`
-          : "Full video"}
-      </div>
-    <button
-      onClick={applyTrim}
-      className={`mt-3 px-4 py-3 z-50 text-center -translate-y-2 rounded text-sm ${
-        trimAppliedMap?.[activeIndex]
-          ? "bg-green-700"
-          : "bg-green-600"
-      }`}
-    > 
-      {trimAppliedMap?.[activeIndex] ? "Applied ✓" : "Apply Trim"}
-    </button>
-  </div>
-)}      </div>
-     <div className="flex gap-2 px-3 py-2 bg-black/80">
-  {files.map((file, i) => (
-    <div
-      key={i}
-      onClick={() => handleActiveImageChange(i)}
-      className={`w-16 h-16 relative cursor-pointer border-2 transition-all duration-200 ${
-        i === activeIndex
-          ? "border-green-500 scale-105"
-          : "border-gray-600"
-      }`}
-    >
-      {file.type.startsWith("image/") ? (
-        <img
-          src={previewUrls[i]}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        <video
-          src={previewUrls[i]}
-          className="w-full h-full object-cover"
-        />
-      )}
-
-      {i === activeIndex && (
-        <Check className="absolute top-1 right-1 w-3 h-3 bg-green-800 text-white rounded-full" />
-      )}
-    </div>
-  ))}
-</div>
-      <div className="p-3 bg-gray-900 flex items-center gap-2">
-              <div className="relative flex-1">
-                <textarea
-                  rows={1}
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  className="w-full rounded-full px-4 py-3 no-scrollbar pr-10 text-sm text-black
-                   scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-                  placeholder="Write a caption..."
-                />
-                <button
-                  onClick={() => setShowEmoji((p) => !p)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2"
-                >
-                  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-7 text-black z-50">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M15.182 15.182a4.5 4.5 0 0 1-6.364 0M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
-      </svg>
-                </button>
-                {showEmoji && (
-                  <div className="absolute bottom-12 right-0 z-50">
-                    <EmojiPicker onEmojiClick={addEmoji} />
-                  </div>
-                )}
-              </div>
-             {/* SEND BUTTON */}
-  <div className="relative">
-    
-    
-
-    {showSendOptions && (
-      <div className="
-        absolute bottom-14 right-0
-        bg-[#202c33]
-        border border-gray-700
-        rounded-2xl
-        shadow-2xl
-        overflow-hidden
-        z-50
-        min-w-[180px]
-      ">
-
-        {/* NORMAL SEND */}
-        <button
-          disabled={isLimitExceeded}
-          onClick={() => {
-            if (isLimitExceeded) return;
-
-            onSend({
-              selectedFiles: files.filter((_, i) => selected[i]),
-              cropData: croppedImages,
-              trimData: trimMap,
-            });
-
-            setShowSendOptions(false);
-          }}
-          className="
-            w-full
-            flex
-            items-center
-            gap-3
-            px-4
-            py-3
-            hover:bg-[#2a3942]
-            text-white
-            text-sm
-          "
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="size-5"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"
-            />
-          </svg>
-
-          No Respond
-        </button>
-
-         
-        <button
-            disabled={isLimitExceeded}
-            onClick={() => {
-              if (isLimitExceeded) return;
-
-              onSend({
-                selectedFiles: files.filter((_, i) => selected[i]),
-                cropData: croppedImages,
-                trimData: trimMap,
-              });
-
-              setShowSendOptions(false);
-            }}
-          className="
-            w-full
-            flex
-            items-center
-            gap-3
-            px-4
-            py-3
-            hover:bg-[#2a3942]
-            text-white
-            text-sm
-            border-t border-gray-700
-          "
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="size-5"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M8.625 9.75a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m3.75 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H15m-8.25 4.5h10.5"
-            />
-          </svg>
-
-         Respond
-        </button>
-
-
-      </div>
-    )}
-      
-
-    {/* MAIN BUTTON */}
-    <button
-      disabled={isLimitExceeded}
-      onClick={() => {
-        if (isLimitExceeded) return;
-
-        setShowSendOptions(prev => !prev);
-      }}
-      className={`
-        px-4
-        py-2
-        rounded-full
-        shadow-lg
-        text-white
-        transition
-
-        ${
-          isLimitExceeded
-            ? "bg-gray-500 cursor-not-allowed opacity-60"
-            : "bg-green-600 hover:bg-green-700"
-        }
-      `}
-    >
-      {isLimitExceeded ? (
-        <span className="text-sm">
-          1 image or video or file only
-        </span>
-      ) : (
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth="1.5"
-          stroke="currentColor"
-          className="size-6"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"
-          />
-        </svg>
-      )}
-    </button>
-
-  </div>
-            </div>
-        </div>
-  );
+            {loading ? (
+              <ActivityIndicator color="#ffffff" size="small" />
+            ) : (
+              <>
+                <Send color="#ffffff" size={18} />
+                <Text className="text-white font-semibold ml-2">
+                  Send
+                </Text>
+              </>
+            )}
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  </Modal>
+);
 }

@@ -1,480 +1,369 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
 
+import { useEffect, useMemo, useState } from "react";
+
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+import { X, Search, UserPlus } from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
-
-import { toast } from "react-hot-toast";
-
-import {
-  Loader2,
-  X,
-} from "lucide-react";
 
 export default function AddCommunityMemberModal({
   communityId,
   onClose,
-  setActiveCommunity
+  setActiveCommunity,
 }) {
+  const [chatUsers, setChatUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [loadingId, setLoadingId] = useState(null);
+  const [search, setSearch] = useState("");
 
-  const [chatUsers, setChatUsers] =
-    useState([]);
+  const colors = [
+    "#f87171",
+    "#60a5fa",
+    "#4ade80",
+    "#c084fc",
+    "#f472b6",
+    "#facc15",
+    "#fb923c",
+    "#818cf8",
+    "#2dd4bf",
+    "#22d3ee",
+    "#34d399",
+    "#a3e635",
+    "#fbbf24",
+    "#fb7185",
+    "#e879f9",
+    "#a78bfa",
+    "#38bdf8",
+    "#94a3b8",
+    "#9ca3af",
+    "#a1a1aa",
+    "#a8a29e",
+    "#a3a3a3",
+    "#ef4444",
+    "#3b82f6",
+  ];
 
-  const [loadingUsers, setLoadingUsers] =
-    useState(true);
-
-  const [loadingId, setLoadingId] =
-    useState(null);
-
-  const [search, setSearch] =
-    useState("");
-
-      
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-  const getColor = (
-    name = ""
-  ) => {
-
+  const getColor = (name = "") => {
     const index =
-      name.charCodeAt(0) %
-      colors.length;
+      (name.charCodeAt(0) || 0) % colors.length;
 
     return colors[index];
-
   };
 
-  const getInitial = (
-    name
-  ) => {
-
+  const getInitial = (name) => {
     if (!name) return "?";
 
-    return name
-      .charAt(0)
-      .toUpperCase();
-
+    return name.charAt(0).toUpperCase();
   };
 
+  // FETCH AVAILABLE USERS
   useEffect(() => {
+    if (!communityId) {
+      setLoadingUsers(false);
+      return;
+    }
 
-    if (!communityId) return;
+    let cancelled = false;
 
-    const fetchUsers =
-      async () => {
+    const fetchUsers = async () => {
+      try {
+        setLoadingUsers(true);
 
-        try {
+        const { data } = await api.get(
+          `/api/communities/${communityId}/available-members`
+        );
 
-          setLoadingUsers(
-            true
-          );
-
-          const {
-            data,
-          } = await api.get(
-
-            `/api/communities/${communityId}/available-members`
-
-          );
-
-          setChatUsers(
-            data.users || []
-          );
-
-        } catch (err) {
-
-          console.error(err);
-
-          toast.error(
-
-            "Failed to load users"
-
-          );
-
-        } finally {
-
-          setLoadingUsers(
-            false
-          );
-
+        if (!cancelled) {
+          setChatUsers(data.users || []);
         }
+      } catch (error) {
+        console.error(
+          "Fetch available members error:",
+          error.response?.data || error
+        );
 
-      };
+        if (!cancelled) {
+          Toast.show({
+            type: "error",
+            text1: "Failed to load users",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingUsers(false);
+        }
+      }
+    };
 
     fetchUsers();
 
+    return () => {
+      cancelled = true;
+    };
   }, [communityId]);
 
-  const filteredUsers =
-    useMemo(() => {
+  // FILTER USERS
+  const filteredUsers = useMemo(() => {
+    const query = search.trim().toLowerCase();
 
-      let list = [
-        ...chatUsers,
-      ];
+    if (!query) return chatUsers;
 
-      if (search) {
+    return chatUsers.filter((user) => {
+      const name = `${user.first_name || ""} ${
+        user.last_name || ""
+      }`.toLowerCase();
 
-        list = list.filter(
-          (user) => {
+      return name.includes(query);
+    });
+  }, [chatUsers, search]);
 
-            const name = `${
+  // ADD MEMBER
+  const addMember = async (userId) => {
+    if (loadingId !== null) return;
 
-              user.first_name
+    try {
+      setLoadingId(userId);
 
-            } ${
+      const { data } = await api.post(
+        `/api/communities/${communityId}/add-member`,
+        {
+          user_id: userId,
+        }
+      );
 
-              user.last_name
+      Toast.show({
+        type: "success",
+        text1: data.message || "Member added successfully",
+      });
 
-            }`
-              .toLowerCase();
+      setChatUsers((prev) =>
+        prev.filter((user) => user.id !== userId)
+      );
 
-            return name.includes(
+      setActiveCommunity((prev) => {
+        if (!prev) return prev;
 
-              search.toLowerCase()
-
-            );
-
-          }
+        // Prevent duplicate members
+        const alreadyMember = (prev.members || []).some(
+          (member) => Number(member.id) === Number(userId)
         );
 
-      }
+        if (alreadyMember) return prev;
 
-      return list;
-
-    }, [
-      chatUsers,
-      search,
-    ]);
-
-  const addMember =
-    async (userId) => {
-
-      try {
-
-        setLoadingId(
-          userId
-        );
-
-        const { data } = await api.post(
-          `/api/communities/${communityId}/add-member`,
-          {
-            user_id: userId,
-          }
-        );
-
-        toast.success(data.message);
-
-        setChatUsers((prev) =>
-          prev.filter((u) => u.id !== userId)
-        );
-
-        setActiveCommunity((prev) => {
-
-          if (!prev) return prev;
-
-          return {
-            ...prev,
-
-            members: [
-
-              ...(prev.members || []),
-
-              {
-                ...data.member,
-
-                pivot: {
-                  role: "member",
-                  membership_status:
-                    "approved",
-                },
+        return {
+          ...prev,
+          members: [
+            ...(prev.members || []),
+            {
+              ...data.member,
+              pivot: {
+                ...(data.member?.pivot || {}),
+                role: "member",
+                membership_status: "approved",
               },
+            },
+          ],
+        };
+      });
+    } catch (error) {
+      console.error(
+        "Add community member error:",
+        error.response?.data || error
+      );
 
-            ],
-
-          };
-
-        });
-      } catch (err) {
-
-        console.error(err);
-
-        toast.error(
-
-          "Failed to add member"
-
-        );
-
-      } finally {
-
-        setLoadingId(
-          null
-        );
-
-      }
-
-    };
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Failed to add member",
+      });
+    } finally {
+      setLoadingId(null);
+    }
+  };
 
   return (
+    <Modal
+      visible={!!communityId}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/50 justify-center items-center px-5">
+        <View className="bg-white w-full max-w-md rounded-2xl shadow-lg overflow-hidden max-h-[75%]">
 
-    <div className="fixed inset-0 bg-black/40  flex items-center justify-center z-50">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between p-4 border-b border-gray-200">
+            <View className="flex-row items-center gap-2">
+              <UserPlus size={21} color="#2563eb" />
 
-      <div className="bg-white w-80 rounded-lg shadow-lg flex flex-col max-h-[500px]">
+              <Text className="font-bold text-lg text-gray-900">
+                Add Members
+              </Text>
+            </View>
 
-        {/* HEADER */}
-        <div className="flex items-center justify-between p-4 border-b">
+            <Pressable
+              onPress={onClose}
+              disabled={loadingId !== null}
+              className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+            >
+              <X size={21} color="#374151" />
+            </Pressable>
+          </View>
 
-          <h3 className="font-bold text-lg">
+          {/* SEARCH */}
+          <View className="p-4 border-b border-gray-200">
+            <View className="flex-row items-center border border-gray-300 rounded-xl px-3">
+              <Search size={19} color="#9ca3af" />
 
-            Add Members
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search users..."
+                placeholderTextColor="#9ca3af"
+                className="flex-1 px-3 py-3 text-gray-900"
+              />
 
-          </h3>
+              {search.length > 0 && (
+                <Pressable onPress={() => setSearch("")}>
+                  <X size={17} color="#9ca3af" />
+                </Pressable>
+              )}
+            </View>
+          </View>
 
-          <button
-            onClick={
-              onClose
-            }
-            className="p-1 rounded hover:bg-gray-100"
+          {/* USERS */}
+          <ScrollView
+            className="flex-1 p-3"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-
-            <X
-              size={22}
-            />
-
-          </button>
-
-        </div>
-
-        {/* SEARCH */}
-        <div className="p-4 border-b">
-
-          <input
-            type="text"
-            placeholder="Search users..."
-            value={search}
-            onChange={(
-              e
-            ) =>
-
-              setSearch(
-                e.target
-                  .value
-              )
-
-            }
-            className="w-full px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-          />
-
-        </div>
-
-        {/* USERS */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
-
-          {loadingUsers ? (
-
-            Array.from({
-              length: 5,
-            }).map(
-              (
-                _,
-                index
-              ) => (
-
-                <div
-                  key={
-                    index
-                  }
-                  className="flex items-center justify-between py-2 animate-pulse"
+            {loadingUsers ? (
+              Array.from({ length: 5 }).map((_, index) => (
+                <View
+                  key={index}
+                  className="flex-row items-center justify-between py-3 border-b border-gray-100"
                 >
+                  <View className="flex-row items-center gap-3">
+                    <View className="w-10 h-10 rounded-full bg-gray-200" />
 
-                  <div className="flex items-center gap-3">
+                    <View>
+                      <View className="h-3 w-28 rounded bg-gray-200 mb-2" />
+                      <View className="h-2 w-20 rounded bg-gray-100" />
+                    </View>
+                  </View>
 
-                    <div className="w-10 h-10 rounded-full bg-gray-200" />
+                  <View className="h-8 w-16 rounded-lg bg-gray-200" />
+                </View>
+              ))
+            ) : filteredUsers.length === 0 ? (
+              <View className="py-12 items-center">
+                <Search size={30} color="#9ca3af" />
 
-                    <div className="h-4 w-28 bg-gray-200 rounded" />
+                <Text className="text-gray-400 text-sm mt-3">
+                  No users found
+                </Text>
+              </View>
+            ) : (
+              filteredUsers.map((user) => {
+                const isAdding = loadingId === user.id;
 
-                  </div>
-
-                  <div className="h-8 w-16 rounded bg-gray-200" />
-
-                </div>
-              )
-            )
-
-          ) : filteredUsers.length ===
-            0 ? (
-
-            <div className="flex items-center justify-center py-10 text-sm text-gray-400">
-
-              No users found
-
-            </div>
-
-          ) : (
-
-            filteredUsers.map(
-              (
-                user
-              ) => (
-
-                <div
-                  key={
-                    user.id
-                  }
-                  className="flex items-center justify-between py-2 border-b"
-                >
-
-                  <div className="flex items-center gap-3">
-
-                    {user.profile_photo ? (
-
-                      <img
-                        src={
-                          user.profile_photo
-                        }
-                        alt=""
-                        className="w-10 h-10 rounded-full object-cover"
-                      />
-
-                    ) : (
-
-                      <div
-                        className={`
-
-                          w-10
-                          h-10
-                          rounded-full
-                          flex
-                          items-center
-                          justify-center
-                          text-white
-                          font-bold
-
-                          ${getColor(
-                            user.first_name
-                          )}
-
-                        `}
-                      >
-
-                        {getInitial(
-                          user.first_name
-                        )}
-
-                      </div>
-
-                    )}
-
-                    <span className="text-sm font-medium">
-
-                      {
-                        user.first_name
-                      }{" "}
-
-                      {
-                        user.last_name
-                      }
-
-                    </span>
-
-                  </div>
-
-                  <button
-                    onClick={() =>
-
-                      addMember(
-                        user.id
-                      )
-
-                    }
-                    disabled={
-                      loadingId ===
-                      user.id
-                    }
-                    className={`
-
-                      px-4
-                      py-1.5
-                      rounded-lg
-                      text-sm
-                      font-medium
-
-                      ${
-                        loadingId ===
-                        user.id
-
-                          ? `
-                            bg-gray-300
-                            text-gray-600
-                          `
-
-                          : `
-                            bg-blue-600
-                            text-white
-                            hover:bg-blue-700
-                          `
-                      }
-
-                    `}
+                return (
+                  <View
+                    key={user.id}
+                    className="flex-row items-center justify-between py-3 border-b border-gray-100"
                   >
+                    {/* USER INFO */}
+                    <View className="flex-row items-center gap-3 flex-1 mr-2">
+                      {user.profile_photo ? (
+                        <Image
+                          source={{
+                            uri: user.profile_photo,
+                          }}
+                          className="w-10 h-10 rounded-full bg-gray-100"
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            backgroundColor: getColor(
+                              user.first_name
+                            ),
+                          }}
+                          className="w-10 h-10 rounded-full items-center justify-center"
+                        >
+                          <Text className="text-white font-bold text-base">
+                            {getInitial(user.first_name)}
+                          </Text>
+                        </View>
+                      )}
 
-                    {loadingId ===
-                    user.id ? (
+                      <Text
+                        className="text-sm font-semibold text-gray-900 flex-1"
+                        numberOfLines={1}
+                      >
+                        {user.first_name} {user.last_name}
+                      </Text>
+                    </View>
 
-                      <span className="flex items-center gap-1">
+                    {/* ADD BUTTON */}
+                    <Pressable
+                      onPress={() => addMember(user.id)}
+                      disabled={loadingId !== null}
+                      className={`px-4 py-2 rounded-lg min-w-[75px] items-center ${
+                        isAdding
+                          ? "bg-gray-300"
+                          : loadingId !== null
+                          ? "bg-blue-300"
+                          : "bg-blue-600"
+                      }`}
+                    >
+                      {isAdding ? (
+                        <View className="flex-row items-center gap-1">
+                          <ActivityIndicator
+                            size="small"
+                            color="#4b5563"
+                          />
 
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                          <Text className="text-gray-700 text-xs font-semibold">
+                            Adding
+                          </Text>
+                        </View>
+                      ) : (
+                        <Text className="text-white text-sm font-semibold">
+                          Add
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
 
-                        Adding
-
-                      </span>
-
-                    ) : (
-
-                      "Add"
-
-                    )}
-
-                  </button>
-
-                </div>
-              )
-            )
-
+          {/* FOOTER */}
+          {!loadingUsers && (
+            <View className="px-4 py-3 border-t border-gray-200 bg-gray-50">
+              <Text className="text-xs text-gray-500 text-center">
+                {filteredUsers.length} available{" "}
+                {filteredUsers.length === 1 ? "user" : "users"}
+              </Text>
+            </View>
           )}
-
-        </div>
-
-      </div>
-
-    </div>
-
+        </View>
+      </View>
+    </Modal>
   );
-
 }

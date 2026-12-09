@@ -1,338 +1,207 @@
+
 import { useEffect, useState } from "react";
-import { X, Users } from "lucide-react";
+
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+
+import { X, Users, Check } from "lucide-react-native";
+
 import api from "../../../Api/axios";
 
 export default function OptionVotersModal({
-    option,
-    onClose,
+  option,
+  onClose,
 }) {
+  const [loading, setLoading] = useState(true);
+  const [voters, setVoters] = useState([]);
 
-    const [loading, setLoading] =
-        useState(true);
+  useEffect(() => {
+    if (!option?.id) {
+      setVoters([]);
+      setLoading(false);
+      return;
+    }
 
-    const [voters, setVoters] =
-        useState([]);
-
-    useEffect(() => {
-
-        if (!option) return;
-
-        fetchVoters();
-
-    }, [option]);
+    let cancelled = false;
 
     const fetchVoters = async () => {
+      try {
+        setLoading(true);
 
-        try {
+        const { data } = await api.get(
+          `/api/community/poll/options/${option.id}/voters`
+        );
 
-            setLoading(true);
-
-            const { data } =
-                await api.get(
-                    `/api/community/poll/options/${option.id}/voters`
-                );
-
-            setVoters(data.voters || []);
-
-        } catch (err) {
-
-            console.log(err);
-
-            setVoters([]);
-
-        } finally {
-
-            setLoading(false);
-
+        if (!cancelled) {
+          setVoters(data.voters || []);
         }
+      } catch (error) {
+        console.error(
+          "Fetch voters error:",
+          error.response?.data || error
+        );
 
+        if (!cancelled) {
+          setVoters([]);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
     };
 
-    if (!option) return null;
+    fetchVoters();
 
-    return (
+    return () => {
+      cancelled = true;
+    };
+  }, [option?.id]);
 
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4">
+  const getInitial = (voter) =>
+    voter?.first_name?.charAt(0)?.toUpperCase() || "?";
 
-            <div
-                className="
-                    bg-white
-                    rounded-2xl
-                    shadow-xl
-                    w-full
-                    max-w-md
-                    overflow-hidden
-                "
-            >
+  return (
+    <Modal
+      visible={!!option}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/60 justify-center px-4 py-6">
+        <View className="bg-white rounded-2xl w-full max-w-md self-center overflow-hidden max-h-[85%]">
 
-                {/* Header */}
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200">
+            <View className="flex-row items-center gap-3 flex-1">
+              <View className="w-10 h-10 rounded-full bg-green-100 items-center justify-center">
+                <Users size={20} color="#16a34a" />
+              </View>
 
-                <div
-                    className="
-                        flex
-                        items-center
-                        justify-between
-                        px-5
-                        py-4
-                        border-b
-                    "
+              <View className="flex-1">
+                <Text className="font-bold text-lg text-gray-900">
+                  Voters
+                </Text>
+
+                <Text
+                  className="text-sm text-gray-500"
+                  numberOfLines={2}
                 >
+                  {option?.option}
+                </Text>
+              </View>
+            </View>
 
-                    <div className="flex items-center gap-3">
-
-                        <div
-                            className="
-                                w-10
-                                h-10
-                                rounded-full
-                                bg-green-100
-                                flex
-                                items-center
-                                justify-center
-                            "
-                        >
-
-                            <Users
-                                className="text-green-600"
-                                size={20}
-                            />
-
-                        </div>
-
-                        <div>
-
-                            <h2 className="font-bold text-lg">
-
-                                Voters
-
-                            </h2>
-
-                            <p className="text-sm text-gray-500">
-
-                                {option.option}
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <button
-                        onClick={onClose}
-                        className="
-                            w-9
-                            h-9
-                            rounded-full
-                            hover:bg-gray-100
-                            flex
-                            items-center
-                            justify-center
-                        "
-                    >
-
-                        <X size={20} />
-
-                    </button>
-
-                </div>
-
-                {/* Body */}
-
-                <div
-    className="
-        max-h-[450px]
-        overflow-y-auto
-    "
->
-
-    {loading ? (
-
-        [...Array(6)].map((_, index) => (
-
-            <div
-                key={index}
-                className="
-                    flex
-                    items-center
-                    gap-3
-                    px-5
-                    py-4
-                    border-b
-                    animate-pulse
-                "
+            <Pressable
+              onPress={onClose}
+              className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center ml-2"
             >
+              <X size={20} color="#374151" />
+            </Pressable>
+          </View>
 
-                <div
-                    className="
-                        w-12
-                        h-12
-                        rounded-full
-                        bg-gray-300
-                    "
-                />
+          {/* BODY */}
+          <ScrollView
+            className="flex-1"
+            showsVerticalScrollIndicator={false}
+          >
+            {loading ? (
+              Array.from({ length: 6 }).map((_, index) => (
+                <View
+                  key={index}
+                  className="flex-row items-center gap-3 px-5 py-4 border-b border-gray-100"
+                >
+                  <View className="w-12 h-12 rounded-full bg-gray-200" />
 
-                <div className="flex-1">
+                  <View className="flex-1">
+                    <View className="h-4 w-40 bg-gray-200 rounded mb-2" />
 
-                    <div
-                        className="
-                            h-4
-                            w-40
-                            bg-gray-300
-                            rounded
-                            mb-2
-                        "
-                    />
+                    <View className="h-3 w-20 bg-gray-100 rounded" />
+                  </View>
 
-                    <div
-                        className="
-                            h-3
-                            w-20
-                            bg-gray-200
-                            rounded
-                        "
-                    />
+                  <ActivityIndicator
+                    size="small"
+                    color="#9ca3af"
+                  />
+                </View>
+              ))
+            ) : voters.length === 0 ? (
+              <View className="p-8 items-center justify-center">
+                <Users size={35} color="#9ca3af" />
 
-                </div>
-
-            </div>
-
-        ))
-
-    ) : voters.length === 0 ? (
-
-        <div className="p-8 text-center text-gray-500">
-
-            Nobody has voted yet.
-
-        </div>
-
-    ) : (
-
-        voters.map(voter => (
-
-            <div
-                key={voter.id}
-                className="
-                    flex
-                    items-center
-                    justify-between
-                    px-5
-                    py-3
-                    border-b
-                    hover:bg-gray-50
-                "
-            >
-
-                <div className="flex items-center gap-3">
-
+                <Text className="text-gray-500 text-center mt-3">
+                  Nobody has voted yet.
+                </Text>
+              </View>
+            ) : (
+              voters.map((voter) => (
+                <View
+                  key={voter.id}
+                  className="flex-row items-center justify-between px-5 py-3 border-b border-gray-100"
+                >
+                  <View className="flex-row items-center gap-3 flex-1">
                     {voter.image ? (
-
-                        <img
-                            src={voter.image}
-                            alt=""
-                            className="
-                                w-12
-                                h-12
-                                rounded-full
-                                object-cover
-                            "
-                        />
-
+                      <Image
+                        source={{ uri: voter.image }}
+                        className="w-12 h-12 rounded-full bg-gray-100"
+                        resizeMode="cover"
+                      />
                     ) : (
-
-                        <div
-                            className="
-                                w-12
-                                h-12
-                                rounded-full
-                                bg-blue-600
-                                text-white
-                                flex
-                                items-center
-                                justify-center
-                                text-lg
-                                font-bold
-                            "
-                        >
-
-                            {voter.first_name?.charAt(0)}
-
-                        </div>
-
+                      <View className="w-12 h-12 rounded-full bg-blue-600 items-center justify-center">
+                        <Text className="text-white text-lg font-bold">
+                          {getInitial(voter)}
+                        </Text>
+                      </View>
                     )}
 
-                    <div>
+                    <View className="flex-1">
+                      <Text
+                        className="font-semibold text-gray-900"
+                        numberOfLines={1}
+                      >
+                        {voter.first_name} {voter.last_name}
+                      </Text>
 
-                        <h4 className="font-semibold">
+                      <Text className="text-xs text-gray-500 mt-1">
+                        Member
+                      </Text>
+                    </View>
+                  </View>
 
-                            {voter.first_name} {voter.last_name}
+                  <View className="flex-row items-center gap-1 px-3 py-1.5 rounded-full bg-green-100 ml-2">
+                    <Check size={13} color="#15803d" />
 
-                        </h4>
+                    <Text className="text-green-700 text-xs font-semibold">
+                      Voted
+                    </Text>
+                  </View>
+                </View>
+              ))
+            )}
+          </ScrollView>
 
-                        <p className="text-xs text-gray-500">
+          {/* FOOTER */}
+          <View className="border-t border-gray-200 px-5 py-4 flex-row items-center justify-between bg-gray-50">
+            <Text className="text-sm text-gray-700">
+              {voters.length === 1
+                ? "Person voted"
+                : "People voted"}
+            </Text>
 
-                            Member
-
-                        </p>
-
-                    </div>
-
-                </div>
-
-                <span
-                    className="
-                        px-3
-                        py-1
-                        rounded-full
-                        bg-green-100
-                        text-green-700
-                        text-xs
-                        font-semibold
-                    "
-                >
-                    ✓ Voted
-                </span>
-
-            </div>
-
-        ))
-
-    )}
-
-</div>
-                {/* Footer */}
-
-                <div
-                    className="
-                        border-t
-                        px-5
-                        py-4
-                        flex
-                        items-center
-                        justify-between
-                        bg-gray-50
-                    "
-                >
-
-                    <div className="text-sm text-black">
-
-                       
-                        {voters.length === 1
-                            ? "Person voted"
-                            : "People voted"}
-
-                    </div>
-
-                     <span className="font-semibold">
-                        {voters.length}
-                    </span>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    );
-
+            <Text className="font-bold text-gray-900">
+              {voters.length}
+            </Text>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
 }

@@ -1,377 +1,381 @@
+
 import { useState } from "react";
-import { X, Plus, Trash2, Loader2 } from "lucide-react";
-import { toast } from "react-hot-toast";
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+import DateTimePicker from "@react-native-community/datetimepicker";
+
+import {
+  X,
+  Plus,
+  Trash2,
+  CalendarDays,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../../Api/axios";
 
-
 export default function CreatePollVotingModal({
-    community,
-    communityMessagesCache, activeCommunity, setCommunityMessages,
-    onClose,
-    onBack
+  community,
+  communityMessagesCache,
+  activeCommunity,
+  setCommunityMessages,
+  onClose,
+  onBack,
 }) {
+  const [question, setQuestion] = useState("");
 
-    const [question, setQuestion] = useState("");
+  const [options, setOptions] = useState(["", ""]);
 
-    const [options, setOptions] = useState([
-        "",
-        ""
-    ]);
+  const [multipleChoice, setMultipleChoice] = useState(false);
 
-    const [multipleChoice, setMultipleChoice] =
-        useState(false);
+  const [expiresAt, setExpiresAt] = useState("");
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
-    const [expiresAt, setExpiresAt] =
-        useState("");
+  const [loading, setLoading] = useState(false);
 
-    const [loading, setLoading] =
-        useState(false);
-
-
-        const createPoll = async () => {
-
+  const createPoll = async () => {
     if (!question.trim()) {
-
-        toast.error(
-            "Enter a question."
-        );
-
-        return;
+      Toast.show({
+        type: "error",
+        text1: "Enter a question.",
+      });
+      return;
     }
 
-    const cleanedOptions =
-        options.filter(
-            option =>
-                option.trim() !== ""
-        );
+    const cleanedOptions = options
+      .map((option) => option.trim())
+      .filter(Boolean);
 
     if (cleanedOptions.length < 2) {
-
-        toast.error(
-            "Add at least two options."
-        );
-
-        return;
+      Toast.show({
+        type: "error",
+        text1: "Add at least two options.",
+      });
+      return;
     }
 
     try {
+      setLoading(true);
 
-        setLoading(true);
+      const { data } = await api.post(
+        "/api/community/poll/create",
+        {
+          community_id: community.id,
+          question: question.trim(),
+          options: cleanedOptions,
+          multiple_choice: multipleChoice,
+          expires_at: expiresAt || null,
+        }
+      );
 
-        const { data } =
-            await api.post(
-                "/api/community/poll/create",
-                {
+      const newMessage = {
+        ...data.message,
+        poll: data.message.poll,
+      };
 
-                    community_id:
-                        community.id,
+      setCommunityMessages((prev) => {
+        const updated = [...prev, newMessage];
 
-                    question,
+        if (communityMessagesCache?.current && activeCommunity?.id) {
+          communityMessagesCache.current[activeCommunity.id] = {
+            ...communityMessagesCache.current[activeCommunity.id],
+            messages: updated,
+          };
+        }
 
-                    options:
-                        cleanedOptions,
+        return updated;
+      });
 
-                    multiple_choice:
-                        multipleChoice,
+      Toast.show({
+        type: "success",
+        text1: "Poll created.",
+      });
 
-                    expires_at:
-                        expiresAt ||
+      onClose?.();
+      onBack?.();
+    } catch (error) {
+      console.error(
+        "Create poll error:",
+        error.response?.data || error
+      );
 
-                        null
-
-                }
-            );
-
-     const newMessage = {
-            ...data.message,
-            poll: data.message.poll,
-        };
-
-        setCommunityMessages(prev => {
-
-                const updated = [
-                    ...prev,
-                    newMessage,
-                ];
-
-                communityMessagesCache.current[
-                    activeCommunity.id
-                ] = {
-
-                    ...communityMessagesCache.current[
-                        activeCommunity.id
-                    ],
-
-                    messages: updated,
-
-                };
-
-                return updated;
-            });
-      
-
-        toast.success(
-            "Poll created."
-        );
-
-        onClose();
-        onBack()
-        
-
-    } catch {
-
-        toast.error(
-            "Failed to create poll."
-        );
-
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Failed to create poll.",
+      });
     } finally {
-
-        setLoading(false);
-
+      setLoading(false);
     }
+  };
 
-};
+  const updateOption = (index, value) => {
+    setOptions((prev) =>
+      prev.map((option, i) =>
+        i === index ? value : option
+      )
+    );
+  };
 
-    const updateOption = (index, value) => {
+  const removeOption = (index) => {
+    if (options.length <= 2) return;
 
-        const copy = [...options];
+    setOptions((prev) =>
+      prev.filter((_, i) => i !== index)
+    );
+  };
 
-        copy[index] = value;
-
-        setOptions(copy);
-
-    };
-
-    const removeOption = (index) => {
-
-        if (options.length <= 2) return;
-
-        setOptions(
-            options.filter(
-                (_, i) => i !== index
-            )
-        );
-
-    };
-    
-    const addOption = () => {
-
+  const addOption = () => {
     if (options.length >= 10) return;
 
-    setOptions([
-        ...options,
-        ""
-    ]);
-
-    };
-
-    return (
-
-<div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center">
-
-<div className="bg-white w-full max-w-xl max-h-[90vh] rounded-xl shadow-xl overflow-y-auto
-scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin ">
-
-<div className="flex justify-between items-center p-5 border-b">
-
-<h2 className="font-bold text-xl">
-
-Create Poll Voting
-
-</h2>
-
-<button
-onClick={onClose}
->
-
-<X />
-
-</button>
-
-</div>
-
-<div className="p-5 space-y-5">
-
-<textarea
-
-value={question}
-
-onChange={e =>
-setQuestion(
-e.target.value
-)
-}
-
-placeholder="Ask a question..."
-
-className="w-full border rounded-lg p-3 scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin"
-
-/>
-
-{
-options.map(
-
-(option,index)=>(
-
-<div
-key={index}
-className="flex gap-2"
->
-
-<input
-
-value={option}
-
-onChange={e=>
-
-updateOption(
-index,
-e.target.value
-)
-
-}
-
-placeholder={`Option ${index+1}`}
-
-className="flex-1 border rounded-lg p-3"
-
-/>
-
-{
-
-options.length>2 &&
-
-<button
-
-onClick={()=>
-
-removeOption(index)
-
-}
-
-className="text-red-500"
-
->
-
-<Trash2 size={20}/>
-
-</button>
-
-}
-
-</div>
-
-)
-
-)
-
-}
-
-<button
-
-onClick={addOption}
-
-className="flex items-center gap-2 text-blue-600"
-
->
-
-<Plus size={18}/>
-
-Add option
-
-</button>
-
-<div className="flex items-center justify-between">
-
-<label className="text-sm font-semibold">
-
-Multiple Choices
-
-</label>
-
-<input
-
-type="checkbox"
-className='w-5 h-5 cursor-pointer rounded-full'
-
-checked={multipleChoice}
-
-onChange={e=>
-
-setMultipleChoice(
-
-e.target.checked
-
-)
-
-}
-
-/>
-
-</div>
-
-<div>
-
-<label className="text-sm font-semibold">
-
-Expires
-
-</label>
-
-<input
-
-type="date"
-
-value={expiresAt}
-
-onChange={e=>
-
-setExpiresAt(
-
-e.target.value
-
-)
-
-}
-
-className="w-full border rounded-lg p-3 mt-2 text-sm"
-
-/>
-
-</div>
-
-<button
-
-onClick={createPoll}
-
-disabled={loading}
-
-className="w-full bg-green-600 hover:bg-green-700 text-white rounded-lg py-3"
->
-
-{
-
-loading
-
-?
-
-<p className='inline-flex gap-1 items-center'> 
-<Loader2 className="animate-spin text-white" /> 
-Creating </p>
-
-:
-
-"Create Poll"
-
-}
-
-</button>
-
-</div>
-
-</div>
-
-</div>
-
-);
+    setOptions((prev) => [...prev, ""]);
+  };
+
+  const handleDateChange = (event, selectedDate) => {
+    if (Platform.OS === "android") {
+      setShowDatePicker(false);
+    }
+
+    if (event?.type === "dismissed") return;
+
+    if (selectedDate) {
+      const year = selectedDate.getFullYear();
+      const month = String(
+        selectedDate.getMonth() + 1
+      ).padStart(2, "0");
+      const day = String(
+        selectedDate.getDate()
+      ).padStart(2, "0");
+
+      setExpiresAt(`${year}-${month}-${day}`);
+    }
+  };
+
+  const openDatePicker = () => {
+    setShowDatePicker(true);
+  };
+
+  const dateValue = expiresAt
+    ? new Date(`${expiresAt}T12:00:00`)
+    : new Date();
+
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/50 justify-center px-4 py-6">
+        <View className="bg-white w-full max-w-xl self-center rounded-2xl overflow-hidden max-h-[90%]">
+
+          {/* HEADER */}
+          <View className="flex-row justify-between items-center p-5 border-b border-gray-200">
+            <Text className="font-bold text-xl text-gray-900">
+              Create Poll Voting
+            </Text>
+
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+            >
+              <X size={21} color="#374151" />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            className="p-5"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* QUESTION */}
+            <Text className="text-sm font-semibold text-gray-800 mb-2">
+              Your question
+            </Text>
+
+            <TextInput
+              value={question}
+              onChangeText={setQuestion}
+              placeholder="Ask a question..."
+              placeholderTextColor="#9ca3af"
+              multiline
+              textAlignVertical="top"
+              editable={!loading}
+              className="w-full border border-gray-300 rounded-xl p-3 text-gray-900 min-h-[100px]"
+            />
+
+            {/* OPTIONS */}
+            <View className="mt-5">
+              <Text className="text-sm font-semibold text-gray-800 mb-3">
+                Poll options
+              </Text>
+
+              {options.map((option, index) => (
+                <View
+                  key={index}
+                  className="flex-row items-center gap-2 mb-3"
+                >
+                  <TextInput
+                    value={option}
+                    onChangeText={(value) =>
+                      updateOption(index, value)
+                    }
+                    placeholder={`Option ${index + 1}`}
+                    placeholderTextColor="#9ca3af"
+                    editable={!loading}
+                    className="flex-1 border border-gray-300 rounded-xl p-3 text-gray-900"
+                  />
+
+                  {options.length > 2 && (
+                    <Pressable
+                      onPress={() => removeOption(index)}
+                      disabled={loading}
+                      className="w-10 h-10 items-center justify-center"
+                    >
+                      <Trash2 size={20} color="#ef4444" />
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+
+              <Pressable
+                onPress={addOption}
+                disabled={options.length >= 10 || loading}
+                className="flex-row items-center gap-2 py-2"
+              >
+                <Plus size={19} color="#2563eb" />
+
+                <Text className="text-blue-600 font-semibold">
+                  Add option ({options.length}/10)
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* MULTIPLE CHOICE */}
+            <View className="flex-row items-center justify-between mt-5 py-3">
+              <View className="flex-1 mr-3">
+                <Text className="text-sm font-semibold text-gray-900">
+                  Multiple Choices
+                </Text>
+
+                <Text className="text-xs text-gray-500 mt-1">
+                  Allow voters to select more than one option.
+                </Text>
+              </View>
+
+              <Switch
+                value={multipleChoice}
+                onValueChange={setMultipleChoice}
+                disabled={loading}
+                trackColor={{
+                  false: "#d1d5db",
+                  true: "#86efac",
+                }}
+                thumbColor={
+                  multipleChoice ? "#16a34a" : "#f9fafb"
+                }
+              />
+            </View>
+
+            {/* EXPIRY DATE */}
+            <View className="mt-4">
+              <Text className="text-sm font-semibold text-gray-900 mb-2">
+                Expires
+              </Text>
+
+              <Pressable
+                onPress={openDatePicker}
+                disabled={loading}
+                className="flex-row items-center justify-between border border-gray-300 rounded-xl p-3"
+              >
+                <Text
+                  className={
+                    expiresAt
+                      ? "text-gray-900"
+                      : "text-gray-400"
+                  }
+                >
+                  {expiresAt || "Choose expiration date"}
+                </Text>
+
+                <CalendarDays size={20} color="#6b7280" />
+              </Pressable>
+
+              {!!expiresAt && (
+                <Pressable
+                  onPress={() => setExpiresAt("")}
+                  className="mt-2 self-start"
+                >
+                  <Text className="text-red-500 text-xs">
+                    Remove expiration date
+                  </Text>
+                </Pressable>
+              )}
+
+              {showDatePicker && (
+                <DateTimePicker
+                  value={dateValue}
+                  mode="date"
+                  display={
+                    Platform.OS === "ios"
+                      ? "spinner"
+                      : "default"
+                  }
+                  minimumDate={new Date()}
+                  onChange={handleDateChange}
+                />
+              )}
+
+              {Platform.OS === "ios" && showDatePicker && (
+                <Pressable
+                  onPress={() => setShowDatePicker(false)}
+                  className="self-end mt-2 bg-green-600 px-4 py-2 rounded-lg"
+                >
+                  <Text className="text-white font-semibold">
+                    Done
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+
+            {/* CREATE BUTTON */}
+            <Pressable
+              onPress={createPoll}
+              disabled={loading}
+              className={`w-full rounded-xl py-4 items-center justify-center mt-6 mb-2 ${
+                loading ? "bg-green-400" : "bg-green-600"
+              }`}
+            >
+              {loading ? (
+                <View className="flex-row items-center gap-2">
+                  <ActivityIndicator color="white" />
+
+                  <Text className="text-white font-semibold">
+                    Creating...
+                  </Text>
+                </View>
+              ) : (
+                <Text className="text-white font-bold">
+                  Create Poll
+                </Text>
+              )}
+            </Pressable>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
 }

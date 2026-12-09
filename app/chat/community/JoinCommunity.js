@@ -1,107 +1,167 @@
-import { useParams, useNavigate } from "react-router-dom";
-import { useState } from "react";
-import { toast } from "react-hot-toast";
-import { Loader2, Users, CheckCircle, XCircle } from "lucide-react";
+
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+  StatusBar,
+} from "react-native";
+
+import { useLocalSearchParams, useRouter } from "expo-router";
+
+import {
+  Users,
+  CheckCircle,
+  XCircle,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
 
 export default function JoinCommunity() {
-  const { token } = useParams();
-  const navigate = useNavigate();
+  const { token } = useLocalSearchParams();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(false);
-  const [status, setStatus] = useState("idle"); 
+  const [status, setStatus] = useState("idle");
 
   const handleJoin = async () => {
+    if (!token || loading) return;
+
     try {
       setLoading(true);
       setStatus("idle");
 
-      const res = await api.post(`/api/invite/communities/${token}`);
+      const inviteToken = Array.isArray(token)
+        ? token[0]
+        : token;
 
-      toast.success(res.data.message || "Joined successfully");
+      const res = await api.post(
+        `/api/invite/communities/${encodeURIComponent(inviteToken)}`
+      );
+
+      Toast.show({
+        type: "success",
+        text1: res.data?.message || "Joined successfully",
+      });
+
       setStatus("success");
-
-
     } catch (err) {
-      console.error(err);
-      toast.error("Invalid or expired invite link");
+      console.error(
+        "JOIN COMMUNITY ERROR:",
+        err?.response?.data || err
+      );
+
+      Toast.show({
+        type: "error",
+        text1:
+          err?.response?.data?.message ||
+          "Invalid or expired invite link",
+      });
+
       setStatus("error");
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-purple-100 flex items-center justify-center px-4">
+  const goBack = () => {
+    router.replace("/chat");
+  };
 
-      <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6 text-center">
+  return (
+    <View className="flex-1 bg-blue-50 justify-center items-center px-5">
+      <StatusBar
+        barStyle="dark-content"
+        backgroundColor="#EFF6FF"
+      />
+
+      <View className="bg-white w-full max-w-md rounded-3xl p-7 items-center shadow-lg">
 
         {/* ICON */}
-        <div className="flex justify-center mb-4">
+        <View className="mb-5">
           {status === "success" ? (
-            <CheckCircle className="w-14 h-14 text-green-500" />
+            <CheckCircle
+              size={58}
+              color="#22C55E"
+              strokeWidth={1.8}
+            />
           ) : status === "error" ? (
-            <XCircle className="w-14 h-14 text-red-500" />
+            <XCircle
+              size={58}
+              color="#EF4444"
+              strokeWidth={1.8}
+            />
           ) : (
-            <div className="w-14 h-14 rounded-full bg-blue-100 flex items-center justify-center">
-              <Users className="text-blue-600 w-7 h-7" />
-            </div>
+            <View className="w-16 h-16 rounded-full bg-blue-100 items-center justify-center">
+              <Users
+                size={30}
+                color="#2563EB"
+              />
+            </View>
           )}
-        </div>
+        </View>
 
         {/* TITLE */}
-        {/* TITLE */}
-      <h2 className="text-xl font-semibold mb-2 text-black">
-        {status === "success"
-          ? "Request Sent"
-          : status === "error"
-          ? "Join failed"
-          : "Join Group"}
-      </h2>
+        <Text className="text-xl font-bold text-gray-900 text-center mb-2">
+          {status === "success"
+            ? "Request Sent"
+            : status === "error"
+            ? "Join failed"
+            : "Join Group"}
+        </Text>
 
-      {/* MESSAGE */}
-      <p className="text-gray-700 text-sm mb-6">
-        {status === "success"
-          ? 
-          "🎉 Thank you for joining this group. Your request has been sent and is waiting for admin approval."
-          : status === "error"
-          ? "This invite link is invalid or expired."
-          : "You've been invited to join a group. Click below to continue."}
-      </p>
+        {/* MESSAGE */}
+        <Text className="text-gray-600 text-sm text-center leading-6 mb-7">
+          {status === "success"
+            ? "🎉 Thank you for joining this group. Your request has been sent and is waiting for admin approval."
+            : status === "error"
+            ? "This invite link is invalid or expired."
+            : "You've been invited to join a group. Click below to continue."}
+        </Text>
 
-        {/* BUTTON */}
+        {/* JOIN BUTTON */}
         {status === "idle" && (
-          <button
-            onClick={handleJoin}
+          <Pressable
+            onPress={handleJoin}
             disabled={loading}
-            className={`w-full py-2 rounded-lg text-white font-medium transition ${
+            className={`w-full py-3.5 rounded-xl items-center justify-center ${
               loading
-                ? "bg-gray-400 cursor-not-allowed"
-                : "bg-blue-500 hover:bg-blue-600"
+                ? "bg-gray-400"
+                : "bg-blue-600 active:bg-blue-700"
             }`}
           >
             {loading ? (
-              <span className="flex items-center justify-center gap-2">
-                <Loader2 className="animate-spin w-4 h-4" />
-                Joining
-              </span>
+              <View className="flex-row items-center gap-2">
+                <ActivityIndicator
+                  size="small"
+                  color="#FFFFFF"
+                />
+                <Text className="text-white font-semibold">
+                  Joining...
+                </Text>
+              </View>
             ) : (
-              "Join Group"
+              <Text className="text-white font-semibold text-base">
+                Join Group
+              </Text>
             )}
-          </button>
+          </Pressable>
         )}
 
         {/* BACK BUTTON */}
         {(status === "error" || status === "success") && (
-          <button
-            onClick={() => navigate("/chat")}
-            className="mt-3 text-sm text-gray-500 hover:underline"
+          <Pressable
+            onPress={goBack}
+            className="mt-3 w-full py-3 rounded-xl items-center active:bg-gray-100"
           >
-            Go back
-          </button>
+            <Text className="text-gray-500 text-sm font-medium">
+              Go back
+            </Text>
+          </Pressable>
         )}
-
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }

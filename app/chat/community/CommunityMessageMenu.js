@@ -1,4 +1,33 @@
 
+import { useState } from "react";
+
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+  Alert,
+  ActivityIndicator,
+} from "react-native";
+
+import {
+  X,
+  Copy,
+  Download,
+  Forward,
+  Pin,
+  PinOff,
+  Pencil,
+  AlertCircle,
+  Trash2,
+} from "lucide-react-native";
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+import Toast from "react-native-toast-message";
+
+import api from "../../Api/axios";
 
 export default function CommunityMessageMenu({
   open,
@@ -14,494 +43,328 @@ export default function CommunityMessageMenu({
   setActionMessage,
   setShowActionModal,
   isAdmin,
-  setMessages, setShowPinDuration, setPinningMessage, handlePin
+  setMessages,
+  setShowPinDuration,
+  setPinningMessage,
+  handlePin,
 }) {
-
- 
+  const [downloading, setDownloading] = useState(false);
 
   if (!open || !selectedMessage) {
     return null;
   }
-const openPinDuration = (message) => {
+
+  // CLOSE MENU
+  const closeMenu = () => {
+    setSelectedMessage(null);
+    setShowMessageMenu(false);
+    onClose?.();
+  };
+
+  // PIN / UNPIN
+  const openPinDuration = (message) => {
     if (!message) return;
 
-    // Already pinned → unpin immediately
     if (message.is_pinned) {
-        handlePin(message);
-        setSelectedMessage(null);
-        setShowMessageMenu(false);
-        return;
+      handlePin?.(message);
+      closeMenu();
+      return;
     }
 
-    // Not pinned → ask for duration
     setPinningMessage(message);
     setShowPinDuration(true);
+    closeMenu();
+  };
+
+  // DOWNLOAD COMMUNITY MEDIA
+  const handleDownloadMessage = async (message) => {
+    if (!message?.id || downloading) return;
+
+    try {
+      setDownloading(true);
+
+      const token = await AsyncStorage.getItem("token");
+
+      const baseURL =
+        api.defaults?.baseURL ||
+        process.env.EXPO_PUBLIC_API_URL ||
+        "http://10.0.2.2:8000";
+
+      const url = `${baseURL}/api/community/messages/download/${message.id}`;
+
+      const extension =
+        message.type === "video" ? "mp4" : "jpg";
+
+      const fileName =
+        `community-${message.id}.${extension}`;
+
+      const directory = FileSystem.documentDirectory;
+
+      if (!directory) {
+        throw new Error("Download directory unavailable.");
+      }
+
+      const fileUri = `${directory}${fileName}`;
+
+      const result = await FileSystem.downloadAsync(
+        url,
+        fileUri,
+        {
+          headers: {
+            Accept: "*/*",
+            ...(token
+              ? {
+                  Authorization: `Bearer ${token}`,
+                }
+              : {}),
+          },
+        }
+      );
+
+      if (result.status < 200 || result.status >= 300) {
+        throw new Error("Download failed.");
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+
+      if (canShare) {
+        await Sharing.shareAsync(result.uri, {
+          mimeType:
+            message.type === "video"
+              ? "video/mp4"
+              : "image/jpeg",
+          dialogTitle: "Save or share community media",
+        });
+      } else {
+        Toast.show({
+          type: "success",
+          text1: "Download completed",
+          text2: "The file was saved to the app's documents folder.",
+        });
+      }
+
+      closeMenu();
+    } catch (error) {
+      console.error(
+        "Community media download error:",
+        error.response?.data || error
+      );
+
+      Alert.alert(
+        "Download failed",
+        error.message || "Unable to download this media."
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  // COPY
+  const handleCopy = async () => {
+    try {
+      await onCopy?.();
+      closeMenu();
+    } catch (error) {
+      console.error("Copy error:", error);
+    }
+  };
+
+  // FORWARD
+  const handleForward = () => {
+    const message = selectedMessage;
+
+    setShowMessageMenu(false);
+    setSelectedMessage(null);
+    onClose?.();
+
+    openForward?.(message);
+  };
+
+  // OPEN ACTION MODAL
+  const openAction = (type) => {
+    const message = selectedMessage;
+
+    setActionType(type);
+    setActionMessage(message);
 
     setSelectedMessage(null);
     setShowMessageMenu(false);
-};
-  
-const handleDownloadMessage =
-  async (message) => {
+    onClose?.();
 
-    try {
-      const token = localStorage.getItem("token");
-
-      const response =
-        await fetch(
-          `http://127.0.0.1:8000/api/community/messages/download/${message.id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
-        );
-
-      if (!response.ok) {
-        throw new Error(
-          "Download failed"
-        );
-      }
-
-      const blob =
-        await response.blob();
-
-      const url =
-        window.URL.createObjectURL(
-          blob
-        );
-
-      const a =
-        document.createElement("a");
-
-      a.href = url;
-
-      a.download =
-        message.type === "video"
-          ? "video.mp4"
-          : "image.jpg";
-
-      document.body.appendChild(a);
-
-      a.click();
-
-      a.remove();
-
-      window.URL.revokeObjectURL(
-        url
-      );
-
-    } catch (err) {
-
-      console.log(err);
-
-    }
-};
+    setTimeout(() => {
+      setShowActionModal(true);
+    }, 100);
+  };
 
   return (
-    <>
-      {/* BACKDROP */}
-      <div
-        onClick={onClose}
-        className="
-          fixed
-          inset-0
-          z-[9998]
-          lg:bg-black/20
-          lg:backdrop-blur-sm
-          flex
-          justify-center
-          items-center"
-      >
+    <Modal
+      visible={!!open && !!selectedMessage}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={closeMenu}
+    >
+      <View className="flex-1 justify-center items-center">
+
+        {/* BACKDROP */}
+        <Pressable
+          onPress={closeMenu}
+          className="absolute inset-0 bg-black/40"
+        />
 
         {/* MENU */}
-        <div
-          onClick={(e) =>
-            e.stopPropagation()
-          }
-          className={`
-            z-[9999]
-            overflow-hidden
-            animate-in
-            fade-in
-            zoom-in-95
-            duration-150
-            bg-[var(--bg-color)]
-            text-[var(--text-color)]
-            border
-            border-white/10
-            shadow-2xl
-            flex
-            flex-col
-
-            ${
-              isMobile
-                ? `
-                  absolute
-                  rounded-2xl
-                  min-w-[240px]
-                `
-                : `
-                  relative
-                  w-[280px]
-                  rounded-3xl
-                `
-            }
-          `}
+        <View
+          className={`z-50 overflow-hidden bg-white dark:bg-[#111b21] border border-gray-200 dark:border-white/10 shadow-2xl ${
+            isMobile
+              ? "absolute min-w-[240px] rounded-2xl"
+              : "w-[280px] rounded-3xl"
+          }`}
           style={
             isMobile
               ? {
-                  top:
-                    anchorPosition?.y || 0,
-
-                  left:
-                    anchorPosition?.x || 0,
+                  top: Math.max(
+                    20,
+                    Math.min(
+                      anchorPosition?.y || 0,
+                      500
+                    )
+                  ),
+                  left: Math.max(
+                    8,
+                    Math.min(
+                      anchorPosition?.x || 0,
+                      160
+                    )
+                  ),
                 }
-              : {}
+              : undefined
           }
         >
-
           {/* HEADER */}
-          <div
-            className="
-              px-4
-              py-3
-
-              border-b
-              border-white/10
-
-              flex
-              items-center
-              justify-between
-            "
-          >
-
-            <button
-              onClick={onClose}
-              className="
-                p-2
-                rounded-full
-                hover:bg-white/10
-                transition 
-                float-right
-              "
+          <View className="px-4 py-3 border-b border-gray-200 dark:border-white/10 flex-row items-center justify-end">
+            <Pressable
+              onPress={closeMenu}
+              className="p-2 rounded-full"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="1.5"
-                stroke="currentColor"
-                className="size-5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M6 18L18 6M6 6l12 12"
-                />
-              </svg>
-            </button>
-
-          </div>
+              <X size={21} color="#9ca3af" />
+            </Pressable>
+          </View>
 
           {/* BODY */}
-          <div className="p-2 flex flex-col gap-1">
+          <View className="p-2">
 
             {/* COPY */}
             <MenuButton
               label="Copy"
-              onClick={() => {
-
-                onCopy();
-                setSelectedMessage(null)
-                onClose();
-              }}
-              icon={
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                  className="size-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125H4.875A1.125 1.125 0 0 1 3.75 20.625V9.375c0-.621.504-1.125 1.125-1.125H8.25m7.5-4.5h3.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-9.75A1.125 1.125 0 0 1 8.25 14.625V4.875c0-.621.504-1.125 1.125-1.125h6.375Z"
-                  />
-                </svg>
-              }
+              icon={Copy}
+              onPress={handleCopy}
             />
-
-            {/* Download */}
 
             {/* DOWNLOAD */}
-      {(
-        selectedMessage?.type === "image" ||
-        selectedMessage?.type === "video"
-      ) && (
-        <MenuButton
-          label="Download"
-          onClick={ () => { 
-            setSelectedMessage(null)
-            handleDownloadMessage(); onClose();}}
-          icon={
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="size-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 16.5v-9m0 9-3-3m3 3 3-3M3.75 15v3a2.25 2.25 0 0 0 2.25 2.25h12A2.25 2.25 0 0 0 20.25 18v-3"
+            {(selectedMessage.type === "image" ||
+              selectedMessage.type === "video") && (
+              <MenuButton
+                label="Download"
+                icon={Download}
+                loading={downloading}
+                onPress={() =>
+                  handleDownloadMessage(selectedMessage)
+                }
               />
-            </svg>
-          }
-        />
-      )}
+            )}
 
+            {/* FORWARD */}
             <MenuButton
               label="Forward"
-              onClick={() => {
-                setShowMessageMenu(false);
-                openForward(selectedMessage);
-                onClose();
-                setSelectedMessage(null)
-              }}
-              icon={
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                  className="size-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M8.25 4.5l7.5 7.5-7.5 7.5"
-                  />
-                </svg>
-              }
+              icon={Forward}
+              onPress={handleForward}
             />
-           
-            {/*OWNER ACTIONS*/}
+
+            {/* ADMIN ACTIONS */}
             {isAdmin && (
               <>
-              {/* Pin  */}
-             <MenuButton
-    onClick={() => {
-        openPinDuration(selectedMessage);
-    }}
-    label={
-        selectedMessage?.is_pinned
-            ? "Unpin"
-            : "Pin"
-    }
-    icon={
-        selectedMessage?.is_pinned ? (
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="currentColor"
-                viewBox="0 0 24 24"
-                className="size-5"
-            >
-                <path d="M12 2a1 1 0 0 1 1 1v6.586l3.707 3.707A1 1 0 0 1 16 15H8a1 1 0 0 1-.707-1.707L11 9.586V3a1 1 0 0 1 1-1Z" />
-            </svg>
-        ) : (
-            <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="1.5"
-                stroke="currentColor"
-                className="size-5"
-            >
-                <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 3v6m0 0 3 3m-3-3-3 3m3-3v12"
-                />
-            </svg>
-        )
-    }
-/>
-
-                {/* EDIT */}
-                {selectedMessage?.replied_to === null && 
-
+                {/* PIN / UNPIN */}
                 <MenuButton
-                  label="Edit"
-                  onClick={() => {
-
-                    setActionType("edit");
-                    setSelectedMessage(null)
-                    setActionMessage(
-                      selectedMessage
-                    );
-
-                    setShowMessageMenu(false);
-
-                    setTimeout(() => {
-
-                      setShowActionModal(true);
-
-                    }, 50);
-                  }}
+                  label={
+                    selectedMessage.is_pinned
+                      ? "Unpin"
+                      : "Pin"
+                  }
                   icon={
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth="1.5"
-                      stroke="currentColor"
-                      className="size-5"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"
-                      />
-                    </svg>
+                    selectedMessage.is_pinned
+                      ? PinOff
+                      : Pin
+                  }
+                  onPress={() =>
+                    openPinDuration(selectedMessage)
                   }
                 />
-                }
+
+                {/* EDIT */}
+                {selectedMessage.replied_to === null && (
+                  <MenuButton
+                    label="Edit"
+                    icon={Pencil}
+                    onPress={() => openAction("edit")}
+                  />
+                )}
 
                 {/* CLEAR */}
                 <MenuButton
                   label="Clear"
-                  onClick={() => {
-
-                    setActionType("clear");
-                    setSelectedMessage(null)
-
-                    setActionMessage(
-                      selectedMessage
-                    );
-
-                    setShowMessageMenu(false);
-
-                    setTimeout(() => {
-
-                      setShowActionModal(true);
-
-                    }, 50);
-                  }}
-                  icon={
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth="1.5"
-                      stroke="currentColor"
-                      className="size-5"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                      />
-                    </svg>
-                  }
+                  icon={AlertCircle}
+                  onPress={() => openAction("clear")}
                 />
 
                 {/* DELETE */}
                 <MenuButton
-                  danger
                   label="Delete"
-                  onClick={() => {
-                    setActionType("delete");
-                    setSelectedMessage(null)
-                    setActionMessage(
-                      selectedMessage
-                    );
-                    setShowMessageMenu(false);
-                    setTimeout(() => {
-                      setShowActionModal(true);
-                    }, 50);
-                  }}
-                  icon={
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      strokeWidth="1.5"
-                      stroke="currentColor"
-                      className="size-5"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673A2.25 2.25 0 0 1 15.916 21.75H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0V4.5A2.25 2.25 0 0 0 13.5 2.25h-3A2.25 2.25 0 0 0 8.25 4.5v1.29"
-                      />
-                    </svg>
-                  }
+                  icon={Trash2}
+                  danger
+                  onPress={() => openAction("delete")}
                 />
-
               </>
             )}
-
-          </div>
-
-        </div>
-      </div>
-       </>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
-// 
-
+// MENU BUTTON
 function MenuButton({
   label,
-  onClick,
-  icon,
+  icon: Icon,
+  onPress,
   danger = false,
+  loading = false,
 }) {
+  const iconColor = danger ? "#ef4444" : "#9ca3af";
 
   return (
-    <button
-      onClick={onClick}
-      className={`
-        w-full
-
-        flex
-        items-center
-        justify-between
-
-        px-4
-        py-3
-
-        rounded-2xl
-
-        transition-all
-        duration-200
-
-        hover:bg-white/10
-
-        ${
-          danger
-            ? "text-red-500"
-            : "text-[var(--text-color)]"
-        }
-      `}
+    <Pressable
+      onPress={onPress}
+      disabled={loading}
+      className="w-full flex-row items-center justify-between px-4 py-3 rounded-2xl active:bg-gray-100 dark:active:bg-white/10"
     >
+      <View className="flex-row items-center gap-3">
+        {loading ? (
+          <ActivityIndicator size="small" color={iconColor} />
+        ) : (
+          <Icon size={20} color={iconColor} />
+        )}
 
-      <div className="flex items-center gap-3">
-
-        {icon}
-
-        <span className="font-medium text-sm">
-          {label}
-        </span>
-
-      </div>
-
-    </button>
+        <Text
+          className={`font-medium text-sm ${
+            danger
+              ? "text-red-500"
+              : "text-gray-800 dark:text-white"
+          }`}
+        >
+          {loading ? "Downloading..." : label}
+        </Text>
+      </View>
+    </Pressable>
   );
 }

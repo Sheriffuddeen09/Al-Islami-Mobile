@@ -1,5 +1,18 @@
-import { Loader2 } from "lucide-react";
+
 import { useEffect, useState } from "react";
+
+import {
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+import { X, CheckCircle, XCircle } from "lucide-react-native";
 
 export default function ApprovalModal({
   open,
@@ -9,35 +22,19 @@ export default function ApprovalModal({
   onApprove,
   onReject,
 }) {
+  const [loadingAction, setLoadingAction] = useState(null);
+  const [approveTexts, setApproveTexts] = useState({});
 
-  // loading per messages/send
-  const [
-    loadingAction,
-    setLoadingAction
-  ] = useState(null);
-
-  // text per message
-  const [
-    approveTexts,
-    setApproveTexts
-  ] = useState({});
-
-
-   useEffect(() => {
-    if (messages.length === 0) {
+  // CLOSE WHEN THERE ARE NO PENDING MESSAGES
+  useEffect(() => {
+    if (messages.length === 0 && open) {
       setOpen(false);
     }
-  }, [messages]);
-
-
+  }, [messages.length, open, setOpen]);
 
   // UPDATE TEXT
-  const handleTextChange = (
-    id,
-    value
-  ) => {
-
-    setApproveTexts(prev => ({
+  const handleTextChange = (id, value) => {
+    setApproveTexts((prev) => ({
       ...prev,
       [id]: value,
     }));
@@ -45,419 +42,325 @@ export default function ApprovalModal({
 
   // APPROVE
   const handleApprove = async (msg) => {
+    const text = approveTexts[msg.id] || "";
 
-  const text = approveTexts[msg.id] || "";
-  if (!text.trim()) return;
+    if (!text.trim() || loadingAction !== null) return;
 
-  try {
-    setLoadingAction(`approve-${msg.id}`);
+    try {
+      setLoadingAction(`approve-${msg.id}`);
 
-    const { data } = await onApprove({
-      messageId: msg.id,
-      text,
-    });
+      const { data } = await onApprove({
+        messageId: msg.id,
+        text,
+      });
 
-    const newMessages = [];
+      const newMessages = [];
 
-    if (data?.message) {
-      newMessages.push(data.message);
+      if (data?.message) {
+        newMessages.push(data.message);
+      }
+
+      if (data?.admin_message) {
+        newMessages.push(data.admin_message);
+      }
+
+      setMessages((prev) => [
+        ...prev.filter((item) => item.id !== msg.id),
+        ...newMessages,
+      ]);
+
+      setApproveTexts((prev) => {
+        const copy = { ...prev };
+        delete copy[msg.id];
+        return copy;
+      });
+    } catch (error) {
+      console.log("Approval error:", error);
+    } finally {
+      setLoadingAction(null);
     }
-
-    if (data?.admin_message) {
-      newMessages.push(data.admin_message);
-    }
-
-    setMessages(prev => [
-      ...prev.filter(m => m.id !== msg.id),
-      ...newMessages
-    ]);
-
-    setApproveTexts(prev => {
-      const copy = { ...prev };
-      delete copy[msg.id];
-      return copy;
-    });
-
-  } catch (err) {
-    console.log(err);
-  } finally {
-    setLoadingAction(null);
-  }
-};
-
-
+  };
 
   // REJECT
   const handleReject = async (msg) => {
+    const text = approveTexts[msg.id] || "";
 
-  const text = approveTexts[msg.id] || "";
+    if (loadingAction !== null) return;
 
-  try {
-    setLoadingAction(`reject-${msg.id}`);
+    try {
+      setLoadingAction(`reject-${msg.id}`);
 
-    await onReject({
-      messageId: msg.id,
-      text,
-    });
+      await onReject({
+        messageId: msg.id,
+        text,
+      });
 
-    // ✅ REMOVE IMMEDIATELY FROM UI
-    setMessages(prev =>
-      prev.filter(
-        m => m.id !== msg.id
-      )
-    );
+      setMessages((prev) =>
+        prev.filter((item) => item.id !== msg.id)
+      );
 
-    setApproveTexts(prev => {
-      const copy = { ...prev };
-      delete copy[msg.id];
-      return copy;
-    });
+      setApproveTexts((prev) => {
+        const copy = { ...prev };
+        delete copy[msg.id];
+        return copy;
+      });
+    } catch (error) {
+      console.log("Rejection error:", error);
+    } finally {
+      setLoadingAction(null);
+    }
+  };
 
-  } catch (err) {
-    console.log(err);
-  } finally {
-    setLoadingAction(null);
-  }
-};
+  // TRUNCATE WORDS
+  const truncateWords = (text, limit = 20) => {
+    if (!text) return "";
 
-const truncateWords = (text, limit = 20) => {
-  if (!text) return "";
+    const words = text.split(" ");
 
-  const words = text.split(" ");
+    return words.length > limit
+      ? words.slice(0, limit).join(" ") + "..."
+      : text;
+  };
 
-  return words.length > limit
-    ? words.slice(0, limit).join(" ") + "..."
-    : text;
-};
+  // MEDIA URL
+  const getMediaUrl = (media) => {
+    if (!media) return null;
 
-  if (!open) return null;
+    const url = media.file_url || media.file;
 
+    if (!url) return null;
+
+    if (
+      url.startsWith("http://") ||
+      url.startsWith("https://") ||
+      url.startsWith("file://") ||
+      url.startsWith("content://")
+    ) {
+      return url;
+    }
+
+    const baseURL = (
+      process.env.EXPO_PUBLIC_API_URL ||
+      "http://10.0.2.2:8000"
+    ).replace(/\/$/, "");
+
+    const path = url.startsWith("/")
+      ? url
+      : `/storage/${url.replace(/^storage\//, "")}`;
+
+    return `${baseURL}${path}`;
+  };
 
   return (
+    <Modal
+      visible={open}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => setOpen(false)}
+    >
+      <View className="flex-1 bg-black/70 justify-center items-center px-3 py-5">
 
-    <div className="
-      fixed
-      inset-0
-      bg-black/60
-      backdrop-blur-md
-      z-[99999]
-      flex
-      items-center
-      justify-center
-      p-4
-    ">
+        <View className="bg-[#111b21] w-full max-w-xl rounded-3xl overflow-hidden max-h-[90%]">
 
-      <div className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        w-full
-        max-w-xl
-        rounded-3xl
-        p-5
-        relative
-        max-h-[90vh]
-        overflow-y-auto
-        scrollbar-thumb-gray-500 scrollbar-track-transparent scrollbar-thin
-      ">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between px-5 py-4 border-b border-white/10">
+            <Text className="text-white text-xl font-semibold">
+              Pending Messages
+            </Text>
 
-        {/* CLOSE */}
-        <button
-          onClick={() => {
-            setOpen(false);
-          }}
-          className="
-            absolute
-            right-4
-            top-4
-          "
-        >
-
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="size-7"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18 18 6M6 6l12 12"
-            />
-          </svg>
-
-        </button>
-
-        {/* TITLE */}
-        <h2 className="
-          text-xl
-          font-semibold
-          mb-5
-        ">
-          Pending Messages
-        </h2>
-
-        {/* EMPTY */}
-        {!messages.length && (
-
-          <div className="
-            text-center
-            text-sm
-            py-10
-          ">
-            No pending messages
-          </div>
-        )}
-
-        {/* LIST */}
-        {messages.map((msg) => {
-
-          const approveLoading =
-            loadingAction ===
-            `approve-${msg.id}`;
-
-          const rejectLoading =
-            loadingAction ===
-            `reject-${msg.id}`;
-
-          const text =
-            approveTexts[msg.id] || "";
-
-        const originalFiles =
-        msg?.original_message?.files || [];
-
-      const originalMedia =
-        originalFiles[0];
-
-      const originalMediaUrl =
-        originalMedia?.file_url ||
-        originalMedia?.file;
-
-      const isOriginalImage =
-        msg?.original_message?.type === "image";
-
-      const isOriginalVideo =
-        msg?.original_message?.type === "video";
-
-          return (
-
-            <div
-              key={msg.id}
-              className="
-                bg-[#111b21]
-                rounded-3xl
-                p-4
-                mb-5
-                border
-                border-white/5
-              "
+            <Pressable
+              onPress={() => setOpen(false)}
+              className="p-2"
             >
-              <div className="
-                text-xs
-                text-white
-                mb-2
-              ">
-                Pending User Message
-              </div>
+              <X size={25} color="white" />
+            </Pressable>
+          </View>
 
-               <div className="overflow-y-auto scrollbar-thin">
+          {/* MESSAGE LIST */}
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{
+              padding: 16,
+              paddingBottom: 25,
+            }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {!messages.length ? (
+              <View className="items-center justify-center py-12">
+                <CheckCircle size={35} color="#22c55e" />
 
-               {msg?.original_message && (
-                <div className="
-                  bg-[#1a2a33]
-                  border-l-4
-                  border-blue-500
-                  rounded-xl
-                  px-3
-                  py-2
-                  text-white
-                  text-sm
-                  mb-3
-                ">
+                <Text className="text-gray-400 text-sm mt-3">
+                  No pending messages
+                </Text>
+              </View>
+            ) : (
+              messages.map((msg) => {
+                const approveLoading =
+                  loadingAction === `approve-${msg.id}`;
 
-                  <div className="text-blue-400 text-xs mb-2">
-                    Original Message
-                  </div>
+                const rejectLoading =
+                  loadingAction === `reject-${msg.id}`;
 
-                  {msg.original_message.message && (
-                    <div className="mb-2 break-words">
-                      {truncateWords(msg.original_message.message, 20)}
-                    </div>
-                  )}
+                const text = approveTexts[msg.id] || "";
 
-                  {originalMediaUrl && isOriginalImage && (
-                    <img
-                      src={originalMediaUrl}
-                      alt=""
-                      className="
-                        w-[150px]
-                        mt-2
-                        max-h-[150px]
-                        object-cover
-                        rounded-xl
-                        cursor-pointer
-                      "
-                    />
-                  )}
+                const originalMessage =
+                  msg?.original_message;
 
-                  {originalMediaUrl && isOriginalVideo && (
-                    <video
-                      controls
-                      className="
-                        w-[150px]
-                        mt-2
-                        max-h-[150px]
-                        object-cover
-                        rounded-xl
-                        cursor-pointer
-                      "
-                    >
-                      <source src={originalMediaUrl} />
-                    </video>
-                  )}
+                const originalFiles =
+                  originalMessage?.files || [];
 
-                </div>
-              )}
-            </div>
+                const originalMedia = originalFiles[0];
 
-              <div className="
-                bg-[#202c33]
-                rounded-2xl
-                p-4
-                text-white
-                text-sm
-                break-words
-                mb-4
-              ">
-                {msg?.message}
-              </div>
+                const originalMediaUrl =
+                  getMediaUrl(originalMedia);
 
-              {/* ADMIN INPUT */}
-              <div className="
-                bg-[#202c33]
-                rounded-2xl
-                p-3
-                mb-4
-              ">
+                const isOriginalImage =
+                  originalMessage?.type === "image";
 
-                <textarea
-                  rows={3}
-                  value={text}
-                  maxLength={200}
-                  onChange={(e) =>
-                    handleTextChange(
-                      msg.id,
-                      e.target.value
-                    )
-                  }
-                  placeholder="
-                    Type approval/rejection message...
-                  "
-                  className="
-                    w-full
-                    bg-transparent
-                    text-white
-                    outline-none
-                    resize-none
-                    placeholder-gray-400
-                    text-xs 
-                    scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                  "
-                />
-              </div>
+                const isOriginalVideo =
+                  originalMessage?.type === "video";
 
-              {/* BUTTONS */}
-              <div className="
-                flex
-                gap-3
-              ">
+                return (
+                  <View
+                    key={msg.id}
+                    className="bg-[#111b21] rounded-3xl p-4 mb-5 border border-white/10"
+                  >
 
-                {/* APPROVE */}
-                <button
-                  disabled={
-                    loadingAction !== null ||
-                    !text.trim()
-                  }
-                  onClick={() =>
-                    handleApprove(msg)
-                  }
-                  className="
-                    flex-1
-                    py-3
-                    rounded-2xl
-                    bg-green-500
-                    text-white
-                    font-medium
-                    disabled:opacity-50
-                    flex
-                    items-center
-                    justify-center
-                  "
-                >
+                    {/* LABEL */}
+                    <Text className="text-xs text-white mb-3">
+                      Pending User Message
+                    </Text>
 
-                  {approveLoading ? (
+                    {/* ORIGINAL MESSAGE */}
+                    {originalMessage && (
+                      <View className="bg-[#1a2a33] border-l-4 border-blue-500 rounded-xl px-3 py-3 mb-3">
 
-                    <Loader2
-                      className="
-                        animate-spin
-                      "
-                    />
+                        <Text className="text-blue-400 text-xs mb-2 font-semibold">
+                          Original Message
+                        </Text>
 
-                  ) : (
+                        {!!originalMessage.message && (
+                          <Text className="text-white text-sm mb-2">
+                            {truncateWords(
+                              originalMessage.message,
+                              20
+                            )}
+                          </Text>
+                        )}
 
-                    "Approve"
+                        {/* ORIGINAL IMAGE */}
+                        {originalMediaUrl && isOriginalImage && (
+                          <Image
+                            source={{ uri: originalMediaUrl }}
+                            className="w-36 h-36 rounded-xl mt-2 bg-gray-800"
+                            resizeMode="cover"
+                          />
+                        )}
 
-                  )}
+                        {/* ORIGINAL VIDEO */}
+                        {originalMediaUrl && isOriginalVideo && (
+                          <View className="mt-2 bg-black rounded-xl w-36 h-24 items-center justify-center">
+                            <Text className="text-white text-xs">
+                              Video attachment
+                            </Text>
 
-                </button>
+                            <Text className="text-gray-400 text-xs mt-1">
+                              Open in message to play
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    )}
 
-                {/* REJECT */}
-                <button
-                  disabled={
-                    loadingAction !== null
-                  }
-                  onClick={() =>
-                    handleReject(msg)
-                  }
-                  className="
-                    flex-1
-                    py-3
-                    rounded-2xl
-                    bg-red-500
-                    text-white
-                    font-medium
-                    disabled:opacity-50
-                    flex
-                    items-center
-                    justify-center
-                  "
-                >
+                    {/* PENDING MESSAGE */}
+                    <View className="bg-[#202c33] rounded-2xl p-4 mb-4">
+                      <Text className="text-white text-sm leading-6">
+                        {msg?.message}
+                      </Text>
+                    </View>
 
-                  {rejectLoading ? (
+                    {/* ADMIN INPUT */}
+                    <View className="bg-[#202c33] rounded-2xl p-3 mb-4">
+                      <TextInput
+                        value={text}
+                        onChangeText={(value) =>
+                          handleTextChange(msg.id, value)
+                        }
+                        placeholder="Type approval/rejection message..."
+                        placeholderTextColor="#9ca3af"
+                        multiline
+                        maxLength={200}
+                        textAlignVertical="top"
+                        editable={loadingAction === null}
+                        className="text-white text-xs min-h-[75px]"
+                      />
 
-                    <Loader2
-                      className="
-                        animate-spin
-                      "
-                    />
+                      <Text className="text-gray-400 text-right text-[10px] mt-1">
+                        {text.length}/200
+                      </Text>
+                    </View>
 
-                  ) : (
+                    {/* ACTION BUTTONS */}
+                    <View className="flex-row gap-3">
 
-                    "Reject"
+                      {/* APPROVE */}
+                      <Pressable
+                        disabled={
+                          loadingAction !== null ||
+                          !text.trim()
+                        }
+                        onPress={() => handleApprove(msg)}
+                        className={`flex-1 py-3 rounded-2xl items-center justify-center flex-row gap-2 ${
+                          loadingAction !== null || !text.trim()
+                            ? "bg-green-500/40"
+                            : "bg-green-500"
+                        }`}
+                      >
+                        {approveLoading ? (
+                          <ActivityIndicator color="white" />
+                        ) : (
+                          <>
+                            <CheckCircle size={17} color="white" />
 
-                  )}
+                            <Text className="text-white font-medium">
+                              Approve
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
 
-                </button>
+                      {/* REJECT */}
+                      <Pressable
+                        disabled={loadingAction !== null}
+                        onPress={() => handleReject(msg)}
+                        className={`flex-1 py-3 rounded-2xl items-center justify-center flex-row gap-2 ${
+                          loadingAction !== null
+                            ? "bg-red-500/40"
+                            : "bg-red-500"
+                        }`}
+                      >
+                        {rejectLoading ? (
+                          <ActivityIndicator color="white" />
+                        ) : (
+                          <>
+                            <XCircle size={17} color="white" />
 
-              </div>
-
-            </div>
-          );
-        })}
-
-      </div>
-
-    </div>
+                            <Text className="text-white font-medium">
+                              Reject
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

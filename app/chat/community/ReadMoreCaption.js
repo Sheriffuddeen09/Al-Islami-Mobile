@@ -1,16 +1,16 @@
+
 import React, { useState } from "react";
+import { View, Text, Pressable } from "react-native";
 
 export default function ReadMoreCaption({
   text,
   maxLength = 120,
 }) {
-  const [expanded, setExpanded] =
-    useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   if (!text) return null;
 
-  const shouldTrim =
-    text.length > maxLength;
+  const shouldTrim = text.length > maxLength;
 
   const displayText =
     expanded || !shouldTrim
@@ -18,33 +18,19 @@ export default function ReadMoreCaption({
       : text.slice(0, maxLength) + "...";
 
   return (
-    <div
-      className="
-        text-white
-        text-center
-        text-[13px]
-        leading-relaxed
-        font-medium
-      "
-    >
-      <span>{displayText}</span>
+    <View className="items-center">
+      <Text className="text-white text-center text-[13px] leading-5 font-medium">
+        {displayText}
 
-      {shouldTrim && (
-        <button
-          onClick={() =>
-            setExpanded(!expanded)
-          }
-          className="
-            ml-2
-            text-white
-            font-bold
-          "
-        >
-          {expanded
-            ? "Show less"
-            : "Read more"}
-        </button>
-      )}
-    </div>
+        {shouldTrim && (
+          <Text
+            onPress={() => setExpanded((prev) => !prev)}
+            className="font-bold text-white"
+          >
+            {expanded ? " Show less" : " Read more"}
+          </Text>
+        )}
+      </Text>
+    </View>
   );
 }

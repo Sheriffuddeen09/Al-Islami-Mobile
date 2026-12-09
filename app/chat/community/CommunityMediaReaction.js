@@ -1,7 +1,13 @@
-// CommunityReactionPopup.jsx
 
 import { useState } from "react";
-import EmojiPicker from "emoji-picker-react";
+
+import {
+  View,
+  Text,
+  Pressable,
+} from "react-native";
+
+import { Plus, X } from "lucide-react-native";
 
 export default function CommunityMediaReaction({
   onReact,
@@ -9,10 +15,18 @@ export default function CommunityMediaReaction({
   message,
   isMine,
 }) {
+  const emojis = ["❤️", "😂", "😮", "😢", "🙏", "👍"];
 
- 
+  const extraEmojis = [
+    "😀", "😁", "🤣", "🥰", "😍",
+    "😘", "😊", "😎", "😭", "😅",
+    "😡", "🤔", "🥳", "😴", "🤗",
+    "👏", "🙌", "💪", "🔥", "💯",
+    "✨", "🎉", "💔", "❤️‍🔥", "🤝",
+    "👀", "💐", "🌹", "🙏", "🤲",
+    "☝️", "🤍", "💚", "💙", "💜",
+  ];
 
-  const emojis = ["❤️","😂","😮","😢","🙏","👍"];
   const [openPicker, setOpenPicker] = useState(false);
 
   const closeAll = () => {
@@ -20,119 +34,81 @@ export default function CommunityMediaReaction({
     setOpenPicker(false);
   };
 
-   if (!message) {
-      return null;
-    }
+  const handleReact = (emoji) => {
+    if (!message?.id) return;
+
+    onReact?.(message.id, emoji);
+    closeAll();
+  };
+
+  if (!message) {
+    return null;
+  }
 
   return (
-    <div
-      className={`absolute bottom-16 z-50 left-0 `}
-      onClick={(e) => e.stopPropagation()}
-    >
-
-      <div className="
-        bg-[#111b21]
-        shadow-lg
-        rounded-full
-        px-2
-        py-2
-        flex
-        items-center
-        gap-2
-      ">
+    <View className="absolute bottom-16 left-0 z-50">
+      {/* QUICK REACTIONS */}
+      <View className="flex-row items-center gap-2 bg-[#111b21] rounded-full px-3 py-2 shadow-xl">
 
         {emojis.map((emoji) => (
-
-          <button
+          <Pressable
             key={emoji}
-            onClick={() => {
-              if (!message) return;
-              if (!message?.id) return;
-              onReact(message.id, emoji);
-              closeAll()
-            }}
-            className="
-              text-lg
-              hover:scale-125
-              transition
-            "
+            onPress={() => handleReact(emoji)}
+            className="items-center justify-center active:scale-110"
+            hitSlop={5}
           >
-            {emoji}
-          </button>
-
+            <Text className="text-xl">
+              {emoji}
+            </Text>
+          </Pressable>
         ))}
 
-        {/* ADD MORE */}
-        <button
-          onClick={() =>
-            setOpenPicker(
-              (prev) => !prev
-            )
-          }
-          className="
-            text-white
-            hover:scale-110
-            transition
-          "
+        {/* MORE EMOJIS */}
+        <Pressable
+          onPress={() => setOpenPicker((prev) => !prev)}
+          className="w-7 h-7 rounded-full border border-white items-center justify-center"
+          hitSlop={5}
         >
+          {openPicker ? (
+            <X size={17} color="white" />
+          ) : (
+            <Plus size={18} color="white" />
+          )}
+        </Pressable>
+      </View>
 
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="
-              size-6
-              border
-              border-white
-              rounded-full
-              p-1
-            "
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 4.5v15m7.5-7.5h-15"
-            />
-          </svg>
-
-        </button>
-
-      </div>
-
-      {/* EMOJI PICKER */}
+      {/* EXTRA EMOJI PICKER */}
       {openPicker && (
-
-        <div
-          className={`
-            absolute
-            bottom-14
-            z-[999]
-            ${
-              isMine
-                ? "right-0"
-                : "left-0"
-            }
-          `}
+        <View
+          className={`absolute bottom-14 z-[999] w-[280px] bg-[#202c33] rounded-2xl p-3 shadow-2xl ${
+            isMine ? "right-0" : "left-0"
+          }`}
         >
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="text-white font-semibold">
+              Choose a reaction
+            </Text>
 
-          <EmojiPicker
-            onEmojiClick={(
-              emojiData
-            ) => {
+            <Pressable onPress={() => setOpenPicker(false)}>
+              <X size={19} color="white" />
+            </Pressable>
+          </View>
 
-              onReact(
-                message.id,
-                emojiData.emoji
-              );
-
-              closeAll();
-            }}
-          />
-
-        </div>
+          <View className="flex-row flex-wrap">
+            {extraEmojis.map((emoji, index) => (
+              <Pressable
+                key={`${emoji}-${index}`}
+                onPress={() => handleReact(emoji)}
+                className="w-[12.5%] items-center justify-center py-2"
+              >
+                <Text className="text-2xl">
+                  {emoji}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       )}
-    </div>
+    </View>
   );
 }

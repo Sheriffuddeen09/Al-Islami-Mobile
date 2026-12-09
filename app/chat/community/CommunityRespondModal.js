@@ -1,44 +1,111 @@
+
 import { useEffect, useState } from "react";
+
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  Image,
+  ActivityIndicator,
+} from "react-native";
+
+import {
+  VideoView,
+  useVideoPlayer,
+} from "expo-video";
+
+import {
+  X,
+  Send,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
+import api from "../../Api/axios";
+
+const API_BASE =
+  api.defaults.baseURL ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  "http://10.0.2.2:8000";
+
+const getMediaUrl = (path) => {
+  if (!path) return "";
+
+  if (
+    path.startsWith("http://") ||
+    path.startsWith("https://") ||
+    path.startsWith("file://") ||
+    path.startsWith("content://")
+  ) {
+    return path;
+  }
+
+  if (path.startsWith("/storage/")) {
+    return `${API_BASE}${path}`;
+  }
+
+  if (path.startsWith("storage/")) {
+    return `${API_BASE}/${path}`;
+  }
+
+  return `${API_BASE}/storage/${path.replace(/^\/+/, "")}`;
+};
+
+function ResponseVideo({ uri, thumbnail }) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.pause();
+  });
+
+  return (
+    <View className="w-[150px] h-[150px] mt-2 overflow-hidden rounded-xl bg-black">
+      <VideoView
+        player={player}
+        style={{ width: 150, height: 150 }}
+        contentFit="cover"
+        nativeControls
+        allowsFullscreen
+      />
+    </View>
+  );
+}
 
 export default function CommunityRespondModal({
   open,
   setOpen,
   message,
-  onSend, text, setText
+  onSend,
+  text,
+  setText,
 }) {
-
-
- const [notify, setNotify] = useState({
+  const [notify, setNotify] = useState({
     show: false,
-    type: "sending", // sending | success | failed
+    type: "sending",
     text: "",
   });
 
+  const [sending, setSending] = useState(false);
 
+  const files = message?.files || [];
+  const media = files[0] || null;
 
-  const files =
-    message?.files || [];
-
-  const media =
-    files?.[0] || null;
-
-  const mediaUrl =
+  const mediaPath =
     media?.file_url ||
     media?.file ||
+    message?.file_url ||
+    message?.file ||
     "";
 
-  const isImage =
-    message?.type === "image";
+  const mediaUrl = getMediaUrl(mediaPath);
 
-  const isVideo =
-    message?.type === "video";
+  const isImage = message?.type === "image";
+  const isVideo = message?.type === "video";
 
- 
-
-    useEffect(() => {
-    if (!notify.show) return;
-
-    if (notify.type === "sending") return;
+  useEffect(() => {
+    if (!notify.show || notify.type === "sending") return;
 
     const timer = setTimeout(() => {
       setNotify((prev) => ({
@@ -48,27 +115,26 @@ export default function CommunityRespondModal({
     }, 2500);
 
     return () => clearTimeout(timer);
-  }, [notify]);
+  }, [notify.show, notify.type]);
 
-
-  
   const handleSend = async () => {
-    if (!text.trim()) return;
+    if (!text?.trim() || sending || !message?.id) return;
 
-    // close modal first
+    const responseText = text.trim();
+
     setOpen(false);
+    setSending(true);
 
-    // show sending notification
     setNotify({
       show: true,
       type: "sending",
-      text: "Sending response",
+      text: "Sending response...",
     });
 
     try {
       await onSend({
         message_id: message.id,
-        message: text,
+        message: responseText,
         response_mode: true,
       });
 
@@ -80,301 +146,169 @@ export default function CommunityRespondModal({
 
       setText("");
     } catch (error) {
-      // failed
+      console.log(
+        "Community response failed:",
+        error?.response?.data || error
+      );
+
       setNotify({
         show: true,
         type: "failed",
         text: "Failed to send response",
       });
+    } finally {
+      setSending(false);
     }
   };
 
-  if (!mediaUrl) {
-    return null;
-  }
+  const truncateWords = (value, limit = 25) => {
+    if (!value) return "";
 
-  const content = (
+    const words = value.split(/\s+/);
 
-    <div
-      className={`
-        relative
-        overflow-hidden
-        px-3
-        rounded-lg
-        w-full
-      `}
-    >
+    return words.length > limit
+      ? `${words.slice(0, limit).join(" ")}...`
+      : value;
+  };
 
-      {/* TOP ACTIONS */}
-      {/* IMAGE */}
+  const closeModal = () => {
+    if (sending) return;
 
-      {isImage && (
+    setOpen(false);
+    setText("");
+  };
 
-        <img
-          src={mediaUrl}
-          alt=""
-          className="
-            w-[150px]
-            mt-2
-            max-h-[150px]
-            object-cover
-            rounded-xl
-            cursor-pointer
-          "
-        />
-
-      )}
-
-      {/* VIDEO */}
-
-      {isVideo && (
-
-        <div
-          className="
-            relative
-            w-full
-            rounded-xl
-          "
-        >
-
-          <video
-            controls
-            poster={media?.thumbnail}
-            className="
-             w-[150px]
-            mt-2
-            max-h-[150px]
-            object-cover
-            rounded-xl
-            cursor-pointer
-
-            "
-          >
-            <source
-              src={mediaUrl}
-            />
-          </video>
-        </div>
-
-      )}
-
-      
-    </div>
-  );
-  
-  const truncateWords = (text, limit = 25) => {
-  if (!text) return "";
-
-  const words = text.split(" ");
-
-  return words.length > limit
-    ? words.slice(0, limit).join(" ") + "..."
-    : text;
-};
-
-  // auto hide
-  
   if (!open && !notify.show) return null;
 
   return (
     <>
-      {/* MODAL */}
-      {open && (
-        <div
-          className="
-            fixed
-            inset-0
-            bg-black/60
-            backdrop-blur-md
-            z-[9999]
-            flex
-            items-end
-            justify-center
-          "
-        >
-          <div
-            className="
-              w-full
-              max-w-md
-              bg-[#111b21]
-              rounded-t-[30px]
-              p-4
-              animate-slideUp
-            "
-          >
+      {/* RESPONSE MODAL */}
+      <Modal
+        visible={!!open}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={closeModal}
+      >
+        <View className="flex-1 justify-end bg-black/60">
+          <Pressable
+            className="flex-1"
+            onPress={closeModal}
+            disabled={sending}
+          />
+
+          <View className="w-full bg-[#111b21] rounded-t-[30px] px-4 pt-5 pb-8">
+
             {/* HEADER */}
-            <div
-              className="
-                flex
-                items-center
-                justify-between
-                mb-5
-              "
-            >
-              <button
-                onClick={() => {
-                  setOpen(false);
-                  setText("");
-                }}
-                className="
-                  text-white
-                  text-2xl
-                "
+            <View className="flex-row items-center justify-between mb-5">
+              <Pressable
+                onPress={closeModal}
+                disabled={sending}
+                className="w-9 h-9 items-center justify-center"
               >
-                ✕
-              </button>
+                <X size={25} color="white" />
+              </Pressable>
 
-              <h2
-                className="
-                  text-white
-                  text-xl
-                  font-semibold
-                "
-              >
+              <Text className="text-white text-xl font-semibold">
                 Respond
-              </h2>
+              </Text>
 
-              <div className="w-6" />
-            </div>
+              <View className="w-9" />
+            </View>
 
-            <div className="overflow-y-auto scrollbar-thin">
-
-            {content}
-            <div
-              className="
-                bg-[#202c33]
-                rounded-xl
-                px-4
-                py-3
-                text-white
-                text-sm
-                mb-4
-                mt-1 
-                break-words
-              "
+            <ScrollView
+              style={{ maxHeight: 350 }}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-               {truncateWords(message?.message, 25)}
-            </div>
-
-          </div>
-            {/* INPUT */}
-            <div
-              className="
-                flex
-                items-end
-                gap-3
-              "
-            >
-              <div
-                className="
-                  flex-1
-                  bg-[#202c33]
-                  rounded-3xl
-                  px-4
-                  py-3
-                "
-              >
-                <textarea
-                  rows={2}
-                  value={text}
-                  maxLength={200}
-                  onChange={(e) =>
-                    setText(e.target.value)
-                  }
-                  placeholder="Type response..."
-                  className="
-                    w-full
-                    bg-transparent
-                    outline-none
-                    resize-none
-                    text-white
-                    placeholder-gray-400
-                     scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                  "
+              {/* IMAGE */}
+              {isImage && mediaUrl ? (
+                <Image
+                  source={{ uri: mediaUrl }}
+                  className="w-[150px] h-[150px] mt-2 rounded-xl"
+                  resizeMode="cover"
                 />
-               
-              </div>
+              ) : null}
+
+              {/* VIDEO */}
+              {isVideo && mediaUrl ? (
+                <ResponseVideo
+                  uri={mediaUrl}
+                  thumbnail={media?.thumbnail}
+                />
+              ) : null}
+
+              {/* ORIGINAL MESSAGE */}
+              <View className="bg-[#202c33] rounded-xl px-4 py-3 mt-3 mb-4">
+                <Text className="text-white text-sm leading-5">
+                  {truncateWords(message?.message, 25)}
+                </Text>
+              </View>
+            </ScrollView>
+
+            {/* RESPONSE INPUT */}
+            <View className="flex-row items-end gap-3">
+
+              <View className="flex-1 bg-[#202c33] rounded-3xl px-4 py-3">
+                <TextInput
+                  value={text}
+                  onChangeText={setText}
+                  placeholder="Type response..."
+                  placeholderTextColor="#9ca3af"
+                  multiline
+                  maxLength={200}
+                  editable={!sending}
+                  textAlignVertical="top"
+                  className="text-white text-base min-h-[55px] max-h-[120px]"
+                />
+
+                <Text className="text-gray-400 text-xs text-right">
+                  {text?.length || 0}/200
+                </Text>
+              </View>
 
               {/* SEND */}
-              <button
-                disabled={!text.trim()}
-                onClick={handleSend}
-                className="
-                  w-14
-                  h-14
-                  rounded-full
-                  bg-[#25D366]
-                  flex
-                  items-center
-                  justify-center
-                  disabled:opacity-50
-                  disabled:cursor-not-allowed
-                  shrink-0
-                "
+              <Pressable
+                onPress={handleSend}
+                disabled={!text?.trim() || sending}
+                className={`w-14 h-14 rounded-full items-center justify-center ${
+                  !text?.trim() || sending
+                    ? "bg-[#25D366]/50"
+                    : "bg-[#25D366]"
+                }`}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                  className="size-6"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"
-                  />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+                {sending ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Send size={23} color="white" />
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* BOTTOM NOTIFICATION */}
       {notify.show && (
-        <div
-          className="
-            fixed
-            bottom-6
-            left-1/2
-            -translate-x-1/2
-            z-[10000]
-            px-5
-            py-3
-            rounded-2xl
-            text-sm
-            text-white
-            shadow-xl
-            animate-fadeIn
-            backdrop-blur-md
-            flex
-            items-center
-            gap-2
-            min-w-[220px]
-            justify-center
-            bg-[#202c33]
-          "
+        <View
+          pointerEvents="none"
+          className="absolute bottom-8 self-center z-[10000] px-5 py-3 rounded-2xl bg-[#202c33] flex-row items-center justify-center gap-2 shadow-xl"
+          style={{
+            elevation: 15,
+          }}
         >
-          {/* STATUS DOT */}
-          <div
-            className={`
-              w-2.5
-              h-2.5
-              rounded-full
-              ${
-                notify.type === "sending"
-                  ? "bg-yellow-400 animate-pulse"
-                  : notify.type === "success"
-                  ? "bg-green-400"
-                  : "bg-red-400"
-              }
-            `}
-          />
+          {notify.type === "sending" ? (
+            <ActivityIndicator size="small" color="#facc15" />
+          ) : notify.type === "success" ? (
+            <CheckCircle2 size={18} color="#4ade80" />
+          ) : (
+            <AlertCircle size={18} color="#f87171" />
+          )}
 
-          <span>{notify.text}</span>
-        </div>
+          <Text className="text-white text-sm">
+            {notify.text}
+          </Text>
+        </View>
       )}
     </>
   );

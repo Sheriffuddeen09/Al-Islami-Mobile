@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import api from "../../Api/axios";
 
@@ -8,18 +9,43 @@ export function useUserOnlineStatus(userId) {
   });
 
   useEffect(() => {
-    if (!userId) return;
-
-    api.get(`/api/users/${userId}/status`)
-      .then(res => {
-        setStatus({
-          online: res.data.online,
-          lastSeen: res.data.last_seen_at,
-        });
-      })
-      .catch(() => {
-        setStatus({ online: false, lastSeen: null });
+    if (!userId) {
+      setStatus({
+        online: false,
+        lastSeen: null,
       });
+      return;
+    }
+
+    let cancelled = false;
+
+    const fetchStatus = async () => {
+      try {
+        const res = await api.get(
+          `/api/users/${userId}/status`
+        );
+
+        if (cancelled) return;
+
+        setStatus({
+          online: !!res.data.online,
+          lastSeen: res.data.last_seen_at || null,
+        });
+      } catch (error) {
+        if (cancelled) return;
+
+        setStatus({
+          online: false,
+          lastSeen: null,
+        });
+      }
+    };
+
+    fetchStatus();
+
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   return status;
