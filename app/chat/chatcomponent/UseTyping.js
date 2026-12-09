@@ -1,29 +1,63 @@
+
+import { useEffect, useRef, useState } from "react";
 import { initEcho } from "../../echo";
-import { useEffect, useState } from "react";
 import { useAuth } from "../../layout/AuthProvider";
 
 export function useTyping(chatId) {
   const { user } = useAuth();
+
   const [typing, setTyping] = useState(false);
+  const timeoutRef = useRef(null);
 
   useEffect(() => {
-    // 🚨 wait until BOTH chatId and user exist
-    if (!chatId || !user?.id) return;
+    if (!chatId || !user?.id) {
+      setTyping(false);
+      return;
+    }
 
-    const echo = initEcho();
-    const channel = echo.private(`chat.${chatId}`);
+    let echo;
+    let channel;
 
-    channel.listen("TypingEvent", (e) => {
-      if (e.userId !== user.id) {
+    try {
+      echo = initEcho();
+
+      if (!echo) return;
+
+      channel = echo.private(`chat.${chatId}`);
+
+      channel.listen("TypingEvent", (event) => {
+        // Ignore the current user's typing event
+        if (Number(event.userId) === Number(user.id)) {
+          return;
+        }
+
         setTyping(true);
-        const timeout = setTimeout(() => setTyping(false), 1500);
 
-        return () => clearTimeout(timeout);
-      }
-    });
+        // Reset the previous timeout
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+        }
+
+        timeoutRef.current = setTimeout(() => {
+          setTyping(false);
+          timeoutRef.current = null;
+        }, 1500);
+      });
+    } catch (error) {
+      console.error("Typing listener error:", error);
+    }
 
     return () => {
-      echo.leave(`chat.${chatId}`); // ✅ correct channel name
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+
+      setTyping(false);
+
+      if (echo && channel) {
+        echo.leave(`chat.${chatId}`);
+      }
     };
   }, [chatId, user?.id]);
 

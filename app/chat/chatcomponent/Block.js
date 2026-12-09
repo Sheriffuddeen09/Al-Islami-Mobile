@@ -1,135 +1,169 @@
-import { Loader2, Unlock, UserX } from "lucide-react";
+
 import { useState } from "react";
-import toast, { Toaster } from "react-hot-toast";
+import {
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
+import {
+  Lock,
+  Unlock,
+  UserX,
+} from "lucide-react-native";
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
 
-export default function BlockButton({ activeChat, authUser, chatPartner, setActiveChat, setChats }) {
+export default function BlockButton({
+  activeChat,
+  authUser,
+  chatPartner,
+  setActiveChat,
+  setChats,
+}) {
   const [loading, setLoading] = useState(false);
 
   const handleBlock = async () => {
-  console.log("clicked block");
+    if (!activeChat || !chatPartner || loading) return;
 
-  if (!activeChat || !chatPartner) {
-    console.warn("Blocked by guard clause");
-    return;
-  }
-
-  setLoading(true);
-  try {
-    const res = await api.post(`/api/chats/${activeChat.id}/block`);
-
-    const newBlockInfo = res.data.block_info;
-
-    setChats(prev =>
-      prev.map(c =>
-        c.id === activeChat.id ? { ...c, block_info: newBlockInfo } : c
-      )
-    );
-
-    setActiveChat(prev => ({
-      ...prev,
-      block_info: newBlockInfo,
-    }));
-
-    toast.success("User blocked successfully");
-  } catch (err) {
-    console.error(err.response?.data || err.message);
-    toast.error("Failed to block user");
-  } finally {
-    setLoading(false);
-  }
-};
-
-  const handleUnblock = async () => {
-    if (!activeChat) return;
     setLoading(true);
-    try {
-      await api.delete(`/api/chats/${activeChat.id}/unblock`);
 
-      setChats(prev =>
-        prev.map(c =>
-          c.id === activeChat.id ? { ...c, block_info: null } : c
+    try {
+      const res = await api.post(
+        `/api/chats/${activeChat.id}/block`
+      );
+
+      const newBlockInfo = res.data.block_info;
+
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === activeChat.id
+            ? { ...chat, block_info: newBlockInfo }
+            : chat
         )
       );
 
-      setActiveChat(prev => ({ ...prev, block_info: null }));
+      setActiveChat((prev) =>
+        prev
+          ? { ...prev, block_info: newBlockInfo }
+          : prev
+      );
 
-      toast.success("User unblocked successfully");
+      Toast.show({
+        type: "success",
+        text1: "User blocked successfully",
+      });
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to unblock user");
+      console.error(
+        "Block user error:",
+        err.response?.data || err.message
+      );
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to block user",
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="flex gap-2">
-      {/* Block button (only if not blocked) */}
-      {!activeChat?.block_info?.blocked && (
-          <div className="">
+  const handleUnblock = async () => {
+    if (!activeChat || loading) return;
 
-        <button 
-          onClick={handleBlock}
-          disabled={loading}
-          className="px-3 py-2 inline-flex gap-2 items-center text-sm font-bold text-green-800 rounded hover:text-green-700 text-sm"
-         
-        >
-          {
-            loading 
-            ? 
-            <p className="inline-flex gap-2 items-center text-sm font-bold text-green-800 rounded hover:text-green-700">
-               <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " /> Blocking
-            </p>
+    setLoading(true);
 
-            :
-          "Block"
-          }
+    try {
+      await api.delete(
+        `/api/chats/${activeChat.id}/unblock`
+      );
 
-        </button>
-        </div>
-      )}
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === activeChat.id
+            ? { ...chat, block_info: null }
+            : chat
+        )
+      );
 
-      {/* Unblock button (only if current user blocked the other) */}
-      {activeChat?.block_info?.blocked &&
-        activeChat.block_info.blocker_id === authUser.id && (
-          <div className="">
+      setActiveChat((prev) =>
+        prev ? { ...prev, block_info: null } : prev
+      );
 
-          <button
-             onClick={handleUnblock}
-            disabled={loading}
-            className="px-3 py-2 inline-flex gap-2 items-center text-sm font-bold text-green-800 rounded hover:text-green-700"
-          >
-            {
-            loading 
-            ? 
-                 <p className="inline-flex gap-2 items-center text-sm font-bold text-green-800 rounded hover:text-green-700">
-                <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " /> Unblocking
-            </p>
-            :
-            "Unblock"
-  }
-          </button>
-          </div>
+      Toast.show({
+        type: "success",
+        text1: "User unblocked successfully",
+      });
+    } catch (err) {
+      console.error("Unblock user error:", err);
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to unblock user",
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const isBlocked = !!activeChat?.block_info?.blocked;
+
+  const isCurrentUserBlocker =
+    activeChat?.block_info?.blocker_id === authUser?.id;
+
+  // BLOCK BUTTON
+  if (!isBlocked) {
+    return (
+      <Pressable
+        onPress={handleBlock}
+        disabled={loading || !chatPartner}
+        className="flex-row items-center gap-2 px-3 py-2 rounded-lg active:bg-green-50"
+      >
+        {loading ? (
+          <>
+            <ActivityIndicator size="small" color="#166534" />
+            <Text className="text-sm font-bold text-green-800">
+              Blocking
+            </Text>
+          </>
+        ) : (
+          <>
+            <UserX size={18} color="#166534" />
+            <Text className="text-sm font-bold text-green-800">
+              Block
+            </Text>
+          </>
         )}
-        {/* <Toaster position="top-right" className="flex justify-center items-center mx-auto" />
-         */}
-    </div>
-  );
+      </Pressable>
+    );
+  }
+
+  // UNBLOCK BUTTON: only the original blocker can unblock.
+  if (isCurrentUserBlocker) {
+    return (
+      <Pressable
+        onPress={handleUnblock}
+        disabled={loading}
+        className="flex-row items-center gap-2 px-3 py-2 rounded-lg active:bg-green-50"
+      >
+        {loading ? (
+          <>
+            <ActivityIndicator size="small" color="#166534" />
+            <Text className="text-sm font-bold text-green-800">
+              Unblocking
+            </Text>
+          </>
+        ) : (
+          <>
+            <Unlock size={18} color="#166534" />
+            <Text className="text-sm font-bold text-green-800">
+              Unblock
+            </Text>
+          </>
+        )}
+      </Pressable>
+    );
+  }
+
+  return null;
 }

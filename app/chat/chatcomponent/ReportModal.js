@@ -1,119 +1,214 @@
-import toast, { Toaster } from "react-hot-toast";
-import api from "../../Api/axios";
-import { useState } from "react";
-import { useAuth } from "../../layout/AuthProvider";
 
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+
+import { X, Flag } from "lucide-react-native";
+import Toast from "react-native-toast-message";
+
+import api from "../../Api/axios";
+import { useAuth } from "../../layout/AuthProvider";
 
 export function ReportModal({ chat, onClose }) {
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
   const [loading, setLoading] = useState(false);
+
   const { user: authUser } = useAuth();
 
-  // determine who is being reported
+  // Determine who is being reported
   const reportedUserId =
-    chat.id === authUser.id
-      ? chat.user_two_id
-      : chat.user_one_id;
+    Number(chat?.id) === Number(authUser?.id)
+      ? chat?.user_two_id
+      : chat?.user_one_id;
 
-      console.log('user chat id ', reportedUserId)
-      console.log('chat id ', chat)
+  const reasons = [
+    "Spam or misleading",
+    "Harassment or hate",
+    "Sexual content",
+    "Violence",
+    "Other",
+  ];
 
   const submitReport = async () => {
-    if (!reason) return;
+    if (!reason || loading) return;
 
-    setLoading(true);
+    if (!chat?.id || !reportedUserId) {
+      Toast.show({
+        type: "error",
+        text1: "Unable to identify the user being reported.",
+      });
+      return;
+    }
+
     try {
+      setLoading(true);
+
       const res = await api.post("/api/chat/report", {
         chat_id: chat.id,
-        reported_user_id: reportedUserId, // ✅ correct key
+        reported_user_id: reportedUserId,
         reason,
         details,
       });
 
-      toast.success(res.data.message || "Report submitted successfully");
-      onClose();
+      Toast.show({
+        type: "success",
+        text1:
+          res.data?.message ||
+          "Report submitted successfully",
+      });
+
+      onClose?.();
     } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.message || err.message);
+      console.error(
+        "REPORT ERROR:",
+        err.response?.data || err
+      );
+
+      Toast.show({
+        type: "error",
+        text1:
+          err.response?.data?.message ||
+          err.message ||
+          "Failed to submit report",
+      });
     } finally {
       setLoading(false);
     }
   };
 
-
-  const content = (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-white sm:w-96 w-72 rounded shadow p-4">
-        <h2 className="font-semibold mb-3">Report message</h2>
-
-        {[
-          "Spam or misleading",
-          "Harassment or hate",
-          "Sexual content",
-          "Violence",
-          "Other",
-        ].map((r) => (
-          <label key={r} className="flex gap-2 mb-2 text-black">
-            <input
-              type="radio"
-              name="reason"
-              value={r}
-              onChange={() => setReason(r)}
-            />
-            {r}
-          </label>
-        ))}
-
-        <textarea
-          placeholder="Additional details (optional)"
-          className="w-full border text-black rounded p-2 mt-2
-           scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-          onChange={(e) => setDetails(e.target.value)}
-        />
-
-        <div className="flex justify-end text-sm hover:text-gray-800 gap-2 mt-4">
-          <button onClick={onClose} className="text-black">
-            Cancel
-          </button>
-          <button
-            disabled={!reason}
-            onClick={submitReport}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-1 rounded"
-          >
-            {loading ? (
-    <svg
-      className="animate-spin h-5 w-5 text-white mx-auto"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
+  return (
+    <Modal
+      visible={!!chat}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
     >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg>
-  ) : ( "Report")
-}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+      <View className="flex-1 bg-black/50 items-center justify-center px-5">
+        <View className="bg-white w-full max-w-md rounded-2xl p-5">
 
-  return(
-    <div>
-      <Toaster position="top-right" />
-      {content}
-    </div>
-  )
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between mb-4">
+            <View className="flex-row items-center gap-2">
+              <View className="w-9 h-9 rounded-full bg-red-50 items-center justify-center">
+                <Flag size={19} color="#ef4444" />
+              </View>
+
+              <Text className="font-bold text-lg text-gray-900">
+                Report message
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="w-8 h-8 rounded-full bg-gray-100 items-center justify-center"
+            >
+              <X size={18} color="#6b7280" />
+            </Pressable>
+          </View>
+
+          <Text className="text-sm text-gray-500 mb-4">
+            Why are you reporting this conversation?
+          </Text>
+
+          {/* REASONS */}
+          <ScrollView
+            className="max-h-52"
+            showsVerticalScrollIndicator={false}
+          >
+            {reasons.map((item) => {
+              const selected = reason === item;
+
+              return (
+                <Pressable
+                  key={item}
+                  onPress={() => setReason(item)}
+                  disabled={loading}
+                  className={`flex-row items-center p-3 mb-2 rounded-xl border ${
+                    selected
+                      ? "bg-red-50 border-red-400"
+                      : "bg-white border-gray-200"
+                  }`}
+                >
+                  <View
+                    className={`w-5 h-5 rounded-full border-2 items-center justify-center mr-3 ${
+                      selected
+                        ? "border-red-500"
+                        : "border-gray-400"
+                    }`}
+                  >
+                    {selected && (
+                      <View className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                    )}
+                  </View>
+
+                  <Text
+                    className={`flex-1 text-sm ${
+                      selected
+                        ? "text-red-600 font-semibold"
+                        : "text-gray-800"
+                    }`}
+                  >
+                    {item}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {/* DETAILS */}
+          <TextInput
+            value={details}
+            onChangeText={setDetails}
+            placeholder="Additional details (optional)"
+            placeholderTextColor="#9ca3af"
+            multiline
+            textAlignVertical="top"
+            editable={!loading}
+            className="w-full border border-gray-300 text-gray-900 rounded-xl p-3 mt-3 min-h-[100px]"
+          />
+
+          {/* ACTIONS */}
+          <View className="flex-row justify-end items-center gap-4 mt-5">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="px-3 py-2"
+            >
+              <Text className="text-gray-700 font-medium">
+                Cancel
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={submitReport}
+              disabled={!reason || loading}
+              className={`px-5 py-2.5 rounded-xl min-w-[105px] items-center ${
+                !reason || loading
+                  ? "bg-red-300"
+                  : "bg-red-500"
+              }`}
+            >
+              {loading ? (
+                <ActivityIndicator color="white" size="small" />
+              ) : (
+                <Text className="text-white font-semibold">
+                  Report
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
 }

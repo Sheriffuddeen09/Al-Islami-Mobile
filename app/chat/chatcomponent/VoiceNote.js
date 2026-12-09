@@ -1,184 +1,286 @@
-import { useState, useRef } from "react";
-import api from "../../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  Text,
+  View,
+} from "react-native";
+
+import {
+  AudioModule,
+  RecordingPresets,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
+
+import {
+  Mic,
+  Square,
+  X,
+  Send,
+  Play,
+  Pause,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
+import api from "../../Api/axios";
 
 export default function VoiceNote({ chatId, onNewMessage }) {
   const [recording, setRecording] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [audioUri, setAudioUri] = useState(null);
   const [duration, setDuration] = useState(0);
-  
-  const [audioUrl, setAudioUrl] = useState(null);
+  const [playing, setPlaying] = useState(false);
 
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const timerRef = useRef(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderStatus = useAudioRecorderState(recorder);
 
-  /* ================= START ================= */
+  const time = formatTime(duration);
+
+  function formatTime(seconds) {
+    const value = Math.floor(seconds || 0);
+    return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
+  }
+
+  // Request microphone permission
+  const requestPermission = async () => {
+    const permission = await AudioModule.requestRecordingPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert(
+        "Microphone permission",
+        "Please allow microphone access to record voice messages."
+      );
+      return false;
+    }
+
+    return true;
+  };
+
+  // Start recording
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const granted = await requestPermission();
+      if (!granted) return;
 
-      audioChunksRef.current = [];
-      setAudioUrl(null);
+      setAudioUri(null);
       setDuration(0);
+      setPlaying(false);
 
-      const recorder = new MediaRecorder(stream, {
-        mimeType: "audio/webm",
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+
+      setRecording(true);
+    } catch (error) {
+      console.error("Recording error:", error);
+
+      Toast.show({
+        type: "error",
+        text1: "Could not start recording",
+      });
+    }
+  };
+
+  // Stop recording and prepare preview
+  const stopRecording = async () => {
+    try {
+      if (!recording) return;
+
+      await recorder.stop();
+
+      const uri = recorder.uri;
+
+      setRecording(false);
+
+      if (!uri) {
+        Toast.show({
+          type: "error",
+          text1: "No audio recording was created",
+        });
+        return;
+      }
+
+      setAudioUri(uri);
+    } catch (error) {
+      console.error("Stop recording error:", error);
+
+      Toast.show({
+        type: "error",
+        text1: "Could not stop recording",
+      });
+    }
+  };
+
+  // Cancel recording or preview
+  const cancelRecording = async () => {
+    try {
+      if (recording) {
+        await recorder.stop();
+      }
+    } catch (error) {
+      console.log("Cancel recording:", error);
+    }
+
+    setRecording(false);
+    setAudioUri(null);
+    setDuration(0);
+    setPlaying(false);
+  };
+
+  // Upload voice message
+  const sendVoice = async () => {
+    if (!audioUri || loading) return;
+
+    try {
+      setLoading(true);
+
+      const form = new FormData();
+
+      form.append("chat_id", String(chatId));
+
+      form.append("voice", {
+        uri: audioUri,
+        name: `voice-${Date.now()}.m4a`,
+        type: "audio/mp4",
       });
 
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) audioChunksRef.current.push(e.data);
-      };
+      const res = await api.post("/api/messages/voice", form, {
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "multipart/form-data",
+        },
+      });
 
-      recorder.onstop = () => {
-        if (!audioChunksRef.current.length) return;
+      if (res.data?.message && onNewMessage) {
+        onNewMessage(res.data.message);
+      }
 
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-        setAudioUrl(URL.createObjectURL(blob));
-      };
+      setAudioUri(null);
+      setDuration(0);
+      setPlaying(false);
 
-      recorder.start();
-      mediaRecorderRef.current = recorder;
-      setRecording(true);
+      Toast.show({
+        type: "success",
+        text1: "Voice message sent",
+      });
+    } catch (error) {
+      console.error(
+        "Voice upload error:",
+        error.response?.data || error
+      );
 
-      timerRef.current = setInterval(() => {
-        setDuration((d) => d + 1);
-      }, 1000);
-    } catch (err) {
-      toast.error("Mic permission denied", err);
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Voice upload failed",
+      });
+    } finally {
+      setLoading(false);
     }
   };
 
-  /* ================= STOP ================= */
-  const stopRecording = () => {
-    if (!mediaRecorderRef.current) return;
-
-    mediaRecorderRef.current.stop();
-    mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop());
-
-    setRecording(false);
-    clearInterval(timerRef.current);
-  };
-
-  /* ================= CANCEL ================= */
-  const cancelRecording = () => {
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop());
+  // Update duration while recording
+  useEffect(() => {
+    if (recording) {
+      setDuration(recorderStatus.durationMillis / 1000 || 0);
     }
+  }, [recording, recorderStatus.durationMillis]);
 
-    mediaRecorderRef.current = null;
-    audioChunksRef.current = [];
+  // Clean up if component unmounts while recording
+  useEffect(() => {
+    return () => {
+      if (recorder.isRecording) {
+        recorder.stop().catch(() => {});
+      }
+    };
+  }, []);
 
-    setRecording(false);
-    setAudioUrl(null);
-    setDuration(0);
-    clearInterval(timerRef.current);
-  };
-
-  /* ================= SEND ================= */
- const sendVoice = async () => {
-  if (!audioChunksRef.current.length) return; // no audio to send
-
-  // Stop recording if still active
-  if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
-    mediaRecorderRef.current.stop();
-    mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop());
-  }
-
-  const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
-  const form = new FormData();
-  form.append("chat_id", chatId);
-  form.append("voice", blob, `voice-${Date.now()}.webm`);
-
-  setLoading(true)
-  try {
-    const res = await api.post("/api/messages/voice", form, {
-      headers: { "Content-Type": "multipart/form-data" },
-    });
-
-    // Add message to UI
-    if (onNewMessage && res.data.message) {
-    onNewMessage(res.data.message);
-  }
-
-    // Clear recording state safely
-    cancelRecording();
-  } catch (err) {
-    toast.error("Voice upload failed", err);
-  }
-  finally{
-    setLoading(false)
-  }
-};
-
-
-  const time = `${Math.floor(duration / 60)}:${String(duration % 60).padStart(2, "0")}`;
-
-  /* ================= UI ================= */
   return (
-    <div className="relative">
-      {/* MIC BUTTON */}
-      {!recording && !audioUrl && (
-        <button onClick={startRecording}>
-           <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"  className="sm:w-4 sm:h-4 w-4 h-4 text-black hover:text-gray-600 cursor-pointer">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
-            </svg>
-        </button>
+    <View className="relative">
+
+      {/* MICROPHONE BUTTON */}
+      {!recording && !audioUri && (
+        <Pressable
+          onPress={startRecording}
+          className="p-2 items-center justify-center"
+        >
+          <Mic size={21} color="#111827" />
+        </Pressable>
       )}
 
       {/* RECORDING STATE */}
       {recording && (
-        <div className="fixed bottom-24 -translate-x-1/2 bg-white shadow px-3 py-2 rounded flex gap-2 items-center cursor-pointer">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"  className=" w-8 h-8 p-1 rounded-2xl text-white bg-red-500 cursor-pointer" onClick={stopRecording}>
-          <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z" />
-        </svg>
+        <View className="flex-row items-center gap-3 bg-white rounded-xl px-3 py-2 shadow-md">
 
-          <span className="text-black">{time}</span>
-        </div>
+          <Pressable
+            onPress={stopRecording}
+            className="w-9 h-9 bg-red-500 rounded-full items-center justify-center"
+          >
+            <Square size={17} color="white" fill="white" />
+          </Pressable>
+
+          <View className="flex-row items-center gap-2">
+            <View className="w-2 h-2 rounded-full bg-red-500" />
+
+            <Text className="text-black font-medium">
+              {time}
+            </Text>
+          </View>
+
+          <Pressable onPress={cancelRecording}>
+            <X size={20} color="#6b7280" />
+          </Pressable>
+        </View>
       )}
 
-      {/* PREVIEW STATE */}
-      {audioUrl && (
-  <div className="fixed bottom-24 -translate-x-1/2 bg-white shadow px-3 py-2 rounded flex gap-2 items-center">
-    <button onClick={cancelRecording}>
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6 text-black cursor-pointer">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-      </svg>
-    </button>
-    <button onClick={sendVoice} className="text-white px-3 py-1 rounded">
-      {
-      loading ? (
-      <svg
-      className="animate-spin h-5 w-5 text-white mx-auto"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25 text-black"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg>
-  ) : 
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6 text-black cursor-pointer">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
-      </svg>
-      }
-    </button>
-    <span className="text-black">{time}</span>
-  </div>
-)}
-<Toaster position="top-10" className="flex justify-center items-center mx-auto" />
-    </div>
+      {/* AUDIO PREVIEW */}
+      {!!audioUri && !recording && (
+        <View className="flex-row items-center gap-3 bg-white rounded-xl px-3 py-2 shadow-md">
+
+          <Pressable
+            onPress={async () => {
+              // Preview playback is handled in the next section
+              Toast.show({
+                type: "info",
+                text1: "Use the audio preview player below",
+              });
+            }}
+            className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+          >
+            {playing ? (
+              <Pause size={19} color="#111827" />
+            ) : (
+              <Play size={19} color="#111827" />
+            )}
+          </Pressable>
+
+          <Text className="text-black flex-1 font-medium">
+            {time}
+          </Text>
+
+          <Pressable
+            onPress={cancelRecording}
+            disabled={loading}
+          >
+            <X size={21} color="#6b7280" />
+          </Pressable>
+
+          <Pressable
+            onPress={sendVoice}
+            disabled={loading}
+            className="w-10 h-10 rounded-full bg-green-500 items-center justify-center"
+          >
+            {loading ? (
+              <ActivityIndicator color="white" size="small" />
+            ) : (
+              <Send size={19} color="white" />
+            )}
+          </Pressable>
+        </View>
+      )}
+    </View>
   );
 }

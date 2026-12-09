@@ -1,15 +1,26 @@
-import { useState } from "react";
-import api from "../../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 
-import { encryptMessage } from "../../utils/encryption";
-
+import { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
+  ScrollView,
+} from "react-native";
 import {
   X,
   Check,
   Pencil,
-  Loader2,
-} from "lucide-react";
+} from "lucide-react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Toast from "react-native-toast-message";
+
+import api from "../../Api/axios";
+import { encryptMessage } from "../../utils/encryption";
 
 export default function EditModal({
   message,
@@ -17,31 +28,54 @@ export default function EditModal({
   onClose,
   chatId,
 }) {
-  const [editText, setEditText] = useState(message?.message || "");
+  const [editText, setEditText] = useState(
+    message?.message || ""
+  );
+
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setEditText(message?.message || "");
+  }, [message?.id]);
 
   const saveEdit = async () => {
     if (!editText.trim()) {
-      toast.error("Message cannot be empty");
+      Toast.show({
+        type: "error",
+        text1: "Message cannot be empty",
+      });
       return;
     }
+
+    if (loading) return;
 
     setLoading(true);
 
     try {
-      const chatKey = localStorage.getItem(`chat_key_${chatId}`);
+      const chatKey = await AsyncStorage.getItem(
+        `chat_key_${chatId}`
+      );
 
       if (!chatKey) {
-        toast.error("Encryption key missing");
+        Toast.show({
+          type: "error",
+          text1: "Encryption key missing",
+        });
         return;
       }
 
-      const encrypted = await encryptMessage(editText, chatKey);
+      const encrypted = await encryptMessage(
+        editText,
+        chatKey
+      );
 
-      const res = await api.put(`/api/messages/${message.id}`, {
-        message: encrypted.encrypted,
-        iv: encrypted.iv,
-      });
+      const res = await api.put(
+        `/api/messages/${message.id}`,
+        {
+          message: encrypted.encrypted,
+          iv: encrypted.iv,
+        }
+      );
 
       const updatedMessage = {
         ...res.data.message,
@@ -50,243 +84,159 @@ export default function EditModal({
 
       onMessageUpdate(updatedMessage);
 
-      toast.success("Message updated");
+      Toast.show({
+        type: "success",
+        text1: "Message updated",
+      });
 
       onClose();
     } catch (err) {
-      console.error(err);
+      console.error("Edit message error:", err);
 
-      toast.error(
-        err.response?.data?.message ||
+      Toast.show({
+        type: "error",
+        text1:
+          err.response?.data?.message ||
           err.message ||
-          "Failed to update message"
-      );
+          "Failed to update message",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <>
-      <div
-        className="
-          fixed inset-0 z-[9999]
-          flex items-center justify-center
-          p-4
-          bg-black/60
-          backdrop-blur-sm
-        "
-        onClick={onClose}
+    <Modal
+      visible={!!message}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={loading ? undefined : onClose}
+    >
+      <KeyboardAvoidingView
+        className="flex-1 bg-black/60 justify-center items-center px-4"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="
-            relative
-            w-full
-            max-w-md
-            overflow-hidden
-            rounded-2xl
-            border border-white/10
-            bg-[var(--bg-color)]
-            text-[var(--text-color)]
-            shadow-[0_25px_80px_rgba(0,0,0,0.45)]
-            animate-[fadeIn_.2s_ease-out]
-          "
-        >
-          {/* Header */}
-          <div
-            className="
-              flex items-center justify-between
-              px-5 py-4
-              border-b border-white/10
-            "
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className="
-                  flex items-center justify-center
-                  w-10 h-10
-                  rounded-xl
-                  bg-blue-500/10
-                  text-blue-500
-                "
-              >
-                <Pencil size={19} />
-              </div>
+        {/* BACKDROP */}
+        <Pressable
+          className="absolute inset-0"
+          onPress={onClose}
+          disabled={loading}
+        />
 
-              <div>
-                <h2 className="text-base sm:text-lg font-semibold">
+        {/* MODAL CONTENT */}
+        <View className="w-full max-w-md bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl overflow-hidden shadow-2xl">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-700">
+            <View className="flex-row items-center gap-3">
+              <View className="w-10 h-10 rounded-xl bg-blue-500/10 items-center justify-center">
+                <Pencil size={19} color="#3B82F6" />
+              </View>
+
+              <View>
+                <Text className="text-base font-semibold text-gray-900 dark:text-white">
                   Edit message
-                </h2>
+                </Text>
 
-                <p className="text-xs opacity-50 mt-0.5">
+                <Text className="text-xs text-gray-500 mt-0.5">
                   Make changes to your message
-                </p>
-              </div>
-            </div>
+                </Text>
+              </View>
+            </View>
 
-            {/* Close */}
-            <button
-              type="button"
-              onClick={onClose}
+            <Pressable
+              onPress={onClose}
               disabled={loading}
-              className="
-                flex items-center justify-center
-                w-9 h-9
-                rounded-full
-                opacity-60
-                hover:opacity-100
-                hover:bg-white/10
-                transition
-                disabled:opacity-30
-              "
+              className="w-9 h-9 rounded-full items-center justify-center active:bg-gray-100 dark:active:bg-gray-800"
             >
-              <X size={19} />
-            </button>
-          </div>
+              <X size={19} color="#9CA3AF" />
+            </Pressable>
+          </View>
 
-          {/* Body */}
-          <div className="p-5">
-            <label className="block text-xs font-medium opacity-60 mb-2">
-              Your message
-            </label>
-
-            <div
-              className="
-                relative
-                rounded-xl
-                border border-white/10
-                bg-black/5
-                focus-within:border-blue-500/60
-                focus-within:ring-2
-                focus-within:ring-blue-500/10
-                transition
-              "
-            >
-              <textarea
-                autoFocus
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && !loading) {
-                    onClose();
-                  }
-
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !loading
-                  ) {
-                    e.preventDefault();
-                    saveEdit();
-                  }
-                }}
-                disabled={loading}
-                rows={5}
-                placeholder="Write your message..."
-                className="
-                  w-full
-                  resize-none
-                  bg-transparent
-                  px-4 py-3
-                  text-sm
-                  outline-none
-                  placeholder:opacity-40
-                  scrollbar-thin
-                  scrollbar-thumb-white/20
-                  scrollbar-track-transparent
-                  disabled:opacity-50
-                "
-              />
-
-              {/* Character count */}
-              <div className="flex justify-end px-4 pb-2">
-                <span className="text-[10px] opacity-40">
-                  {editText.length} characters
-                </span>
-              </div>
-            </div>
-
-            {/* Hint */}
-            <p className="mt-2 text-[11px] opacity-40">
-              Press Enter to save · Shift + Enter for a new line
-            </p>
-          </div>
-
-          {/* Footer */}
-          <div
-            className="
-              flex items-center justify-end
-              gap-2
-              px-5 py-4
-              border-t border-white/10
-              bg-black/5
-            "
+          {/* BODY */}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            className="max-h-[450px]"
           >
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="
-                px-4
-                h-10
-                rounded-xl
-                text-sm
-                font-medium
-                opacity-70
-                hover:opacity-100
-                hover:bg-white/10
-                transition
-                disabled:opacity-30
-              "
-            >
-              Cancel
-            </button>
+            <View className="p-5">
+              <Text className="text-xs font-medium text-gray-500 mb-2">
+                Your message
+              </Text>
 
-            <button
-              type="button"
-              onClick={saveEdit}
+              {/* TEXT INPUT */}
+              <View className="rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
+                <TextInput
+                  value={editText}
+                  onChangeText={setEditText}
+                  editable={!loading}
+                  multiline
+                  autoFocus
+                  textAlignVertical="top"
+                  placeholder="Write your message..."
+                  placeholderTextColor="#9CA3AF"
+                  className="w-full min-h-[130px] px-4 py-3 text-sm text-gray-900 dark:text-white"
+                />
+
+                {/* CHARACTER COUNT */}
+                <View className="flex-row justify-end px-4 pb-3">
+                  <Text className="text-[10px] text-gray-400">
+                    {editText.length} characters
+                  </Text>
+                </View>
+              </View>
+
+              <Text className="mt-2 text-[11px] text-gray-400">
+                Edit your message and tap Save changes.
+              </Text>
+            </View>
+          </ScrollView>
+
+          {/* FOOTER */}
+          <View className="flex-row items-center justify-end gap-2 px-5 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-950">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="px-4 h-10 rounded-xl items-center justify-center"
+            >
+              <Text className="text-sm font-medium text-gray-600 dark:text-gray-300">
+                Cancel
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={saveEdit}
               disabled={loading || !editText.trim()}
-              className="
-                flex items-center justify-center
-                gap-2
-                min-w-[105px]
-                h-10
-                px-4
-                rounded-xl
-                bg-blue-500
-                hover:bg-blue-600
-                active:scale-[0.98]
-                text-white
-                text-sm
-                font-medium
-                shadow-lg
-                shadow-blue-500/20
-                transition-all
-                disabled:opacity-50
-                disabled:cursor-not-allowed
-              "
+              className={`flex-row items-center justify-center gap-2 min-w-[125px] h-10 px-4 rounded-xl ${
+                loading || !editText.trim()
+                  ? "bg-blue-300"
+                  : "bg-blue-500 active:bg-blue-600"
+              }`}
             >
               {loading ? (
                 <>
-                  <Loader2
-                    size={17}
-                    className="animate-spin"
+                  <ActivityIndicator
+                    size="small"
+                    color="#FFFFFF"
                   />
-                  <span>Saving...</span>
+
+                  <Text className="text-white text-sm font-medium">
+                    Saving...
+                  </Text>
                 </>
               ) : (
                 <>
-                  <Check size={17} />
-                  <span>Save changes</span>
+                  <Check size={17} color="#FFFFFF" />
+
+                  <Text className="text-white text-sm font-medium">
+                    Save changes
+                  </Text>
                 </>
               )}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <Toaster position="top-right" />
-    </>
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

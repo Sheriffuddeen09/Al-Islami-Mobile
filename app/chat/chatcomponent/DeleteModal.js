@@ -1,13 +1,15 @@
-import {
-  useState,
-  useRef,
-  useEffect
-} from "react";
 
+import { useState } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
+import { AlertTriangle, Trash2, X } from "lucide-react-native";
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
-import toast, {
-  Toaster
-} from "react-hot-toast";
 
 export default function DeleteModal({
   message,
@@ -15,218 +17,186 @@ export default function DeleteModal({
   setMessages,
   onClose,
 }) {
-
-  const [loading, setLoading] =
-    useState(false);
-
-  const ref = useRef();
-
-  useEffect(() => {
-
-    const handler = (e) => {
-
-      if (
-        ref.current &&
-        !ref.current.contains(e.target)
-      ) {
-        onClose();
-      }
-    };
-
-    document.addEventListener(
-      "mousedown",
-      handler
-    );
-
-    return () =>
-      document.removeEventListener(
-        "mousedown",
-        handler
-      );
-
-  }, [onClose]);
+  const [loading, setLoading] = useState(false);
 
   const isOwner =
-    message.sender_id === currentUserId;
+    Number(message?.sender_id) === Number(currentUserId);
 
   const deleteMessage = async (type) => {
-  setLoading(true);
+    if (loading || !message?.id) return;
 
-  try {
-    const res = await api.delete(
-      `/api/messages/${message.id}`,
-      {
-        data: { type },
-      }
-    );
+    setLoading(true);
 
-    toast.success(res.data.message);
+    try {
+      const res = await api.delete(
+        `/api/messages/${message.id}`,
+        {
+          data: { type },
+        }
+      );
 
-    setMessages((prev) =>
-      prev
-        .map((msg) => {
-          // ✅ delete for everyone
-          if (
-            msg.id === message.id &&
-            res.data.deleted_for_everyone
-          ) {
-            return {
-              ...msg,
-              deleted: true,
-              message: null,
-              file: null,
-              files: [],
-            };
-          }
+      Toast.show({
+        type: "success",
+        text1: res.data.message || "Message deleted",
+      });
 
-          if (
-            msg.id === message.id &&
-            !res.data.deleted_for_everyone
-          ) {
-            return null;
-          }
+      setMessages((prev) =>
+        prev
+          .map((msg) => {
+            // Delete for everyone.
+            if (
+              msg.id === message.id &&
+              res.data.deleted_for_everyone
+            ) {
+              return {
+                ...msg,
+                deleted: true,
+                message: null,
+                file: null,
+                files: [],
+              };
+            }
 
-          return msg;
-        })
-        .filter(Boolean)
-    );
+            // Delete only for current user.
+            if (
+              msg.id === message.id &&
+              !res.data.deleted_for_everyone
+            ) {
+              return null;
+            }
 
-  } catch (err) {
-    toast.error(
-      err.response?.data?.message ||
-        "Failed to delete message"
-    );
-  } finally {
-    setLoading(false);
-    onClose();
-  }
-};
-
-
+            return msg;
+          })
+          .filter(Boolean)
+      );
+    } catch (err) {
+      Toast.show({
+        type: "error",
+        text1:
+          err.response?.data?.message ||
+          "Failed to delete message",
+      });
+    } finally {
+      setLoading(false);
+      onClose();
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-[var(--bg-color)]/50 
-    text-[var(--text-color)] backdrop-blur-md flex items-center justify-center p-4">
+    <Modal
+      visible={!!message}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={loading ? undefined : onClose}
+    >
+      <View className="flex-1 bg-black/50 justify-center items-center px-5">
+        {/* BACKDROP */}
+        <Pressable
+          className="absolute inset-0"
+          onPress={onClose}
+          disabled={loading}
+        />
 
-      <div
-        ref={ref}
-        className="w-full max-w-xs sm:max-w-sm
-            bg-[var(--bg-color)]
-            border border-white/30
-            shadow-2xl
-            rounded-2xl
-            text-[var(--text-color)]
-            overflow-hidden
-            relative"
-      >
+        {/* MODAL */}
+        <View className="w-full max-w-sm bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-2xl overflow-hidden">
+          {/* INFO */}
+          <View className="items-center px-5 py-5">
+            <View className="w-12 h-12 rounded-full bg-red-100 items-center justify-center mb-3">
+              <AlertTriangle size={25} color="#DC2626" />
+            </View>
 
-        {/* INFO */}
-        <div className="flex flex-col justify-center mx-auto items-center gap-2 font-bold text-sm p-2 text-center rounded mb-3">
+            <Text className="text-base font-bold text-gray-900 dark:text-white text-center">
+              Delete Message?
+            </Text>
 
-          <p>
-            ⚠️ This message,
-            {isOwner
-              ? " You can delete it for yourself or for everyone."
-              : " It will only be deleted for you."}
-          </p>
+            <Text className="text-sm text-gray-600 dark:text-gray-300 text-center mt-3 leading-6">
+              This message,
+              {isOwner
+                ? " You can delete it for yourself or for everyone."
+                : " It will only be deleted for you."}
+            </Text>
 
-          {loading && (
-            <div>
-
-              <svg
-                className="animate-spin h-5 w-5"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
+            {loading && (
+              <View className="mt-4">
+                <ActivityIndicator
+                  size="large"
+                  color="#DC2626"
                 />
+                <Text className="text-xs text-gray-500 mt-2">
+                  Deleting message...
+                </Text>
+              </View>
+            )}
+          </View>
 
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                />
+          {/* ACTIONS */}
+          <View className="border-t border-gray-200 dark:border-gray-700 px-4 py-3">
+            {isOwner ? (
+              <View className="gap-2">
+                {/* DELETE FOR EVERYONE */}
+                <Pressable
+                  onPress={() => deleteMessage("forEveryone")}
+                  disabled={loading}
+                  className="flex-row items-center justify-center gap-2 bg-red-600 rounded-lg py-3 active:bg-red-700"
+                >
+                  <Trash2 size={17} color="#FFFFFF" />
 
-              </svg>
+                  <Text className="text-white text-sm font-semibold">
+                    Delete for Everyone
+                  </Text>
+                </Pressable>
 
-            </div>
-          )}
+                {/* DELETE FOR ME */}
+                <Pressable
+                  onPress={() => deleteMessage("forMe")}
+                  disabled={loading}
+                  className="flex-row items-center justify-center gap-2 bg-gray-100 dark:bg-gray-800 rounded-lg py-3"
+                >
+                  <Trash2 size={17} color="#6B7280" />
 
-        </div>
+                  <Text className="text-gray-800 dark:text-white text-sm font-semibold">
+                    Delete for Me
+                  </Text>
+                </Pressable>
 
-        {/* OWNER */}
-        {isOwner ? (
+                {/* CANCEL */}
+                <Pressable
+                  onPress={onClose}
+                  disabled={loading}
+                  className="py-3 items-center"
+                >
+                  <Text className="text-gray-500 text-sm font-medium">
+                    Cancel
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View className="flex-row items-center justify-between gap-3">
+                <Pressable
+                  onPress={onClose}
+                  disabled={loading}
+                  className="flex-1 py-3 items-center rounded-lg bg-gray-100 dark:bg-gray-800"
+                >
+                  <Text className="text-gray-700 dark:text-white text-sm font-semibold">
+                    Cancel
+                  </Text>
+                </Pressable>
 
-          <div className="flex flex-col items-end px-3 w-full border-t gap-2 font-semibold">
-
-            <button
-              onClick={() =>
-                deleteMessage(
-                  "forEveryone"
-                )
-              }
-              className="px-3 py-2  text-sm rounded"
-            >
-              Delete for Everyone
-            </button>
-
-            <button
-              onClick={() =>
-                deleteMessage(
-                  "forMe"
-                )
-              }
-              className="px-3 py-2 text-sm rounded"
-            >
-              Delete for Me
-            </button>
-
-            <button
-              className="px-3 py-2 text-sm rounded"
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-
-          </div>
-
-        ) : (
-
-          <div className="flex flex-row items-center justify-between px-3 w-full border-t gap-2 font-semibold">
-
-            <button
-              className="px-3 py-2  text-sm rounded"
-              onClick={onClose}
-            >
-              Cancel
-            </button>
-
-            <button
-              onClick={() =>
-                deleteMessage(
-                  "forMe"
-                )
-              }
-              className="px-3 py-2  text-sm rounded"
-            >
-              Delete for Me
-            </button>
-
-          </div>
-
-        )}
-
-        <Toaster position="top-right" />
-
-      </div>
-    </div>
+                <Pressable
+                  onPress={() => deleteMessage("forMe")}
+                  disabled={loading}
+                  className="flex-1 py-3 items-center rounded-lg bg-red-600 active:bg-red-700"
+                >
+                  <Text className="text-white text-sm font-semibold">
+                    Delete for Me
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
