@@ -1,68 +1,183 @@
-import { useEffect, useState } from "react";
-import api from "../Api/axios";
-import { Link } from "react-router-dom";
 
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  Pressable,
+  ActivityIndicator,
+  RefreshControl,
+} from "react-native";
+
+import { useRouter } from "expo-router";
+import { BookOpen, CalendarDays, ArrowRight, ClipboardList } from "lucide-react-native";
+
+import api from "../Api/axios";
 
 export default function ExamLibrary() {
-  const [exams, setExams] = useState([]);
+  const router = useRouter();
 
+  const [exams, setExams] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const fetchExams = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      setError("");
+
+      const res = await api.get("/api/student/library/exam");
+
+      setExams(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error("Fetch exam library error:", err);
+
+      setError(
+        err.response?.data?.message ||
+        "Unable to load your examinations."
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
-  api.get("/api/student/library/exam")
-    .then(res => setExams(res.data));
-}, []);
+    fetchExams();
+  }, [fetchExams]);
 
-  
+  const openExam = (item) => {
+    const token = item?.exam?.access_token;
 
-const content = (
-     <div className="overflow-x-auto max-h-[70vh] no-scrollbar border rounded-lg shadow-md -full scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-              <table className="min-w-full divide-y divide-white bg-white">
-                <thead className="bg-blue-900 sticky top-0 z-10">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                     Course Title
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium whitespace-nowrap uppercase tracking-wider">Due Date</th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase tracking-wider whitespace-nowrap">Resume Status</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                   {exams.length === 0 && (
-                      <p className="text-gray-500 text-center p-4 mx-auto whitespace-nowrap">No Examination available</p>
-                    )}
-                  {exams.map(item => (
-                    <tr key={item.id} className="hover:bg-gray-50 transition-colors duration-200">
-                      <td className="px-4 py-3 font-medium text-black whitespace-nowrap">
-                        {item.exam.title}
-                      </td>
-                      <td className="px-4 py-3 text-black font-medium capitalize whitespace-nowrap">{new Date(item.exam.due_at).toLocaleString()}</td>
-                      <td className="px-4 py-3 space-x-2 whitespace-nowrap">
-                         <Link
-                          to={`/student/exams/${item.exam.access_token}`}
-                          className="btn-primary px-3 py-2 font-semibold text-sm bg-blue-600 text-white rounded"
-                        >
-                          Continue
-                      </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            
-  );
+    if (!token) return;
+
+    router.push(`/student/exams/${token}`);
+  };
+
+  const renderExam = ({ item }) => {
+    const exam = item.exam;
+
+    if (!exam) return null;
+
+    return (
+      <View className="bg-white border border-gray-200 rounded-xl p-4 mb-3 shadow-sm">
+
+        <View className="flex-row items-start">
+          <View className="w-11 h-11 bg-blue-100 rounded-xl items-center justify-center">
+            <BookOpen size={22} color="#2563eb" />
+          </View>
+
+          <View className="flex-1 ml-3">
+            <Text className="text-gray-900 font-bold text-base">
+              {exam.title || "Untitled Examination"}
+            </Text>
+
+            <View className="flex-row items-center mt-2">
+              <CalendarDays size={15} color="#6b7280" />
+
+              <Text className="text-gray-500 text-xs ml-2">
+                Due:{" "}
+                {exam.due_at
+                  ? new Date(exam.due_at).toLocaleString()
+                  : "Not specified"}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <View className="border-t border-gray-100 mt-4 pt-3">
+          <Pressable
+            onPress={() => openExam(item)}
+            className="bg-blue-600 active:bg-blue-700 rounded-lg py-3 px-4 flex-row items-center justify-center"
+          >
+            <Text className="text-white font-semibold text-sm mr-2">
+              Continue Examination
+            </Text>
+
+            <ArrowRight size={17} color="#ffffff" />
+          </Pressable>
+        </View>
+
+      </View>
+    );
+  };
 
   return (
-    <div className="rounded-xl shadow lg:ml-60">
+    <View className="flex-1 bg-gray-100 rounded-xl shadow">
 
-      <h2 className="font-bold bg-gray-900 text-white w-full p-3 rounded-lg text-center text-lg mb-4">
-        Examination Access ({exams.length})
-      </h2>
+      {/* Header */}
+      <View className="bg-gray-900 p-4 rounded-xl mb-4">
+        <View className="flex-row items-center justify-center">
+          <ClipboardList size={22} color="#ffffff" />
 
-     
+          <Text className="font-bold text-white text-lg ml-2">
+            Examination Access ({exams.length})
+          </Text>
+        </View>
+      </View>
 
-      {content}
+      {loading ? (
+        <View className="flex-1 items-center justify-center py-12">
+          <ActivityIndicator size="large" color="#2563eb" />
 
-    </div>
+          <Text className="text-gray-500 mt-3">
+            Loading examinations...
+          </Text>
+        </View>
+      ) : error ? (
+        <View className="flex-1 items-center justify-center px-5 py-12">
+          <Text className="text-red-600 text-center mb-4">
+            {error}
+          </Text>
+
+          <Pressable
+            onPress={() => fetchExams()}
+            className="bg-blue-600 px-6 py-3 rounded-lg"
+          >
+            <Text className="text-white font-semibold">
+              Try Again
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <FlatList
+          data={exams}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderExam}
+          contentContainerStyle={{
+            paddingHorizontal: 12,
+            paddingBottom: 30,
+            flexGrow: 1,
+          }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchExams(true)}
+              colors={["#2563eb"]}
+            />
+          }
+          ListEmptyComponent={
+            <View className="flex-1 items-center justify-center py-16">
+              <BookOpen size={48} color="#9ca3af" />
+
+              <Text className="text-gray-500 font-semibold mt-4 text-base">
+                No Examination Available
+              </Text>
+
+              <Text className="text-gray-400 text-sm mt-1 text-center">
+                Your available examinations will appear here.
+              </Text>
+            </View>
+          }
+        />
+      )}
+    </View>
   );
 }

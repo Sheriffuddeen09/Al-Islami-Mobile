@@ -1,86 +1,23 @@
-import {
-  Document,
-  Page,
-  Text,
-  View,
-  StyleSheet
-} from "@react-pdf/renderer";
-
-
-const styles = StyleSheet.create({
-  page: {
-    padding: 30,
-    fontSize: 11,
-    fontFamily: "Helvetica"
-  },
-
-  header: {
-    marginBottom: 15,
-    borderBottom: "2 solid #0f766e",
-    paddingBottom: 8
-  },
-
-  title: {
-    fontSize: 18,
-    fontWeight: "bold",
-    color: "#0f766e"
-  },
-
-  meta: {
-    marginTop: 6,
-    fontSize: 11
-  },
-
-  scoreBox: {
-    marginVertical: 12,
-    padding: 10,
-    backgroundColor: "#f0fdfa",
-    borderRadius: 6
-  },
-
-  questionBox: {
-    marginBottom: 12,
-    paddingBottom: 8,
-    borderBottom: "1 solid #ddd"
-  },
-
-  question: {
-    fontSize: 12,
-    fontWeight: "bold",
-    marginBottom: 4
-  },
-
-  option: {
-    marginLeft: 10,
-    marginTop: 2
-  },
-
-  correct: {
-    color: "green",
-    fontWeight: "bold"
-  },
-
-  wrong: {
-    color: "red",
-    fontWeight: "bold"
-  },
-
-  correctHint: {
-    marginLeft: 14,
-    marginTop: 4,
-    color: "green",
-    fontSize: 10
-  }
-});
-
 
 export default function ExamResultPDF({ result }) {
+  if (!result) {
+    return "<html><body><h2>Exam result unavailable</h2></body></html>";
+  }
 
-  
-  const percentage =
-    (result.score / result.total_questions) * 100
+  const escapeHtml = (value) =>
+    String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
 
-    const grade =
+  const score = Number(result.score) || 0;
+  const total = Number(result.total_questions) || 0;
+
+  const percentage = total > 0 ? (score / total) * 100 : 0;
+
+  const grade =
     percentage >= 75 ? "Excellent" :
     percentage >= 65 ? "Very Good" :
     percentage >= 50 ? "Good" :
@@ -93,137 +30,254 @@ export default function ExamResultPDF({ result }) {
     grade === "Pass" ? 1 : 0;
 
   const gradeColor =
-    grade === "Excellent" ? "text-green-600" :
-    grade === "Very Good" ? "text-blue-600" :
-    grade === "Good" ? "text-yellow-600" :
-    grade === "Pass" ? "text-purple-600" : "text-red-600";
+    grade === "Excellent" ? "#16a34a" :
+    grade === "Very Good" ? "#2563eb" :
+    grade === "Good" ? "#ca8a04" :
+    grade === "Pass" ? "#9333ea" : "#dc2626";
 
-  return (
-    <Document>
-      <Page size="A4" style={styles.page}>
+  const student = result.student || {};
+  const teacher = result.exam?.teacher || {};
+  const questions = result.exam?.questions || [];
+  const answers = result.answers || [];
 
-        {/* HEADER */}
-        <View style={styles.header}>
-                    <Text>
-                      {result.exam.title}
-                    </Text>
-          
-               
-                              <Text style={
-                                {
-                                  fontSize: 14,
-                                  fontWeight: "bold",
-                                  color: "black",
-                                  marginTop: 2,
-                                  marginBottom: 2
-                                }
-                              } className={`text-4xl font-bold ${gradeColor}`}>
-                                 {grade} Result 
-                              </Text>
-                              <Text style={
-                                {
-                                  fontSize: 12,
-                                  fontWeight: "bold",
-                                  color: "black",
-                                  marginBottom: 2
-                                }
-                              } className="text-gray-900 text-lg font-bold mt-2">
-                                {result.student.first_name} • {result.student.last_name} 
-                              </Text>
-                          
-                      
-                            {/* SCORE */}
-                            
-                               <Text style={
-                                {
-                                  fontSize: 11,
-                                  fontWeight: "bold",
-                                  color: "black",
-                                  marginBottom: 2
-                                }
-                              } className="text-sm mt-2 text-black font-bold">
-                                Earn: {badgeCount}
-                                </Text>
-                             
-                              <Text 
-                              style={
-                                {
-                                  fontSize: 14,
-                                  fontWeight: "bold",
-                                  color: "black",
-                                  marginBottom: 2
-                                }
-                              } className="text-2xl text-black font-semibold">
-                                Score: {result.score} / {result.total_questions}
-                              </Text>
-                              <Text style={
-                                {
-                                  fontSize: 14,
-                                  fontWeight: "bold",
-                                  color: "#0f766e",
-                                  marginTop: 2,
-                                  marginBottom: 2
-                                }
-                              } className="text-green-600 font-semibold mt-1">
-                                Percentage: {percentage.toFixed(1)}%
-                              </Text>
-                             
-                            
-                    <Text style={styles.meta}>
-                      Teacher: {result.exam.teacher.first_name}{" "}
-                      {result.exam.teacher.last_name}
-                    </Text>
-          
-                  </View>
-          
-                  {/* SCORE */}
-                  <View style={styles.scoreBox}>
-                    <Text>
-                      Score: {result.score} / {result.total_questions}
-                    </Text>
-                    <Text>Percentage: {percentage}%</Text>
-                  </View>
+  const studentName = [
+    student.first_name,
+    student.last_name,
+  ].filter(Boolean).map(escapeHtml).join(" ");
 
-        {/* QUESTIONS */}
-        {result.exam.questions.map((q, index) => {
-          const answer = result.answers?.find(
-                a => Number(a.question_id) === Number(q.id)
-              );
+  const teacherName = [
+    teacher.first_name,
+    teacher.last_name,
+  ].filter(Boolean).map(escapeHtml).join(" ");
 
-          return (
-            <View key={q.id} style={styles.questionBox}>
-              <Text style={styles.question}>
-                {index + 1}. {q.question}
-              </Text>
+  const questionHtml = questions.map((q, index) => {
+    const answer = answers.find(
+      (a) => Number(a.question_id) === Number(q.id)
+    );
 
-              {["A", "B", "C", "D"].map(opt => {
-                const isCorrect = q.correct_answer === opt;
-                const isChosen = answer?.selected_answer === opt;
+    const correct = q.correct_answer?.toUpperCase();
+    const chosen = answer?.selected_answer?.toUpperCase();
 
-                let optionStyle = styles.option;
+    const optionsHtml = ["A", "B", "C", "D"].map((opt) => {
+      const isCorrect = correct === opt;
+      const isChosen = chosen === opt;
 
-                if (isCorrect) optionStyle = [styles.option, styles.correct];
-                if (isChosen && !isCorrect)
-                  optionStyle = [styles.option, styles.wrong];
+      const className = isCorrect
+        ? "option correct"
+        : isChosen
+          ? "option wrong"
+          : "option";
 
-                return (
-                  <Text key={opt} style={optionStyle}>
-                    {opt}. {q[`option_${opt.toLowerCase()}`]}
-                  </Text>
-                );
-              })}
+      const indicator = isCorrect
+        ? " ✓"
+        : isChosen
+          ? " ✗"
+          : "";
 
-              {/* SHOW CORRECT ANSWER IF WRONG */}
-              {answer &&
-                answer.selected_answer !== q.correct_answer && (
-                  <Text style={styles.correctHint}>
-                    Correct Answer: {q.correct_answer}
-                  </Text>
-                )}
-            </View>
-          );
-        })}
-      </Page>
-    </Document>
-  );
+      return `
+        <div class="${className}">
+          <strong>${opt}.</strong>
+          ${escapeHtml(q[`option_${opt.toLowerCase()}`])}
+          ${indicator}
+        </div>
+      `;
+    }).join("");
+
+    const correctHint =
+      answer && chosen !== correct
+        ? `
+          <div class="correct-hint">
+            Correct Answer: ${escapeHtml(correct)}
+          </div>
+        `
+        : "";
+
+    return `
+      <div class="question-box">
+        <div class="question">
+          ${index + 1}. ${escapeHtml(q.question)}
+        </div>
+
+        ${optionsHtml}
+
+        ${correctHint}
+      </div>
+    `;
+  }).join("");
+
+  return `
+    <!DOCTYPE html>
+    <html>
+      <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+        <title>Exam Result</title>
+
+        <style>
+          @page {
+            size: A4;
+            margin: 30px;
+          }
+
+          * {
+            box-sizing: border-box;
+          }
+
+          body {
+            font-family: Helvetica, Arial, sans-serif;
+            font-size: 11px;
+            color: #111827;
+            line-height: 1.5;
+          }
+
+          .header {
+            margin-bottom: 15px;
+            border-bottom: 2px solid #0f766e;
+            padding-bottom: 10px;
+          }
+
+          .title {
+            font-size: 18px;
+            font-weight: bold;
+            color: #0f766e;
+            margin-bottom: 8px;
+          }
+
+          .grade {
+            font-size: 20px;
+            font-weight: bold;
+            color: ${gradeColor};
+            margin: 5px 0;
+          }
+
+          .student {
+            font-size: 14px;
+            font-weight: bold;
+            margin: 5px 0;
+          }
+
+          .badge {
+            font-size: 11px;
+            font-weight: bold;
+            margin: 5px 0;
+          }
+
+          .score {
+            font-size: 15px;
+            font-weight: bold;
+            margin: 5px 0;
+          }
+
+          .percentage {
+            font-size: 14px;
+            font-weight: bold;
+            color: #0f766e;
+          }
+
+          .meta {
+            margin-top: 8px;
+            font-size: 11px;
+          }
+
+          .score-box {
+            margin: 12px 0;
+            padding: 12px;
+            background: #f0fdfa;
+            border-radius: 6px;
+          }
+
+          .score-box p {
+            margin: 3px 0;
+          }
+
+          .question-box {
+            margin-bottom: 12px;
+            padding-bottom: 8px;
+            border-bottom: 1px solid #ddd;
+            page-break-inside: avoid;
+          }
+
+          .question {
+            font-size: 12px;
+            font-weight: bold;
+            margin-bottom: 5px;
+          }
+
+          .option {
+            margin-left: 10px;
+            margin-top: 3px;
+          }
+
+          .correct {
+            color: green;
+            font-weight: bold;
+          }
+
+          .wrong {
+            color: red;
+            font-weight: bold;
+          }
+
+          .correct-hint {
+            margin-left: 14px;
+            margin-top: 5px;
+            color: green;
+            font-size: 10px;
+            font-weight: bold;
+          }
+
+          .section-title {
+            font-size: 14px;
+            font-weight: bold;
+            margin: 18px 0 10px;
+          }
+        </style>
+      </head>
+
+      <body>
+        <div class="header">
+          <div class="title">
+            ${escapeHtml(result.exam?.title || "Examination")}
+          </div>
+
+          <div class="grade">
+            ${grade} Result
+          </div>
+
+          <div class="student">
+            ${studentName || "Student"}
+          </div>
+
+          <div class="badge">
+            Earn: ${badgeCount} 🏅
+          </div>
+
+          <div class="score">
+            Score: ${score} / ${total}
+          </div>
+
+          <div class="percentage">
+            Percentage: ${percentage.toFixed(1)}%
+          </div>
+
+          <div class="meta">
+            Teacher: ${teacherName || "Not specified"}
+          </div>
+        </div>
+
+        <div class="score-box">
+          <p><strong>Score:</strong> ${score} / ${total}</p>
+          <p><strong>Percentage:</strong> ${percentage.toFixed(1)}%</p>
+          <p><strong>Grade:</strong> ${grade}</p>
+        </div>
+
+        <div class="section-title">
+          Questions and Answers
+        </div>
+
+        ${questionHtml || "<p>No questions available.</p>"}
+      </body>
+    </html>
+  `;
 }

@@ -1,19 +1,32 @@
+
 import React, { useEffect, useState } from "react";
-import api from "../Api/axios";
-import toast from "react-hot-toast";
+
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Switch,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+
 import {
   X,
   BadgeCheck,
   UserRound,
   BookOpen,
   Store,
-  Link2,
-  RefreshCw,
   Check,
-  Loader2,
   Tags,
-} from "lucide-react";
-import { Link } from "react-router-dom";
+} from "lucide-react-native";
+
+import { useRouter } from "expo-router";
+import Toast from "react-native-toast-message";
+import api from "../Api/axios";
 
 const PROFILE_TYPES = [
   {
@@ -47,6 +60,8 @@ export default function ProfileUpgradeModal({
   currentUser,
   onUpgradeSaved,
 }) {
+  const router = useRouter();
+
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -57,21 +72,14 @@ export default function ProfileUpgradeModal({
   const [upgrade, setUpgrade] = useState(null);
 
   const [upgradeName, setUpgradeName] = useState("");
-
   const [profileType, setProfileType] = useState("none");
-
   const [tagEnabled, setTagEnabled] = useState(false);
 
   const [categories, setCategories] = useState([]);
+  const [availableCategories, setAvailableCategories] = useState([]);
 
-  const [availableCategories, setAvailableCategories] =
-    useState([]);
-
-  const [businessDescription, setBusinessDescription] =
-    useState("");
-
-  const [subscriptionUrl, setSubscriptionUrl] =
-    useState("");
+  const [businessDescription, setBusinessDescription] = useState("");
+  const [subscriptionUrl, setSubscriptionUrl] = useState("");
 
   useEffect(() => {
     loadUpgrade();
@@ -81,58 +89,41 @@ export default function ProfileUpgradeModal({
     try {
       setLoading(true);
 
-      const response = await api.get(
-        "/api/profile-upgrade",
-        {
-          withCredentials: true,
-        }
-      );
+      const response = await api.get("/api/profile-upgrade", {
+        withCredentials: true,
+      });
 
       const data = response.data;
 
       setUpgrade(data.upgrade || null);
-
       setHasUpgrade(Boolean(data.has_upgrade));
-
       setBadgeBalance(Number(data.badge_balance || 0));
-
       setUpgradeCost(Number(data.upgrade_cost || 50));
-
       setAvailableCategories(data.categories || []);
 
       setUpgradeName(
         data.current_name ||
-        `${currentUser?.first_name || ""} ${currentUser?.last_name || ""}`.trim()
+          `${currentUser?.first_name || ""} ${
+            currentUser?.last_name || ""
+          }`.trim()
       );
 
       if (data.upgrade) {
-        setProfileType(
-          data.upgrade.profile_type || "none"
-        );
-
-        setTagEnabled(
-          Boolean(data.upgrade.tag_enabled)
-        );
-
-        setCategories(
-          data.upgrade.question_categories || []
-        );
-
-        setBusinessDescription(
-          data.upgrade.business_description || ""
-        );
-
-        setSubscriptionUrl(
-          data.upgrade.subscription_url || ""
-        );
+        setProfileType(data.upgrade.profile_type || "none");
+        setTagEnabled(Boolean(data.upgrade.tag_enabled));
+        setCategories(data.upgrade.question_categories || []);
+        setBusinessDescription(data.upgrade.business_description || "");
+        setSubscriptionUrl(data.upgrade.subscription_url || "");
       }
     } catch (error) {
       console.error(error);
 
-      toast.error(
-        error.response?.data?.message ||
-        "Unable to load profile upgrade."
-      );
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Unable to load profile upgrade.",
+      });
     } finally {
       setLoading(false);
     }
@@ -148,400 +139,432 @@ export default function ProfileUpgradeModal({
 
   const handleSave = async () => {
     if (!upgradeName.trim()) {
-        toast.error("Enter your upgrade name.");
-        return;
+      Toast.show({
+        type: "error",
+        text1: "Enter your upgrade name.",
+      });
+      return;
     }
 
     if (profileType === "question_page" && categories.length === 0) {
-        toast.error("Select at least one question category.");
-        return;
+      Toast.show({
+        type: "error",
+        text1: "Select at least one question category.",
+      });
+      return;
     }
 
     if (!hasUpgrade && badgeBalance < upgradeCost) {
-        toast.error(`You need ${upgradeCost} badges to upgrade.`);
-        return;
+      Toast.show({
+        type: "error",
+        text1: `You need ${upgradeCost} badges to upgrade.`,
+      });
+      return;
     }
 
     try {
-        setSaving(true);
+      setSaving(true);
 
-        const response = await api.post(
-            "/api/profile-upgrade",
-            {
-                upgrade_name: upgradeName.trim(),
-                profile_type: profileType,
-                tag_enabled: tagEnabled,
-                question_categories: categories,
-                business_description:
-                    profileType === "marketer"
-                        ? businessDescription
-                        : null,
-            },
-            { withCredentials: true }
-        );
+      const response = await api.post(
+        "/api/profile-upgrade",
+        {
+          upgrade_name: upgradeName.trim(),
+          profile_type: profileType,
+          tag_enabled: tagEnabled,
+          question_categories: categories,
+          business_description:
+            profileType === "marketer"
+              ? businessDescription
+              : null,
+        },
+        { withCredentials: true }
+      );
 
-        const updatedUpgrade = response.data.upgrade;
+      const updatedUpgrade = response.data.upgrade;
 
-        // Construct updated user with the new upgrade immediately.
-        const updatedUser = {
-            ...(response.data.user || currentUser),
-            upgrade: updatedUpgrade,
-        };
+      const updatedUser = {
+        ...(response.data.user || currentUser),
+        upgrade: updatedUpgrade,
+      };
 
-        setUpgrade(updatedUpgrade);
-        setHasUpgrade(true);
+      setUpgrade(updatedUpgrade);
+      setHasUpgrade(true);
+      setBadgeBalance(Number(response.data.badge_balance));
 
-        setBadgeBalance(Number(response.data.badge_balance));
+      setSubscriptionUrl(
+        updatedUpgrade?.subscription_url || ""
+      );
 
-        setSubscriptionUrl(
-            updatedUpgrade?.subscription_url || ""
-        );
+      onUpgradeSaved?.(updatedUser);
 
-        // Update parent component states.
-        onUpgradeSaved?.(updatedUser);
+      Toast.show({
+        type: "success",
+        text1:
+          response.data.message ||
+          "Profile upgrade successful.",
+      });
 
-        toast.success(response.data.message || "Profile upgrade successful.");
-
-        onClose();
-
+      onClose?.();
     } catch (error) {
-        console.error("Profile upgrade error:", error);
+      console.error("Profile upgrade error:", error);
 
-        toast.error(
-            error.response?.data?.message ||
-            "Unable to save profile upgrade."
-        );
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Unable to save profile upgrade.",
+      });
     } finally {
-        setSaving(false);
+      setSaving(false);
     }
-};
- 
+  };
 
-   
   const selectedType = PROFILE_TYPES.find(
     (item) => item.value === profileType
   );
 
   return (
-    <div
-      className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 p-3 sm:p-5"
-      onClick={onClose}
+    <Modal
+      visible={true}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => {
+        if (!saving) onClose?.();
+      }}
     >
-      <div
-        className="w-full dark:text-white max-w-lg overflow-y-auto scrollbar scrollbar-thumb-gray-200 
-        scrollbar-track-transparent scrollbar-thin overflow-hidden rounded-2xl bg-white 
-        shadow-2xl dark:bg-gray-900"
-        onClick={(event) => event.stopPropagation()}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1 justify-center bg-black/60 px-3 py-5"
       >
-        {/* Header */}
+        <Pressable
+          className="absolute inset-0"
+          onPress={() => {
+            if (!saving) onClose?.();
+          }}
+        />
 
-        <div className="flex items-center justify-between border-b border-gray-200 p-5 dark:border-gray-700">
-          <div>
-            <h2 className="text-xl font-bold dark:text-white">
-              Profile Upgrade
-            </h2>
+        <View className="w-full max-w-lg max-h-[92%] self-center overflow-hidden rounded-2xl bg-white dark:bg-gray-900">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between border-b border-gray-200 dark:border-gray-700 p-5">
+            <View className="flex-1">
+              <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                Profile Upgrade
+              </Text>
 
-            <p className="mt-1 text-sm">
-              Upgrade your name and unlock profile features.
-            </p>
-          </div>
+              <Text className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                Upgrade your name and unlock profile features.
+              </Text>
+            </View>
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-2 hover:bg-gray-100 dark:hover:bg-gray-800"
-          >
-            <X size={22} />
-          </button>
-        </div>
+            <Pressable
+              onPress={() => {
+                if (!saving) onClose?.();
+              }}
+              disabled={saving}
+              className="rounded-full p-2 bg-gray-100 dark:bg-gray-800"
+            >
+              <X size={22} color="#9ca3af" />
+            </Pressable>
+          </View>
 
-        {loading ? (
-          <div className="flex h-72 items-center justify-center">
-            <Loader2
-              size={32}
-              className="animate-spin text-green-600"
-            />
-          </div>
-        ) : (
-          <>
-            <div className="max-h-[70vh] overflow-y-auto scrollbar scrollbar-thumb-gray-200 
-        scrollbar-track-transparent scrollbar-thin p-3">
+          {loading ? (
+            <View className="h-72 items-center justify-center">
+              <ActivityIndicator size="large" color="#16a34a" />
+            </View>
+          ) : (
+            <>
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ padding: 14 }}
+              >
+                {/* BADGE BALANCE */}
+                <View className="mb-5 flex-row items-center justify-between rounded-xl bg-green-50 dark:bg-green-950/30 p-4">
+                  <View className="flex-1">
+                    <Text className="text-sm text-gray-700 dark:text-gray-300">
+                      Badge Balance
+                    </Text>
 
-              {/* Badge balance */}
+                    <Text className="text-xl font-bold text-green-600 mt-1">
+                      {badgeBalance}
+                    </Text>
 
-              <div className="mb-5 flex items-center justify-between rounded-xl bg-green-50 p-4 dark:bg-green-950/30">
-                <div>
-                  <p className="text-sm">
-                    Badge Balance
-                  </p>
-
-                  <p className="text-xl font-bold text-green-600">
-                    {badgeBalance}
-                  </p>
-                  {badgeBalance < upgradeCost && (
-                        <Link to={'/contact'} className="font-bold text-blue-700 text-sm ">Inquiry for more Badges 🏅</Link>
-                        )}
-                </div>
-
-                <div className="text-right">
-                  <p className="text-sm">
-                    {hasUpgrade
-                      ? "Upgrade status"
-                      : "Upgrade cost"}
-                  </p>
-
-                  <p className="font-semibold">
-                    {hasUpgrade
-                      ? "Already upgraded"
-                      : `${upgradeCost} badges`}
-                  </p>
-                </div>
-              </div>
-
-              {/* Name */}
-
-              <div className="mb-5">
-                <label className="mb-2 block text-sm font-semibold">
-                  Upgrade Name
-                </label>
-
-                <input
-                  type="text"
-                  value={upgradeName}
-                  onChange={(event) =>
-                    setUpgradeName(event.target.value)
-                  }
-                  maxLength={100}
-                  placeholder="Enter your new name"
-                  className="w-full text-black rounded-xl border border-gray-300 bg-white px-4 py-3 outline-none focus:border-green-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                />
-
-                <p className="mt-1 text-xs">
-                  This changes your actual first and last name.
-                </p>
-              </div>
-
-              {/* Profile Type */}
-
-              <div className="mb-5">
-                <label className="mb-3 block text-sm font-semibold">
-                  Profile Type
-                </label>
-
-                <div className="space-y-2">
-                  {PROFILE_TYPES.map((type) => {
-                    const Icon = type.icon;
-
-                    const selected =
-                      profileType === type.value;
-
-                    return (
-                      <button
-                        key={type.value}
-                        type="button"
-                        onClick={() =>
-                          setProfileType(type.value)
-                        }
-                        className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left ${
-                          selected
-                            ? "border-green-500 bg-green-50 dark:bg-green-950/30"
-                            : "border-gray-200 dark:border-gray-700"
-                        }`}
+                    {badgeBalance < upgradeCost && (
+                      <Pressable
+                        onPress={() => {
+                          onClose?.();
+                          router.push("/contact");
+                        }}
+                        className="mt-2"
                       >
-                        <div className="rounded-lg bg-gray-100 p-2 dark:bg-gray-800">
-                          <Icon size={20} />
-                        </div>
+                        <Text className="font-bold text-blue-700 dark:text-blue-400 text-sm">
+                          Inquiry for more Badges 🏅
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
 
-                        <div className="flex-1">
-                          <p className="font-semibold">
-                            {type.label}
-                          </p>
+                  <View className="items-end ml-3">
+                    <Text className="text-sm text-gray-600 dark:text-gray-400">
+                      {hasUpgrade ? "Upgrade status" : "Upgrade cost"}
+                    </Text>
 
-                          <p className="text-xs">
-                            {type.description}
-                          </p>
-                        </div>
+                    <Text className="font-semibold text-gray-900 dark:text-white mt-1">
+                      {hasUpgrade
+                        ? "Already upgraded"
+                        : `${upgradeCost} badges`}
+                    </Text>
+                  </View>
+                </View>
 
-                        {selected && (
-                          <Check
-                            size={20}
-                            className="text-green-600"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                {/* UPGRADE NAME */}
+                <View className="mb-5">
+                  <Text className="mb-2 text-sm font-semibold text-gray-800 dark:text-gray-200">
+                    Upgrade Name
+                  </Text>
 
-              {/* Tagging */}
+                  <TextInput
+                    value={upgradeName}
+                    onChangeText={setUpgradeName}
+                    maxLength={100}
+                    placeholder="Enter your new name"
+                    placeholderTextColor="#9ca3af"
+                    editable={!saving}
+                    className="w-full rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-3 text-gray-900 dark:text-white"
+                  />
 
-              <div className="mb-5 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Tags size={18} />
+                  <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    This changes your actual first and last name.
+                  </Text>
+                </View>
 
-                      <span className="font-semibold">
-                        Enable User Tagging
-                      </span>
-                    </div>
+                {/* PROFILE TYPE */}
+                <View className="mb-5">
+                  <Text className="mb-3 text-sm font-semibold text-gray-800 dark:text-gray-200">
+                    Profile Type
+                  </Text>
 
-                    <p className="mt-1 text-xs">
-                      Allow friends to tag you in posts and products.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setTagEnabled((value) => !value)
-                    }
-                    className={`relative h-6 w-11 rounded-full ${
-                      tagEnabled
-                        ? "bg-green-600"
-                        : "bg-gray-300"
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-all ${
-                        tagEnabled
-                          ? "left-6"
-                          : "left-1"
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
-
-              {/* Question Page */}
-
-              {profileType === "question_page" && (
-                <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-900 dark:bg-blue-950/20">
-                  <h3 className="mb-2 font-semibold">
-                    Question Categories
-                  </h3>
-
-                  <p className="mb-3 text-sm">
-                    Select the topics you want to receive questions about.
-                  </p>
-
-                  <div className="flex flex-wrap gap-2">
-                    {availableCategories.map((category) => {
-                      const selected =
-                        categories.includes(category);
+                  <View className="gap-2">
+                    {PROFILE_TYPES.map((type) => {
+                      const Icon = type.icon;
+                      const selected = profileType === type.value;
 
                       return (
-                        <button
-                          type="button"
-                          key={category}
-                          onClick={() =>
-                            toggleCategory(category)
-                          }
-                          className={`rounded-full border px-3 py-2 text-sm ${
+                        <Pressable
+                          key={type.value}
+                          onPress={() => setProfileType(type.value)}
+                          disabled={saving}
+                          className={`flex-row items-center gap-3 rounded-xl border p-3 ${
                             selected
-                              ? "border-blue-600 bg-blue-600 text-white"
-                              : "border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-800"
+                              ? "border-green-500 bg-green-50 dark:bg-green-950/30"
+                              : "border-gray-200 dark:border-gray-700"
                           }`}
                         >
-                          {category}
-                        </button>
+                          <View className="rounded-lg bg-gray-100 dark:bg-gray-800 p-2">
+                            <Icon
+                              size={20}
+                              color="#6b7280"
+                            />
+                          </View>
+
+                          <View className="flex-1">
+                            <Text className="font-semibold text-gray-900 dark:text-white">
+                              {type.label}
+                            </Text>
+
+                            <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                              {type.description}
+                            </Text>
+                          </View>
+
+                          {selected && (
+                            <Check
+                              size={20}
+                              color="#16a34a"
+                            />
+                          )}
+                        </Pressable>
                       );
                     })}
-                  </div>
-                </div>
-              )}
+                  </View>
+                </View>
 
-              {/* Marketer */}
+                {/* TAGGING */}
+                <View className="mb-5 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+                  <View className="flex-row items-center justify-between gap-3">
+                    <View className="flex-1">
+                      <View className="flex-row items-center gap-2">
+                        <Tags
+                          size={18}
+                          color="#6b7280"
+                        />
 
-              {profileType === "marketer" && (
-                <div className="mb-5">
-                  <label className="mb-2 block font-semibold">
-                    Business Description
-                  </label>
+                        <Text className="font-semibold text-gray-900 dark:text-white">
+                          Enable User Tagging
+                        </Text>
+                      </View>
 
-                  <textarea
-                    value={businessDescription}
-                    onChange={(event) =>
-                      setBusinessDescription(event.target.value)
-                    }
-                    rows={4}
-                    maxLength={2000}
-                    placeholder="Describe your business, products, services and why people should trade with you."
-                    className="w-full text-black rounded-xl border border-gray-300 bg-white p-3 outline-none focus:border-green-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                  />
+                      <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Allow friends to tag you in posts and products.
+                      </Text>
+                    </View>
 
-                  <p className="text-right text-xs">
-                    {businessDescription.length}/2000
-                  </p>
-                </div>
-              )}
+                    <Switch
+                      value={tagEnabled}
+                      onValueChange={setTagEnabled}
+                      disabled={saving}
+                      trackColor={{
+                        false: "#d1d5db",
+                        true: "#16a34a",
+                      }}
+                      thumbColor="#ffffff"
+                    />
+                  </View>
+                </View>
 
-              {/* Author */}
+                {/* QUESTION PAGE */}
+                {profileType === "question_page" && (
+                  <View className="mb-5 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 p-4">
+                    <Text className="mb-2 font-semibold text-gray-900 dark:text-white">
+                      Question Categories
+                    </Text>
 
-                  {!hasUpgrade && (
-                    <p className="mt-2 text-xs text-purple-600">
-                      Save your Author profile before generating your link.
-                    </p>
-                  )}
+                    <Text className="mb-3 text-sm text-gray-600 dark:text-gray-400">
+                      Select the topics you want to receive questions about.
+                    </Text>
 
-              {/* Preview */}
+                    <View className="flex-row flex-wrap gap-2">
+                      {availableCategories.map((category) => {
+                        const selected = categories.includes(category);
 
-              <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-                <p className="mb-2 text-xs font-semibold uppercase">
-                  Preview
-                </p>
+                        return (
+                          <Pressable
+                            key={category}
+                            onPress={() => toggleCategory(category)}
+                            disabled={saving}
+                            className={`rounded-full border px-3 py-2 ${
+                              selected
+                                ? "border-blue-600 bg-blue-600"
+                                : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800"
+                            }`}
+                          >
+                            <Text
+                              className={`text-sm ${
+                                selected
+                                  ? "text-white font-semibold"
+                                  : "text-gray-800 dark:text-gray-200"
+                              }`}
+                            >
+                              {category}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
 
-                <div className="flex items-center gap-2">
-                  <span className="text-lg font-bold">
-                    {upgradeName || "Your Name"}
-                  </span>
-
-                  <BadgeCheck
-                    size={22}
-                    className="fill-green-100 text-green-600"
-                  />
-                </div>
-
-                <p className="mt-1 text-xs">
-                  {selectedType?.label}
-                </p>
-              </div>
-            </div>
-
-            {/* Footer */}
-
-            <div className="flex items-center justify-between gap-3 border-t border-gray-200 p-4 dark:border-gray-700">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-gray-300 px-4 py-3 text-sm font-semibold dark:border-gray-700"
-              >
-                Close
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSave}
-                disabled={saving}
-                className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {saving && (
-                  <Loader2
-                    size={18}
-                    className="animate-spin"
-                  />
+                      {availableCategories.length === 0 && (
+                        <Text className="text-sm text-gray-500">
+                          No categories available.
+                        </Text>
+                      )}
+                    </View>
+                  </View>
                 )}
 
-                {hasUpgrade
-                  ? "Update Upgrade"
-                  : `Upgrade (${upgradeCost} badges)`}
-              </button>
-            </div>
+                {/* MARKETER */}
+                {profileType === "marketer" && (
+                  <View className="mb-5">
+                    <Text className="mb-2 font-semibold text-gray-800 dark:text-gray-200">
+                      Business Description
+                    </Text>
 
-          </>
-        )}
-      </div>
-    </div>
+                    <TextInput
+                      value={businessDescription}
+                      onChangeText={setBusinessDescription}
+                      multiline
+                      textAlignVertical="top"
+                      maxLength={2000}
+                      editable={!saving}
+                      placeholder="Describe your business, products, services and why people should trade with you."
+                      placeholderTextColor="#9ca3af"
+                      className="w-full min-h-[110px] rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 p-3 text-gray-900 dark:text-white"
+                    />
+
+                    <Text className="text-right text-xs text-gray-500 mt-1">
+                      {businessDescription.length}/2000
+                    </Text>
+                  </View>
+                )}
+
+                {/* AUTHOR NOTE */}
+                {!hasUpgrade && profileType === "author" && (
+                  <Text className="mt-2 text-xs text-purple-600 dark:text-purple-400">
+                    Save your Author profile before generating your link.
+                  </Text>
+                )}
+
+                {/* PREVIEW */}
+                <View className="rounded-xl border border-gray-200 dark:border-gray-700 p-4">
+                  <Text className="mb-2 text-xs font-semibold uppercase text-gray-500">
+                    Preview
+                  </Text>
+
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                      {upgradeName || "Your Name"}
+                    </Text>
+
+                    <BadgeCheck
+                      size={22}
+                      color="#16a34a"
+                      fill="#dcfce7"
+                    />
+                  </View>
+
+                  <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    {selectedType?.label}
+                  </Text>
+                </View>
+              </ScrollView>
+
+              {/* FOOTER */}
+              <View className="flex-row items-center justify-between gap-3 border-t border-gray-200 dark:border-gray-700 p-4">
+                <Pressable
+                  onPress={onClose}
+                  disabled={saving}
+                  className="rounded-xl border border-gray-300 dark:border-gray-700 px-4 py-3"
+                >
+                  <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200">
+                    Close
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={handleSave}
+                  disabled={saving}
+                  className="flex-row items-center justify-center gap-2 rounded-xl bg-green-600 px-5 py-3"
+                  style={{
+                    opacity: saving ? 0.6 : 1,
+                  }}
+                >
+                  {saving && (
+                    <ActivityIndicator
+                      size="small"
+                      color="#ffffff"
+                    />
+                  )}
+
+                  <Text className="text-sm font-semibold text-white">
+                    {hasUpgrade
+                      ? "Update Upgrade"
+                      : `Upgrade (${upgradeCost} badges)`}
+                  </Text>
+                </Pressable>
+              </View>
+            </>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

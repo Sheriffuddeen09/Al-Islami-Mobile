@@ -1,698 +1,728 @@
 
-import React, { useEffect, useState, useCallback } from "react";
-import api from "../Api/axios";
-import toast from "react-hot-toast";
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+} from "react";
 
 import {
-    MessageCircle,
-    CheckCircle,
-    XCircle,
-    Clock,
-    Send,
-    Loader2,
-    ExternalLink,
-    User,
-    RefreshCw,
-} from "lucide-react";
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+  Pressable,
+  ActivityIndicator,
+  Modal,
+  RefreshControl,
+} from "react-native";
+
+import { useRouter } from "expo-router";
+
+import {
+  MessageCircle,
+  CheckCircle,
+  XCircle,
+  Clock,
+  Send,
+  ExternalLink,
+  User,
+  RefreshCw,
+} from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
+import api from "../Api/axios";
 
 const MyQuestionPage = () => {
+  const router = useRouter();
 
-    // Store each tab's questions separately.
-    const [questionsByStatus, setQuestionsByStatus] = useState({
-        pending: [],
-        approved: [],
-        rejected: [],
-    });
+  const [questionsByStatus, setQuestionsByStatus] = useState({
+    pending: [],
+    approved: [],
+    rejected: [],
+  });
 
-    // Remember which tabs have already been loaded.
-    const [loadedStatuses, setLoadedStatuses] = useState({
-        pending: false,
-        approved: false,
-        rejected: false,
-    });
+  const [loadedStatuses, setLoadedStatuses] = useState({
+    pending: false,
+    approved: false,
+    rejected: false,
+  });
 
-    const [activeTab, setActiveTab] = useState("pending");
-    const [answers, setAnswers] = useState({});
-    const [loading, setLoading] = useState(false);
-    const [processingId, setProcessingId] = useState(null);
+  const [activeTab, setActiveTab] = useState("pending");
+  const [answers, setAnswers] = useState({});
+  const [loading, setLoading] = useState(false);
+  const [processingId, setProcessingId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
 
-    // Reject confirmation modal.
-    const [showRejectModal, setShowRejectModal] = useState(false);
-    const [selectedQuestion, setSelectedQuestion] = useState(null);
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [selectedQuestion, setSelectedQuestion] = useState(null);
 
-    const questions = (questionsByStatus[activeTab] || []).filter(
+  const questions = (questionsByStatus[activeTab] || []).filter(
     (question) =>
-        String(question.status || "").toLowerCase() === activeTab
-);
+      String(question.status || "").toLowerCase() === activeTab
+  );
 
-    const fetchQuestions = useCallback(async (status, force = false) => {
+  const fetchQuestions = useCallback(
+    async (status, force = false) => {
+      if (!force && loadedStatuses[status]) return;
 
-    if (!force && loadedStatuses[status]) {
-        return;
-    }
+      setLoading(true);
 
-    setLoading(true);
-
-    try {
+      try {
         const response = await api.get(
-            "/api/my-question-page/questions",
-            {
-                params: { status },
-                withCredentials: true,
-            }
+          "/api/my-question-page/questions",
+          {
+            params: { status },
+            withCredentials: true,
+          }
         );
 
         const fetchedQuestions = response.data.data || [];
 
-        // Only save questions belonging to the requested tab.
         const filteredQuestions = fetchedQuestions.filter(
-            (question) =>
-                String(question.status || "").toLowerCase() === status
+          (question) =>
+            String(question.status || "").toLowerCase() === status
         );
 
         setQuestionsByStatus((prev) => ({
-            ...prev,
-            [status]: filteredQuestions,
+          ...prev,
+          [status]: filteredQuestions,
         }));
 
         setLoadedStatuses((prev) => ({
-            ...prev,
-            [status]: true,
+          ...prev,
+          [status]: true,
         }));
-
-    } catch (error) {
-        toast.error(
+      } catch (error) {
+        Toast.show({
+          type: "error",
+          text1:
             error.response?.data?.message ||
-            "Unable to load questions."
-        );
-    } finally {
+            "Unable to load questions.",
+        });
+      } finally {
         setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [loadedStatuses]
+  );
+
+  useEffect(() => {
+    if (!loadedStatuses[activeTab]) {
+      fetchQuestions(activeTab);
+    }
+  }, [activeTab, loadedStatuses, fetchQuestions]);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    fetchQuestions(activeTab, true);
+  };
+
+  const handleAnswerChange = (id, value) => {
+    setAnswers((prev) => ({
+      ...prev,
+      [id]: value,
+    }));
+  };
+
+  const handleApprove = async (question) => {
+    const answer = answers[question.id]?.trim();
+
+    if (!answer) {
+      Toast.show({
+        type: "error",
+        text1: "Please provide an answer before approving.",
+      });
+      return;
     }
 
-}, [loadedStatuses]);
+    setProcessingId(question.id);
 
-    useEffect(() => {
-        if (!loadedStatuses[activeTab]) {
-            fetchQuestions(activeTab);
+    try {
+      const response = await api.post(
+        `/api/my-question-page/questions/${question.id}/approve`,
+        { answer },
+        { withCredentials: true }
+      );
+
+      Toast.show({
+        type: "success",
+        text1:
+          response.data.message ||
+          "Question published successfully.",
+      });
+
+      const approvedQuestion = {
+        ...question,
+        answer,
+        status: "approved",
+        post_id:
+          response.data.question?.post_id ??
+          response.data.post_id ??
+          question.post_id,
+      };
+
+      setQuestionsByStatus((prev) => ({
+        ...prev,
+
+        pending: prev.pending.filter(
+          (item) => item.id !== question.id
+        ),
+
+        rejected: prev.rejected.filter(
+          (item) => item.id !== question.id
+        ),
+
+        approved: loadedStatuses.approved
+          ? [
+              approvedQuestion,
+              ...prev.approved.filter(
+                (item) => item.id !== question.id
+              ),
+            ]
+          : prev.approved,
+      }));
+
+      setAnswers((prev) => {
+        const updated = { ...prev };
+        delete updated[question.id];
+        return updated;
+      });
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Unable to approve question.",
+      });
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const openRejectModal = (question) => {
+    setSelectedQuestion(question);
+    setShowRejectModal(true);
+  };
+
+  const closeRejectModal = () => {
+    if (processingId !== null) return;
+
+    setShowRejectModal(false);
+    setSelectedQuestion(null);
+  };
+
+  const handleReject = async () => {
+    if (!selectedQuestion) return;
+
+    const question = selectedQuestion;
+    setProcessingId(question.id);
+
+    try {
+      const response = await api.post(
+        `/api/my-question-page/questions/${question.id}/reject`,
+        {},
+        { withCredentials: true }
+      );
+
+      Toast.show({
+        type: "success",
+        text1:
+          response.data.message ||
+          "Question rejected successfully.",
+      });
+
+      const rejectedQuestion = {
+        ...question,
+        status: "rejected",
+        post_id: null,
+      };
+
+      setQuestionsByStatus((prev) => ({
+        ...prev,
+
+        pending: prev.pending.filter(
+          (item) => item.id !== question.id
+        ),
+
+        approved: prev.approved.filter(
+          (item) => item.id !== question.id
+        ),
+
+        rejected: loadedStatuses.rejected
+          ? [
+              rejectedQuestion,
+              ...prev.rejected.filter(
+                (item) => item.id !== question.id
+              ),
+            ]
+          : prev.rejected,
+      }));
+
+      setAnswers((prev) => {
+        const updated = { ...prev };
+        delete updated[question.id];
+        return updated;
+      });
+
+      setShowRejectModal(false);
+      setSelectedQuestion(null);
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1:
+          error.response?.data?.message ||
+          "Unable to reject question.",
+      });
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const formatCategory = (category) =>
+    category
+      ?.replace(/_/g, " ")
+      .replace(/\b\w/g, (char) => char.toUpperCase()) ||
+    "General";
+
+  const tabs = [
+    {
+      id: "pending",
+      label: "Pending",
+      Icon: Clock,
+      color: "#f97316",
+    },
+    {
+      id: "approved",
+      label: "Approved",
+      Icon: CheckCircle,
+      color: "#16a34a",
+    },
+    {
+      id: "rejected",
+      label: "Rejected",
+      Icon: XCircle,
+      color: "#ef4444",
+    },
+  ];
+
+  const statusColor = (status) => {
+    if (status === "approved") return "#16a34a";
+    if (status === "rejected") return "#ef4444";
+    return "#f97316";
+  };
+
+  const formatDate = (date) => {
+    if (!date) return "";
+
+    const parsed = new Date(date);
+
+    if (Number.isNaN(parsed.getTime())) return "";
+
+    return parsed.toLocaleDateString();
+  };
+
+  return (
+    <View className="flex-1 bg-gray-50 dark:bg-gray-950">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          paddingHorizontal: 14,
+          paddingTop: 20,
+          paddingBottom: 40,
+        }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor="#16a34a"
+          />
         }
-    }, [activeTab, loadedStatuses, fetchQuestions]);
-
-     
-
-    const handleRefresh = () => {
-        fetchQuestions(activeTab, true);
-    };
-
-     
-
-    const handleAnswerChange = (id, value) => {
-        setAnswers((prev) => ({
-            ...prev,
-            [id]: value,
-        }));
-    };
-
-     
-
-    const handleApprove = async (question) => {
-
-        const answer = answers[question.id]?.trim();
-
-        if (!answer) {
-            toast.error("Please provide an answer before approving.");
-            return;
-        }
-
-        setProcessingId(question.id);
-
-        try {
-            const response = await api.post(
-                `/api/my-question-page/questions/${question.id}/approve`,
-                {
-                    answer,
-                },
-                {
-                    withCredentials: true,
-                }
-            );
-
-            toast.success(
-                response.data.message ||
-                "Question published successfully."
-            );
-
-            const approvedQuestion = {
-                ...question,
-                answer,
-                status: "approved",
-                post_id:
-                    response.data.question?.post_id ??
-                    response.data.post_id ??
-                    question.post_id,
-            };
-
-            setQuestionsByStatus((prev) => ({
-                ...prev,
-
-                // Remove this question from Pending and Rejected.
-                pending: prev.pending.filter(
-                    (item) => item.id !== question.id
-                ),
-
-                rejected: prev.rejected.filter(
-                    (item) => item.id !== question.id
-                ),
-
-                // Add it to Approved only if Approved was already loaded.
-                approved: loadedStatuses.approved
-                    ? [
-                        approvedQuestion,
-                        ...prev.approved.filter(
-                            (item) => item.id !== question.id
-                        ),
-                    ]
-                    : prev.approved,
-            }));
-            // Clear answer input.
-            setAnswers((prev) => {
-                const updated = { ...prev };
-                delete updated[question.id];
-                return updated;
-            });
-
-        } catch (error) {
-            toast.error(
-                error.response?.data?.message ||
-                "Unable to approve question."
-            );
-        } finally {
-            setProcessingId(null);
-        }
-    };
-
-    
-
-    const openRejectModal = (question) => {
-        setSelectedQuestion(question);
-        setShowRejectModal(true);
-    };
-
-    
-
-    const closeRejectModal = () => {
-        if (processingId !== null) return;
-
-        setShowRejectModal(false);
-        setSelectedQuestion(null);
-    };
-
-     
-    const handleReject = async () => {
-
-        if (!selectedQuestion) return;
-
-        const question = selectedQuestion;
-
-        setProcessingId(question.id);
-
-        try {
-            const response = await api.post(
-                `/api/my-question-page/questions/${question.id}/reject`,
-                {},
-                {
-                    withCredentials: true,
-                }
-            );
-
-            toast.success(
-                response.data.message ||
-                "Question rejected successfully."
-            );
-
-            const rejectedQuestion = {
-                ...question,
-                status: "rejected",
-                post_id: null,
-            };
-
-            setQuestionsByStatus((prev) => ({
-                    ...prev,
-
-                    // Remove from Pending and Approved.
-                    pending: prev.pending.filter(
-                        (item) => item.id !== question.id
-                    ),
-
-                    approved: prev.approved.filter(
-                        (item) => item.id !== question.id
-                    ),
-
-                    // Add to Rejected only if Rejected was already loaded.
-                    rejected: loadedStatuses.rejected
-                        ? [
-                            rejectedQuestion,
-                            ...prev.rejected.filter(
-                                (item) => item.id !== question.id
-                            ),
-                        ]
-                        : prev.rejected,
-                }));
-            // Clear answer input.
-            setAnswers((prev) => {
-                const updated = { ...prev };
-                delete updated[question.id];
-                return updated;
-            });
-
-            setShowRejectModal(false);
-            setSelectedQuestion(null);
-
-        } catch (error) {
-            toast.error(
-                error.response?.data?.message ||
-                "Unable to reject question."
-            );
-        } finally {
-            setProcessingId(null);
-        }
-    };
-
-    /*
-    |--------------------------------------------------------------------------
-    | CATEGORY FORMAT
-    |--------------------------------------------------------------------------
-    */
-
-    const formatCategory = (category) => {
-        return category
-            ?.replace(/_/g, " ")
-            .replace(/\b\w/g, (char) => char.toUpperCase());
-    };
-
-    /*
-    |--------------------------------------------------------------------------
-    | TABS
-    |--------------------------------------------------------------------------
-    */
-
-    const tabs = [
-        {
-            id: "pending",
-            label: "Pending",
-            icon: Clock,
-        },
-        {
-            id: "approved",
-            label: "Approved",
-            icon: CheckCircle,
-        },
-        {
-            id: "rejected",
-            label: "Rejected",
-            icon: XCircle,
-        },
-    ];
-
-    /*
-    |--------------------------------------------------------------------------
-    | RENDER
-    |--------------------------------------------------------------------------
-    */
-
-    return (
-        <div className="lg:ml-64 bg-[var(--bg-color)] text-[var(--text-color)] px-2 py-4">
-
-            <div className="max-w-4xl mx-auto">
-
-                {/* HEADER */}
-                <div className="flex items-center justify-between gap-3 border-b-2 border-blue-500 pb-2 mb-6">
-
-                    <div>
-                        <h1 className="text-2xl font-bold">
-                            My Question Page
-                        </h1>
-
-                        <p className="text-sm mt-1">
-                            Manage questions submitted to your profile.
-                        </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={handleRefresh}
-                        disabled={loading}
-                        className="p-3 rounded-xl border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-50"
-                        title="Refresh questions"
-                    >
-                        <RefreshCw
-                            size={18}
-                            className={loading ? "animate-spin" : ""}
-                        />
-                    </button>
-
-                </div>
-
-                {/* TABS */}
-                <div className="flex gap-2 overflow-x-auto mb-6">
-
-                    {tabs.map((tab) => {
-                        const Icon = tab.icon;
-
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setActiveTab(tab.id)}
-                                className={`flex items-center gap-2 px-4 py-3 rounded-xl whitespace-nowrap font-semibold text-sm transition ${
-                                    activeTab === tab.id
-                                        ? "bg-green-600 text-white"
-                                        : "bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700"
-                                }`}
-                            >
-                                <Icon size={17} />
-                                {tab.label}
-
-                                {loadedStatuses[tab.id] && (
-                                <span className="text-xs opacity-80">
-                                    ({questionsByStatus[tab.id].filter(
-                                        question =>
-                                            String(question.status).toLowerCase() === tab.id
-                                    ).length})
-                                </span>
-                            )}
-                            </button>
-                        );
-                    })}
-
-                </div>
-
-                {/* QUESTIONS */}
-                {loading ? (
-
-                    <div className="flex justify-center py-16">
-                        <Loader2
-                            className="animate-spin text-green-600"
-                            size={35}
-                        />
-                    </div>
-
-                ) : questions.length === 0 ? (
-
-                    <div className="rounded-2xl p-10 text-center border border-blue-200">
-
-                        <MessageCircle
-                            size={45}
-                            className="mx-auto mb-4"
-                        />
-
-                        <h3 className="font-bold text-lg">
-                            No {activeTab} questions
-                        </h3>
-
-                        <p className="text-sm mt-2">
-                            Questions submitted to your page will appear here.
-                        </p>
-
-                    </div>
-
-                ) : (
-
-                    <div className="space-y-5">
-
-                        {questions.map((question) => (
-
-                            <div
-                                key={question.id}
-                                className="rounded-2xl border border-blue-200 shadow-sm overflow-hidden"
-                            >
-
-                                <div className="p-5">
-
-                                    {/* QUESTION HEADER */}
-                                    <div className="flex items-center justify-between gap-3 mb-4">
-
-                                        <span className="px-3 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300 text-xs font-semibold">
-                                            {formatCategory(question.category)}
-                                        </span>
-
-                                        <span
-                                            className={`text-xs font-semibold ${
-                                                question.status === "approved"
-                                                    ? "text-green-600"
-                                                    : question.status === "rejected"
-                                                    ? "text-red-500"
-                                                    : "text-orange-500"
-                                            }`}
-                                        >
-                                            {question.status.toUpperCase()}
-                                        </span>
-
-                                    </div>
-
-                                    {/* ASKED BY */}
-                                    <div className="flex flex-wrap items-center gap-2 text-sm mb-4">
-
-                                        <User size={16} />
-
-                                        <span>
-                                            Asked by{" "}
-                                            <strong>
-                                                {question.asker
-                                                    ? `${question.asker.first_name || ""} ${question.asker.last_name || ""}`.trim()
-                                                    : "Deleted User"}
-                                            </strong>
-                                        </span>
-
-                                        <span className="text-gray-500">
-                                            {question.created_at
-                                                ? new Date(question.created_at).toLocaleDateString()
-                                                : ""}
-                                        </span>
-
-                                    </div>
-
-                                    {/* QUESTION */}
-                                    <div className="rounded-xl p-4 bg-gray-50 dark:bg-gray-800/50">
-
-                                        <h3 className="font-bold mb-2">
-                                            Question
-                                        </h3>
-
-                                        <p className="whitespace-pre-wrap break-words">
-                                            {question.question}
-                                        </p>
-
-                                    </div>
-
-                                    {/* APPROVED ANSWER */}
-                                    {question.status === "approved" && (
-
-                                        <div className="mt-4 rounded-xl p-4 bg-green-50 dark:bg-green-900/20">
-
-                                            <h3 className="font-bold text-green-700 dark:text-green-300 mb-2">
-                                                Your Answer
-                                            </h3>
-
-                                            <p className="whitespace-pre-wrap break-words">
-                                                {question.answer}
-                                            </p>
-
-                                            {question.post_id && (
-                                                <a
-                                                    href={`/post/${question.post_id}`}
-                                                    className="inline-flex items-center gap-2 mt-4 text-green-600 font-semibold text-sm"
-                                                >
-                                                    View Published Post
-                                                    <ExternalLink size={16} />
-                                                </a>
-                                            )}
-
-                                        </div>
-
-                                    )}
-
-                                    {/* REJECTED MESSAGE */}
-                                    {question.status === "rejected" && (
-
-                                        <div className="mt-4 rounded-xl p-4 bg-red-50 dark:bg-red-900/20 text-sm text-red-600 dark:text-red-300">
-                                            This question was rejected and was not published.
-                                        </div>
-
-                                    )}
-
-                                    {/* PENDING ANSWER FORM */}
-                                    {question.status === "pending" && (
-
-                                        <div className="mt-5">
-
-                                            <label className="block font-semibold text-sm mb-2">
-                                                Your Answer
-                                            </label>
-
-                                            <textarea
-                                                value={answers[question.id] || ""}
-                                                onChange={(e) =>
-                                                    handleAnswerChange(
-                                                        question.id,
-                                                        e.target.value
-                                                    )
-                                                }
-                                                placeholder="Write your answer..."
-                                                rows={5}
-                                                maxLength={10000}
-                                                className="w-full text-black rounded-xl border border-gray-300 dark:border-gray-700 p-4 outline-none focus:ring-2 focus:ring-green-500 resize-y"
-                                            />
-
-                                            <div className="flex flex-col sm:flex-row gap-3 mt-4">
-
-                                                {/* APPROVE */}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleApprove(question)}
-                                                    disabled={processingId === question.id}
-                                                    className="flex-1 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold py-3 rounded-xl"
-                                                >
-                                                    {processingId === question.id ? (
-                                                        <Loader2
-                                                            size={18}
-                                                            className="animate-spin"
-                                                        />
-                                                    ) : (
-                                                        <Send size={18} />
-                                                    )}
-
-                                                    Approve & Publish
-                                                </button>
-
-                                                {/* REJECT */}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => openRejectModal(question)}
-                                                    disabled={processingId === question.id}
-                                                    className="flex items-center justify-center gap-2 border border-red-300 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50 font-semibold px-5 py-3 rounded-xl"
-                                                >
-                                                    <XCircle size={18} />
-                                                    Reject
-                                                </button>
-
-                                            </div>
-
-                                        </div>
-
-                                    )}
-
-                                </div>
-
-                            </div>
-
-                        ))}
-
-                    </div>
-
-                )}
-
-            </div>
-
-            {/* =====================================================
-                REJECT CONFIRMATION MODAL
-            ====================================================== */}
-
-            {showRejectModal && selectedQuestion && (
-
-                <div
-                    className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-                    onClick={(e) => {
-                        if (e.target === e.currentTarget) {
-                            closeRejectModal();
-                        }
-                    }}
+      >
+        <View className="w-full max-w-4xl self-center">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between gap-3 border-b-2 border-blue-500 pb-3 mb-6">
+            <View className="flex-1">
+              <Text className="text-2xl font-bold text-gray-900 dark:text-white">
+                My Question Page
+              </Text>
+
+              <Text className="text-sm mt-1 text-gray-500 dark:text-gray-400">
+                Manage questions submitted to your profile.
+              </Text>
+            </View>
+
+            <Pressable
+              onPress={handleRefresh}
+              disabled={loading}
+              className="p-3 rounded-xl border border-gray-200 dark:border-gray-700"
+            >
+              <RefreshCw
+                size={19}
+                color="#6b7280"
+              />
+            </Pressable>
+          </View>
+
+          {/* TABS */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="mb-6"
+            contentContainerStyle={{ gap: 8 }}
+          >
+            {tabs.map(({ id, label, Icon }) => {
+              const selected = activeTab === id;
+              const count = questionsByStatus[id].filter(
+                (question) =>
+                  String(question.status || "").toLowerCase() === id
+              ).length;
+
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => setActiveTab(id)}
+                  className={`flex-row items-center px-4 py-3 rounded-xl ${
+                    selected
+                      ? "bg-green-600"
+                      : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+                  }`}
                 >
+                  <Icon
+                    size={17}
+                    color={selected ? "#ffffff" : "#6b7280"}
+                  />
 
-                    <div className="w-full max-w-md rounded-2xl bg-white dark:bg-gray-900 shadow-2xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+                  <Text
+                    className={`ml-2 text-sm font-semibold ${
+                      selected
+                        ? "text-white"
+                        : "text-gray-600 dark:text-gray-300"
+                    }`}
+                  >
+                    {label}
+                  </Text>
 
-                        {/* MODAL HEADER */}
-                        <div className="p-5 border-b border-gray-200 dark:border-gray-700 flex items-center gap-3">
+                  {loadedStatuses[id] && (
+                    <Text
+                      className={`ml-1 text-xs ${
+                        selected
+                          ? "text-white"
+                          : "text-gray-500"
+                      }`}
+                    >
+                      ({count})
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-                            <div className="w-11 h-11 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
-                                <XCircle
-                                    size={23}
-                                    className="text-red-600"
+          {/* LOADING */}
+          {loading ? (
+            <View className="items-center justify-center py-16">
+              <ActivityIndicator
+                size="large"
+                color="#16a34a"
+              />
+            </View>
+          ) : questions.length === 0 ? (
+            /* EMPTY STATE */
+            <View className="rounded-2xl p-10 items-center border border-blue-200 dark:border-gray-700">
+              <MessageCircle
+                size={45}
+                color="#9ca3af"
+              />
+
+              <Text className="font-bold text-lg mt-4 text-gray-900 dark:text-white">
+                No {activeTab} questions
+              </Text>
+
+              <Text className="text-sm mt-2 text-center text-gray-500 dark:text-gray-400">
+                Questions submitted to your page will appear here.
+              </Text>
+            </View>
+          ) : (
+            /* QUESTION LIST */
+            <View>
+              {questions.map((question) => {
+                const isProcessing =
+                  processingId === question.id;
+
+                return (
+                  <View
+                    key={question.id}
+                    className="rounded-2xl border border-blue-200 dark:border-gray-700 mb-5 overflow-hidden bg-white dark:bg-gray-900"
+                  >
+                    <View className="p-4">
+                      {/* QUESTION HEADER */}
+                      <View className="flex-row items-center justify-between gap-3 mb-4">
+                        <View className="px-3 py-2 rounded-full bg-green-100 dark:bg-green-900/30">
+                          <Text className="text-xs font-semibold text-green-700 dark:text-green-300">
+                            {formatCategory(question.category)}
+                          </Text>
+                        </View>
+
+                        <Text
+                          className="text-xs font-bold"
+                          style={{
+                            color: statusColor(question.status),
+                          }}
+                        >
+                          {(question.status || "").toUpperCase()}
+                        </Text>
+                      </View>
+
+                      {/* ASKED BY */}
+                      <View className="flex-row flex-wrap items-center mb-4">
+                        <User
+                          size={16}
+                          color="#9ca3af"
+                        />
+
+                        <Text className="text-sm ml-2 text-gray-600 dark:text-gray-300">
+                          Asked by{" "}
+                          <Text className="font-bold text-gray-900 dark:text-white">
+                            {question.asker
+                              ? `${question.asker.first_name || ""} ${question.asker.last_name || ""}`.trim()
+                              : "Deleted User"}
+                          </Text>
+                        </Text>
+
+                        <Text className="text-xs text-gray-500 ml-2">
+                          {formatDate(question.created_at)}
+                        </Text>
+                      </View>
+
+                      {/* QUESTION */}
+                      <View className="rounded-xl p-4 bg-gray-50 dark:bg-gray-800">
+                        <Text className="font-bold mb-2 text-gray-900 dark:text-white">
+                          Question
+                        </Text>
+
+                        <Text className="text-gray-800 dark:text-gray-200 leading-6">
+                          {question.question}
+                        </Text>
+                      </View>
+
+                      {/* APPROVED ANSWER */}
+                      {question.status === "approved" && (
+                        <View className="mt-4 rounded-xl p-4 bg-green-50 dark:bg-green-900/20">
+                          <Text className="font-bold text-green-700 dark:text-green-300 mb-2">
+                            Your Answer
+                          </Text>
+
+                          <Text className="text-gray-800 dark:text-gray-200 leading-6">
+                            {question.answer}
+                          </Text>
+
+                          {question.post_id && (
+                            <Pressable
+                              onPress={() =>
+                                router.push(`/post/${question.post_id}`)
+                              }
+                              className="flex-row items-center mt-4"
+                            >
+                              <Text className="text-green-600 font-semibold text-sm mr-2">
+                                View Published Post
+                              </Text>
+
+                              <ExternalLink
+                                size={16}
+                                color="#16a34a"
+                              />
+                            </Pressable>
+                          )}
+                        </View>
+                      )}
+
+                      {/* REJECTED MESSAGE */}
+                      {question.status === "rejected" && (
+                        <View className="mt-4 rounded-xl p-4 bg-red-50 dark:bg-red-900/20">
+                          <Text className="text-sm text-red-600 dark:text-red-300">
+                            This question was rejected and was not published.
+                          </Text>
+                        </View>
+                      )}
+
+                      {/* PENDING ANSWER FORM */}
+                      {question.status === "pending" && (
+                        <View className="mt-5">
+                          <Text className="font-semibold text-sm mb-2 text-gray-800 dark:text-gray-200">
+                            Your Answer
+                          </Text>
+
+                          <TextInput
+                            value={answers[question.id] || ""}
+                            onChangeText={(value) =>
+                              handleAnswerChange(question.id, value)
+                            }
+                            placeholder="Write your answer..."
+                            placeholderTextColor="#9ca3af"
+                            multiline
+                            textAlignVertical="top"
+                            maxLength={10000}
+                            editable={!isProcessing}
+                            className="w-full min-h-[130px] text-gray-900 dark:text-white bg-white dark:bg-gray-800 rounded-xl border border-gray-300 dark:border-gray-700 p-4"
+                          />
+
+                          <Text className="text-right text-xs text-gray-500 mt-1">
+                            {(answers[question.id] || "").length}/10000
+                          </Text>
+
+                          <View className="flex-col gap-3 mt-4">
+                            {/* APPROVE */}
+                            <Pressable
+                              onPress={() => handleApprove(question)}
+                              disabled={isProcessing}
+                              className="flex-row items-center justify-center gap-2 bg-green-600 py-3 rounded-xl"
+                              style={{
+                                opacity: isProcessing ? 0.5 : 1,
+                              }}
+                            >
+                              {isProcessing ? (
+                                <ActivityIndicator
+                                  size="small"
+                                  color="#ffffff"
                                 />
-                            </div>
+                              ) : (
+                                <Send
+                                  size={18}
+                                  color="#ffffff"
+                                />
+                              )}
 
-                            <div>
-                                <h2 className="font-bold text-lg text-gray-900 dark:text-white">
-                                    Reject Question
-                                </h2>
+                              <Text className="text-white font-semibold">
+                                Approve & Publish
+                              </Text>
+                            </Pressable>
 
-                                <p className="text-sm text-gray-500">
-                                    Confirm that you want to reject this question.
-                                </p>
-                            </div>
+                            {/* REJECT */}
+                            <Pressable
+                              onPress={() => openRejectModal(question)}
+                              disabled={isProcessing}
+                              className="flex-row items-center justify-center gap-2 border border-red-300 dark:border-red-800 py-3 px-5 rounded-xl"
+                              style={{
+                                opacity: isProcessing ? 0.5 : 1,
+                              }}
+                            >
+                              <XCircle
+                                size={18}
+                                color="#dc2626"
+                              />
 
-                        </div>
+                              <Text className="text-red-600 font-semibold">
+                                Reject
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </ScrollView>
 
-                        {/* MODAL BODY */}
-                        <div className="p-5">
+      {/* REJECT CONFIRMATION MODAL */}
+      <Modal
+        visible={showRejectModal && !!selectedQuestion}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closeRejectModal}
+      >
+        <View className="flex-1 justify-center bg-black/60 px-4">
+          <Pressable
+            className="absolute inset-0"
+            onPress={closeRejectModal}
+          />
 
-                            <div className="rounded-xl bg-gray-100 dark:bg-gray-800 p-4 mb-5">
+          <View className="w-full max-w-md self-center rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 overflow-hidden">
+            {/* MODAL HEADER */}
+            <View className="p-5 border-b border-gray-200 dark:border-gray-700 flex-row items-center">
+              <View className="w-11 h-11 rounded-full bg-red-100 dark:bg-red-900/30 items-center justify-center mr-3">
+                <XCircle
+                  size={23}
+                  color="#dc2626"
+                />
+              </View>
 
-                                <p className="text-xs font-bold text-gray-500 mb-2">
-                                    QUESTION
-                                </p>
+              <View className="flex-1">
+                <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                  Reject Question
+                </Text>
 
-                                <p className="text-sm text-gray-800 dark:text-gray-200 whitespace-pre-wrap break-words">
-                                    {selectedQuestion.question}
-                                </p>
+                <Text className="text-sm text-gray-500">
+                  Confirm that you want to reject this question.
+                </Text>
+              </View>
+            </View>
 
-                            </div>
+            {/* MODAL BODY */}
+            <View className="p-5">
+              <View className="rounded-xl bg-gray-100 dark:bg-gray-800 p-4 mb-5">
+                <Text className="text-xs font-bold text-gray-500 mb-2">
+                  QUESTION
+                </Text>
 
-                            <p className="text-sm text-gray-600 dark:text-gray-300">
-                                This question will be moved to your Rejected questions. It will not be published as a post.
-                            </p>
+                <Text className="text-sm text-gray-800 dark:text-gray-200 leading-5">
+                  {selectedQuestion?.question}
+                </Text>
+              </View>
 
-                            {/* MODAL BUTTONS */}
-                            <div className="flex gap-3 mt-6">
+              <Text className="text-sm text-gray-600 dark:text-gray-300 leading-5">
+                This question will be moved to your Rejected questions. It will not be published as a post.
+              </Text>
 
-                                <button
-                                    type="button"
-                                    onClick={closeRejectModal}
-                                    disabled={processingId === selectedQuestion.id}
-                                    className="flex-1 py-3 rounded-xl border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-semibold hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
-                                >
-                                    Cancel
-                                </button>
+              {/* MODAL BUTTONS */}
+              <View className="flex-row gap-3 mt-6">
+                <Pressable
+                  onPress={closeRejectModal}
+                  disabled={processingId === selectedQuestion?.id}
+                  className="flex-1 py-3 rounded-xl border border-gray-300 dark:border-gray-600 items-center"
+                >
+                  <Text className="text-gray-700 dark:text-gray-200 font-semibold">
+                    Cancel
+                  </Text>
+                </Pressable>
 
-                                <button
-                                    type="button"
-                                    onClick={handleReject}
-                                    disabled={processingId === selectedQuestion.id}
-                                    className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-                                >
-                                    {processingId === selectedQuestion.id ? (
-                                        <Loader2
-                                            size={18}
-                                            className="animate-spin"
-                                        />
-                                    ) : (
-                                        <XCircle size={18} />
-                                    )}
+                <Pressable
+                  onPress={handleReject}
+                  disabled={processingId === selectedQuestion?.id}
+                  className="flex-1 py-3 rounded-xl bg-red-600 flex-row items-center justify-center gap-2"
+                  style={{
+                    opacity:
+                      processingId === selectedQuestion?.id ? 0.5 : 1,
+                  }}
+                >
+                  {processingId === selectedQuestion?.id ? (
+                    <ActivityIndicator
+                      size="small"
+                      color="#ffffff"
+                    />
+                  ) : (
+                    <XCircle
+                      size={18}
+                      color="#ffffff"
+                    />
+                  )}
 
-                                    Confirm Reject
-                                </button>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-            )}
-
-        </div>
-    );
+                  <Text className="text-white font-semibold">
+                    Confirm Reject
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
 };
 
 export default MyQuestionPage;

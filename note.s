@@ -1,6 +1,6 @@
 change this to react native  and use tailwind
 
-* Form -> clear
+* Form 
 * Report
 * Assignment
 * Api
@@ -9,6 +9,7 @@ change this to react native  and use tailwind
 * community
 * online
 * advertisement
+* exam
 
 
 npm install @jitsi/react-native-sdk --force

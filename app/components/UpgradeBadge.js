@@ -1,5 +1,7 @@
+
 import React from "react";
-import { BadgeCheck } from "lucide-react";
+import { View } from "react-native";
+import { BadgeCheck } from "lucide-react-native";
 
 export default function UpgradeBadge({
   upgrade,
@@ -9,22 +11,13 @@ export default function UpgradeBadge({
     return null;
   }
 
-  const labels = {
-    author: "Author",
-    marketer: "Marketer",
-    question_page: "Question Page",
-  };
-
   return (
-    <span
-      title={`Verified ${labels[upgrade.profile_type] || "Upgraded Profile"}`}
-      className="inline-flex items-center gap-1 text-green-600"
-    >
+    <View className="flex-row items-center justify-center">
       <BadgeCheck
         size={size}
-        className="fill-green-100 text-green-600"
+        color="#16a34a"
+        fill="#dcfce7"
       />
-    </span>
+    </View>
   );
 }
-

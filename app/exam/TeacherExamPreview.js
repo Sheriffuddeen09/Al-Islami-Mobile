@@ -1,309 +1,488 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
+
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Modal,
+  Alert,
+} from "react-native";
+
+import * as Clipboard from "expo-clipboard";
+import Toast from "react-native-toast-message";
+
 import api from "../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 import CopyLinkModal from "./CopyLinkExamModal";
+
+const WEB_URL =
+  process.env.EXPO_PUBLIC_WEB_URL || "https://your-domain.com";
 
 export default function TeacherExamPreview() {
   const [exam, setExams] = useState([]);
   const [preview, setPreview] = useState(null);
+
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
+
   const [examLink, setExamLink] = useState("");
   const [showCopyModal, setShowCopyModal] = useState(false);
-  const [loading, setLoading] = useState(false)
+
+  const [loading, setLoading] = useState(true);
   const [blockLoadingId, setBlockLoadingId] = useState(null);
-  
+  const [copiedId, setCopiedId] = useState(null);
 
-  const fetchExams = async () => {
-    setLoading(true)
-  try {
-    const res = await api.get("/api/exams");
-    setExams(res.data); // ✅ FIXED
-  } catch (err) {
-    setExams([]);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
 
-  } finally{
-    setLoading(false)
-  }
-};
-
-
-  const openPreview = async (id) => {
-    setLoadingPreview(true);
-    try {
-      const res = await api.get(`/api/teacher/exams/${id}`);
-      setPreview(res.data);
-       const link = `${window.location.origin}/student/exams/${res.data.access_token}`;
-      await navigator.clipboard.writeText(link);
-      setExamLink(link)
-    } catch {
-      toast.error("Failed to load preview");
-    } finally {
-      setLoadingPreview(false);
-    }
+  const notifySuccess = (message) => {
+    Toast.show({
+      type: "success",
+      text1: message,
+    });
   };
 
- const [copiedId, setCopiedId] = useState(null);
+  const notifyError = (message) => {
+    Toast.show({
+      type: "error",
+      text1: message,
+    });
+  };
 
+  const formatDate = (date) => {
+    if (!date) return "----------";
 
-  const copyExamLink = async (exam) => {
-  try {
-    const link = `${window.location.origin}/student/exams/${exam.access_token}`;
+    const parsed = new Date(date);
 
-    await navigator.clipboard.writeText(link);
+    if (Number.isNaN(parsed.getTime())) return "----------";
 
-    setCopiedId(exam.id);
-    toast.success("Link copied");
-     setTimeout(() => {
-      setCopiedId(null);
-    }, 5000);
+    return parsed.toLocaleString();
+  };
 
-  } catch (err) {
-    toast.error("Clipboard permission denied");
-  }
-};
+  // ------------------ FETCH EXAMS ------------------
 
+  const fetchExams = async () => {
+    setLoading(true);
 
+    try {
+      const res = await api.get("/api/exams");
+      setExams(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      setExams([]);
 
-  const deleteExam = async (id) => {
-  setDeleteLoading(id);
-  try {
-    await api.delete(`/api/teacher/exams/${id}`);
-    toast.success("exam deleted");
-
-    // remove from UI immediately (no refetch needed)
-    setExams(prev => prev.filter(a => a.id !== id));
-
-    setDeleteId(null);
-  } catch {
-    toast.error("Delete failed");
-  } finally {
-    setDeleteLoading(null);
-  }
-};
-
-
-
-
+      notifyError(
+        err.response?.data?.message || "Failed to load exams"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     fetchExams();
   }, []);
 
+  // ------------------ COPY EXAM LINK ------------------
 
- const toggleBlock = async (exam) => {
-  setBlockLoadingId(exam.id);
+  const copyExamLink = async (examItem) => {
+    try {
+      const link = `${WEB_URL}/student/exams/${examItem.access_token}`;
 
-  try {
-    await api.post(
-      exam.is_blocked
-        ? `/api/exams/${exam.id}/unblock`
-        : `/api/exams/${exam.id}/block`
+      await Clipboard.setStringAsync(link);
+
+      setCopiedId(examItem.id);
+
+      notifySuccess("Link copied");
+
+      setTimeout(() => {
+        setCopiedId((current) =>
+          current === examItem.id ? null : current
+        );
+      }, 5000);
+    } catch (err) {
+      notifyError("Unable to copy link");
+    }
+  };
+
+  // ------------------ OPEN PREVIEW ------------------
+
+  const openPreview = async (id) => {
+    setLoadingPreview(true);
+
+    try {
+      const res = await api.get(`/api/teacher/exams/${id}`);
+
+      setPreview(res.data);
+      setShowPreviewModal(true);
+
+      const link = `${WEB_URL}/student/exams/${res.data.access_token}`;
+
+      setExamLink(link);
+    } catch (err) {
+      notifyError("Failed to load preview");
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  // ------------------ DELETE EXAM ------------------
+
+  const deleteExam = async (id) => {
+    setDeleteLoading(id);
+
+    try {
+      await api.delete(`/api/teacher/exams/${id}`);
+
+      notifySuccess("Exam deleted");
+
+      setExams((prev) =>
+        prev.filter((item) => item.id !== id)
+      );
+
+      setDeleteId(null);
+    } catch (err) {
+      notifyError(
+        err.response?.data?.message || "Delete failed"
+      );
+    } finally {
+      setDeleteLoading(null);
+    }
+  };
+
+  const confirmDelete = (id) => {
+    Alert.alert(
+      "Delete Exam",
+      "Are you sure you want to delete this examination?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => deleteExam(id),
+        },
+      ]
     );
+  };
 
-    toast.success(
-      exam.is_blocked ? "unblocked" : "blocked"
-    );
+  // ------------------ BLOCK / UNBLOCK ------------------
 
-    fetchExams(); // refresh list
-  } catch (e) {
-    toast.error("Action failed");
-  } finally {
-    setBlockLoadingId(null);
-  }
-};
+  const toggleBlock = async (examItem) => {
+    setBlockLoadingId(examItem.id);
 
+    try {
+      await api.post(
+        examItem.is_blocked
+          ? `/api/exams/${examItem.id}/unblock`
+          : `/api/exams/${examItem.id}/block`
+      );
 
+      notifySuccess(
+        examItem.is_blocked ? "Exam unblocked" : "Exam blocked"
+      );
 
+      setExams((prev) =>
+        prev.map((item) =>
+          item.id === examItem.id
+            ? {
+                ...item,
+                is_blocked: !examItem.is_blocked,
+              }
+            : item
+        )
+      );
+    } catch (err) {
+      notifyError(
+        err.response?.data?.message || "Action failed"
+      );
+    } finally {
+      setBlockLoadingId(null);
+    }
+  };
 
+  // ------------------ LOADING ------------------
 
-  if (loading)
+  if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-blue-500 border-solid"></div>
-      </div>
+      <View className="flex-1 items-center justify-center bg-gray-100">
+        <ActivityIndicator size="large" color="#2563eb" />
+        <Text className="text-gray-500 mt-3">
+          Loading exams...
+        </Text>
+      </View>
     );
+  }
 
-
-    
-  const content = (
-     <div className="overflow-x-auto max-h-[70vh] border no-scrollbar rounded-lg shadow-md sm:w-full w-80  scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-              <table className="min-w-full divide-y divide-white bg-white">
-                {exam.length === 0 && (
-        <p className="text-gray-500 whitespace-nowrap p-4 text-center">No exam available</p>
-      )}
-                <thead className="bg-blue-900 sticky top-0 z-10">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                      Course Title
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                    Created Date
-                    </th>
-                      <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                      Expire Date
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                      Rescheduled Date
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium whitespace-nowrap uppercase tracking-wider">Copy Link</th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">Preview</th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase tracking-wider">Remove</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {exam.map(a => (
-                    <tr key={a.id} className="hover:bg-gray-50 transition-colors duration-200">
-                      <td className="px-4 py-3 text-black font-medium capitalize whitespace-nowrap">{a.title}</td>
-                      <td className="px-4 py-3 text-black font-medium capitalize whitespace-nowrap">
-                         
-              <p className="text-[9px] text-center font-semibold text-white bg-green-800 py-1 px-2 whitespace-nowrap rounded">
-              {new Date(a.created_at).toLocaleString()}
-              </p>
-            </td>
-            <td>
-              <p className="text-[9px] text-center text-white font-semibold bg-red-800 py-1 px-2 whitespace-nowrap rounded">
-                {new Date(a.due_at).toLocaleString()}
-              </p>
-            
-            </td>
-            <td className="px-4 py-3 text-black font-medium capitalize whitespace-nowrap">
-            {a.is_rescheduled ? (
-              <span className="text-[9px] bg-orange-100 font-semibold text-orange-700 px-2 py-1 whitespace-nowrap rounded">
-                Rescheduled
-              </span>
-            ): "----------"}
-
-          </td>
-                      <td className="px-4 py-3 space-x-2 whitespace-nowrap">
-                         <button 
-                          onClick={() => copyExamLink(a)}
-                          className="px-3 py-2 bg-green-600 whitespace-nowrap font-semibold text-sm text-white rounded"
-                          >
-                            {copiedId === a.id ? "Copied" :  "Copy Link"}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                       <button
-                        onClick={() => openPreview(a.id)}
-                        className="px-3 py-2 font-semibold text-sm bg-blue-600 text-white rounded"
-                      >
-                        Preview
-                      </button>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                       <button
-                    onClick={() => toggleBlock(a)}
-                    disabled={blockLoadingId === a.id}
-                    className={`px-4 py-2 rounded text-white flex items-center gap-2 ${
-                      a.is_blocked ? "bg-green-600" : "bg-red-600"
-                    } ${blockLoadingId === a.id ? "opacity-70 cursor-not-allowed" : ""}`}
-                  >
-                    {blockLoadingId === a.id ? (
-                      <>
-                        <svg
-                          className="w-4 h-4 animate-spin"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                        >
-                          <circle
-                            className="opacity-25"
-                            cx="12"
-                            cy="12"
-                            r="10"
-                            stroke="currentColor"
-                            strokeWidth="4"
-                          />
-                          <path
-                            className="opacity-75"
-                            fill="currentColor"
-                            d="M4 12a8 8 0 018-8v4l3-3-3-3v4a8 8 0 00-8 8z"
-                          />
-                        </svg>
-                        
-                      </>
-                    ) : (
-                      a.is_blocked ? "Unblock" : "Block"
-                    )}
-                  </button>
-
-                      </td>
-                    
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            
-  );
+  // ------------------ MAIN SCREEN ------------------
 
   return (
-    <div className="rounded-xl shadow lg:ml-60">
-      <Toaster position="top-right" />
+    <View className="flex-1 bg-gray-100">
+      {/* HEADER */}
 
-      <h2 className="font-bold bg-gray-900 text-white w-full p-3 rounded-lg text-center text-lg mb-4">
-        Exams ({exam.length})
-      </h2>
+      <View className="bg-gray-900 p-4 rounded-b-xl">
+        <Text className="text-white text-center text-lg font-bold">
+          Exams ({exam.length})
+        </Text>
+      </View>
 
+      {/* EXAM LIST */}
 
-      {content}
-      
-
-      {/* Copy Modal */}
-      {showCopyModal && (
-        <CopyLinkModal link={examLink} onClose={() => setShowCopyModal(false)} />
-      )}
-      {/* PREVIEW MODAL */}
-      {preview && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <div className="bg-white w-full max-w-3xl rounded-lg p-6 relative">
-            <button
-              onClick={() => setPreview(null)}
-              className="absolute top-3 right-3 text-gray-500"
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          padding: 16,
+          paddingBottom: 40,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {exam.length === 0 ? (
+          <View className="bg-white rounded-xl p-8 items-center mt-4">
+            <Text className="text-gray-500 text-center">
+              No exams available
+            </Text>
+          </View>
+        ) : (
+          exam.map((item) => (
+            <View
+              key={item.id}
+              className="bg-white rounded-xl p-4 mb-4 shadow-sm border border-gray-200"
             >
-              ✕
-            </button>
+              {/* TITLE */}
 
-            <h3 className="text-xl font-bold mb-2">{preview.title}</h3>
-            <h3 className="text-sm font-bold mb-2">{new Date(preview.due_at).toLocaleString()}</h3>
-            <p className="text-sm mb-4 text-gray-500">
-              Duration: {preview.duration_minutes} minutes
-            </p>
+              <Text className="text-gray-900 font-bold text-lg capitalize">
+                {item.title}
+              </Text>
 
-            {/* SCROLLABLE QUESTIONS */}
-            <div className="max-h-[60vh] overflow-y-auto space-y-4">
-  {preview.questions.map((q, i) => (
-    <div key={q.id} className="border-b pb-3">
-      <p className="font-semibold">
-        {i + 1}. {q.question}
-      </p>
+              {/* CREATED DATE */}
 
-      {["a","b","c","d"].map(opt => (
-        <p
-          key={opt}
-          className={
-            q.correct_answer === opt.toUpperCase()
-              ? "text-green-600 font-semibold"
-              : "text-gray-700"
-          }
-        >
-          {opt.toUpperCase()}. {q[`option_${opt}`]}
-        </p>
-      ))}
-    </div>
-  ))}
-</div>
+              <View className="mt-4">
+                <Text className="text-gray-400 text-xs">
+                  Created Date
+                </Text>
 
-          </div>
-        </div>
+                <Text className="text-gray-800 text-sm font-semibold mt-1">
+                  {formatDate(item.created_at)}
+                </Text>
+              </View>
+
+              {/* EXPIRY DATE */}
+
+              <View className="mt-3">
+                <Text className="text-gray-400 text-xs">
+                  Expire Date
+                </Text>
+
+                <Text className="text-red-700 text-sm font-semibold mt-1">
+                  {formatDate(item.due_at)}
+                </Text>
+              </View>
+
+              {/* RESCHEDULED */}
+
+              <View className="mt-3">
+                <Text className="text-gray-400 text-xs">
+                  Rescheduled Date
+                </Text>
+
+                {item.is_rescheduled ? (
+                  <View className="self-start bg-orange-100 px-3 py-1 rounded-lg mt-1">
+                    <Text className="text-orange-700 text-xs font-bold">
+                      Rescheduled
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-gray-500 mt-1">
+                    ----------
+                  </Text>
+                )}
+              </View>
+
+              {/* ACTION BUTTONS */}
+
+              <View className="flex-row flex-wrap gap-2 mt-5">
+                {/* COPY LINK */}
+
+                <Pressable
+                  onPress={() => copyExamLink(item)}
+                  className="flex-1 min-w-[42%] bg-green-600 rounded-lg py-3 items-center"
+                >
+                  <Text className="text-white text-sm font-bold">
+                    {copiedId === item.id
+                      ? "Copied ✓"
+                      : "Copy Link"}
+                  </Text>
+                </Pressable>
+
+                {/* PREVIEW */}
+
+                <Pressable
+                  onPress={() => openPreview(item.id)}
+                  className="flex-1 min-w-[42%] bg-blue-600 rounded-lg py-3 items-center"
+                >
+                  <Text className="text-white text-sm font-bold">
+                    Preview
+                  </Text>
+                </Pressable>
+
+                {/* BLOCK / UNBLOCK */}
+
+                <Pressable
+                  onPress={() => toggleBlock(item)}
+                  disabled={blockLoadingId === item.id}
+                  className={`flex-1 min-w-[42%] rounded-lg py-3 items-center ${
+                    item.is_blocked
+                      ? "bg-green-600"
+                      : "bg-red-600"
+                  }`}
+                >
+                  {blockLoadingId === item.id ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Text className="text-white text-sm font-bold">
+                      {item.is_blocked ? "Unblock" : "Block"}
+                    </Text>
+                  )}
+                </Pressable>
+
+                {/* DELETE */}
+
+                <Pressable
+                  onPress={() => confirmDelete(item.id)}
+                  disabled={deleteLoading === item.id}
+                  className="flex-1 min-w-[42%] bg-gray-800 rounded-lg py-3 items-center"
+                >
+                  {deleteLoading === item.id ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Text className="text-white text-sm font-bold">
+                      Delete
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
+
+      {/* PREVIEW MODAL */}
+
+      <Modal
+        visible={showPreviewModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setShowPreviewModal(false);
+          setPreview(null);
+        }}
+      >
+        <View className="flex-1 bg-black/60 justify-center px-3 py-8">
+          <View className="bg-white rounded-2xl flex-1 overflow-hidden">
+            {/* MODAL HEADER */}
+
+            <View className="flex-row items-center justify-between p-4 border-b border-gray-200">
+              <Text className="text-gray-900 text-lg font-bold flex-1 mr-3">
+                Exam Preview
+              </Text>
+
+              <Pressable
+                onPress={() => {
+                  setShowPreviewModal(false);
+                  setPreview(null);
+                }}
+                className="bg-gray-100 rounded-full w-9 h-9 items-center justify-center"
+              >
+                <Text className="text-gray-700 text-lg">
+                  ✕
+                </Text>
+              </Pressable>
+            </View>
+
+            {preview && (
+              <ScrollView
+                className="flex-1 p-4"
+                showsVerticalScrollIndicator={false}
+              >
+                <Text className="text-gray-900 text-xl font-bold">
+                  {preview.title}
+                </Text>
+
+                <Text className="text-gray-600 text-sm mt-2">
+                  Deadline: {formatDate(preview.due_at)}
+                </Text>
+
+                <Text className="text-gray-500 text-sm mt-2 mb-5">
+                  Duration: {preview.duration_minutes} minutes
+                </Text>
+
+                <View className="h-px bg-gray-200 mb-5" />
+
+                {(preview.questions || []).map((question, index) => (
+                  <View
+                    key={question.id}
+                    className="border-b border-gray-200 pb-4 mb-4"
+                  >
+                    <Text className="text-gray-900 font-bold leading-6 mb-3">
+                      {index + 1}. {question.question}
+                    </Text>
+
+                    {["a", "b", "c", "d"].map((option) => {
+                      const correct =
+                        question.correct_answer?.toUpperCase() ===
+                        option.toUpperCase();
+
+                      return (
+                        <Text
+                          key={option}
+                          className={`text-sm leading-6 mb-1 ${
+                            correct
+                              ? "text-green-600 font-bold"
+                              : "text-gray-700"
+                          }`}
+                        >
+                          {option.toUpperCase()}.{" "}
+                          {question[`option_${option}`]}
+                          {correct ? " ✓" : ""}
+                        </Text>
+                      );
+                    })}
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* LOADING PREVIEW */}
+
+      <Modal
+        visible={loadingPreview}
+        transparent
+        animationType="fade"
+      >
+        <View className="flex-1 bg-black/40 items-center justify-center">
+          <View className="bg-white rounded-xl px-6 py-5 items-center">
+            <ActivityIndicator size="large" color="#2563eb" />
+            <Text className="text-gray-700 mt-3">
+              Loading preview...
+            </Text>
+          </View>
+        </View>
+      </Modal>
+
+      {/* COPY LINK MODAL */}
+
+      {showCopyModal && (
+        <CopyLinkModal
+          link={examLink}
+          onClose={() => setShowCopyModal(false)}
+        />
       )}
-
-      {loadingPreview && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/40 z-40">
-          <div className="bg-white px-4 py-2 rounded">Loading preview…</div>
-        </div>
-      )}
-    </div>
+    </View>
   );
 }

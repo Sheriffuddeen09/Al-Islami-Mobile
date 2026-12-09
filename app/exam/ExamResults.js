@@ -1,64 +1,39 @@
-import { useEffect, useState } from "react";
+
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from "react";
+
+import {
+  View,
+  Text,
+  FlatList,
+  ScrollView,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  RefreshControl,
+  Animated,
+} from "react-native";
+
+import { X, Eye, Trash2, Award, FileText } from "lucide-react-native";
+
 import api from "../Api/axios";
 import { useAuth } from "../layout/AuthProvider";
-import toast, { Toaster } from "react-hot-toast";
-import { motion } from "framer-motion";
+import Toast from "react-native-toast-message";
 import ExamFetchPdf from "./ExamFetchPdf";
 
-
-export async function fetchExamResult (id) {
-  const res = await api.get(
-    `/api/exam-results-pdf/${id}`
-  );
+// Fetch a complete exam result for PDF generation or other uses.
+export async function fetchExamResult(id) {
+  const res = await api.get(`/api/exam-results-pdf/${id}`);
   return res.data;
 }
 
-export default function ExamResults() {
-    const [results, setResults] = useState([]);
-    const [preview, setPreview] = useState(null);
-    const [loadingPreview, setLoadingPreview] = useState(false);
-    const [loading, setLoading] = useState(false)
-  
-
-    const {user} = useAuth()
-    
-  
-    const fetchResults = async () => {
-      setLoading(true)
-    try {
-      const res = await api.get("/api/exam-results");
-      setResults(res.data); // ✅ FIXED
-    } catch (err) {
-      setResults([]);
-  
-    } finally{
-      setLoading(false)
-    }
-  };
-  
-  
-    const openPreview = async (id) => {
-      setLoadingPreview(true);
-      try {
-        const res = await api.get(`/api/exam-results/${id}`);
-        setPreview(res.data);
-      } catch {
-        toast.error("Failed to load preview");
-      } finally {
-        setLoadingPreview(false);
-      }
-    };
-  
-  
-   
-  
-    useEffect(() => {
-      fetchResults();
-    }, []);
-
-  
-
-  const percentage = (preview?.score / preview?.total_questions) * 100;
+// Grade helper
+const getGrade = (score, total) => {
+  const percentage = total > 0 ? (score / total) * 100 : 0;
 
   const grade =
     percentage >= 75 ? "Excellent" :
@@ -73,223 +48,477 @@ export default function ExamResults() {
     grade === "Pass" ? 1 : 0;
 
   const gradeColor =
-    grade === "Excellent" ? "text-green-600" :
-    grade === "Very Good" ? "text-blue-600" :
-    grade === "Good" ? "text-yellow-600" :
-    grade === "Pass" ? "text-purple-600" : "text-red-600";
+    grade === "Excellent" ? "#16a34a" :
+    grade === "Very Good" ? "#2563eb" :
+    grade === "Good" ? "#ca8a04" :
+    grade === "Pass" ? "#9333ea" : "#dc2626";
 
-  
-    if (loading)
-      return (
-        <div className="flex items-center justify-center h-screen">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-4 border-blue-500 border-solid"></div>
-        </div>
-      );
-  
+  return {
+    percentage,
+    grade,
+    badgeCount,
+    gradeColor,
+  };
+};
 
-  const content = (
-     <div className="overflow-x-auto max-h-[70vh] no-scrollbar border rounded-lg shadow-md sm:w-full w-80 scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-              <table className="min-w-full divide-y divide-white bg-white ">
-                 {results.length === 0 && (
-          <p className="text-gray-500 text-center p-4 whitespace-nowrap">No Exam Result available</p>
-        )}
-                <thead className="bg-blue-900 sticky top-0 z-10">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                      {user.role === "student" && ("Teacher Name")}
-                      {user.role === "admin" && ("Student Name")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                     Course Title
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium whitespace-nowrap uppercase tracking-wider">Score</th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">Total Score</th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase whitespace-nowrap tracking-wider">
-                      Ratio (%)
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase tracking-wider whitespace-nowrap">Preview
-                      {user.role === "student" && (" & Download")}
-                    </th>
-                    <th className="px-4 py-3 text-left text-white text-sm font-medium uppercase tracking-wider">Remove</th>
-                  </tr>
-                </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {results.map(r => (
-                    <tr key={r.id} className="hover:bg-gray-50 transition-colors duration-200">
-                      <td className="px-4 py-3 font-medium text-black whitespace-nowrap">
-                        {user.role === "student" && (
-                          <>
-                            {r.teacher}
-                          </>
-                        )}
-                        {user.role === "admin" && (
-                          <>
-                            {r.student}
-                          </>
-                        )}
+// Animated badge
+function ResultBadge({ index }) {
+  const scale = useRef(new Animated.Value(0)).current;
 
-                      </td>
-                      <td className="px-4 py-3 text-black font-medium capitalize whitespace-nowrap">{r.exam_title}</td>
-                      <td className="px-4 py-3 text-black whitespace-nowrap">{r.score}</td>
-                      <td className="px-4 py-3 text-black whitespace-nowrap">{r.total}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">{(r.score / r.total * 100).toFixed(2)}%</td>
-                      <td className="px-4 py-3 space-x-2 whitespace-nowrap">
-                        <button
-                          onClick={() => openPreview(r.id)}
-                          className="px-3 py-2 text-sm bg-blue-600 text-white text-sm rounded"
-                        >
-                         Preview {user.role === "student" && ('& Download')}
-                        </button>
-                      </td>
-                     
-                      <td className="px-4 py-3 whitespace-nowrap">
-                       <button
-                        
-                          className="bg-red-600 rounded px-3 py-2 text-sm text-white hover:bg-red-700 transition disabled:opacity-50"
-                        >
-                         After 30 days
-                        </button>
-                      </td>
-   
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            
-  );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 5,
+        tension: 80,
+        useNativeDriver: true,
+      }).start();
+    }, index * 200);
+
+    return () => clearTimeout(timer);
+  }, [index, scale]);
 
   return (
-      <div className="rounded-xl shadow lg:ml-60">
-        <Toaster position="top-right" />
-  
-        <h2 className="font-bold bg-gray-900 text-white w-full p-3 rounded-lg text-center text-lg mb-4">
-          Exam Results ({results.length})
-        </h2>
-  
-       
-  
-        {content}
-        
-        {/* PREVIEW MODAL */}
-        {preview && (
-                  <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-                   <div className="bg-white w-full max-w-3xl rounded-lg p-6 relative overflow-x-auto max-h-[98vh] no-scrollbar border rounded-lg shadow-md w-full scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-                      <button
-                        onClick={() => setPreview(null)}
-                        className="absolute top-3 right-3 text-gray-500"
-                      >
-                        ✕
-                      </button>
-                   
-            <div className="text-center mt-4 mb-6">
-                     <div className="flex justify-around items-center flex-row ">
-                        <h1 className={`text-4xl font-bold ${gradeColor}`}>
-                          {grade} Result 🎉
-                        </h1>
-                        {user?.role === "student" && (
-                        <ExamFetchPdf result={preview}  />
-                        )}
-                  </div>
-                    
-                    <p className="text-gray-900 text-lg font-bold mt-2">
-                      {preview.student.first_name} • {preview.student.last_name} 
-                    </p>
-                  </div>
-            
-                  {/* SCORE */}
-                  <div className="bg-white shadow rounded-lg p-6 text-center mb-6">
-                     <p className="text-sm mt-2 text-black font-bold">
-                      Earn: {badgeCount} 🏅
-                      </p>
-                    <div className="flex justify-around items-center">
-                    <p className="text-2xl text-black font-semibold">
-                      Score: {preview.score} / {preview.total_questions}
-                    </p>
-                    <p className="text-green-600 font-semibold mt-1">
-                      Percentage: {percentage.toFixed(1)}%
-                    </p>
-                    </div>
-                    <p className="text-sm mt-2 text-black font-bold">
-                      Teacher: {preview.exam.teacher.first_name} {preview.exam.teacher.last_name}
-                    </p>
-                   
-                  </div>
-            
-                  {/* BADGE ANIMATION */}
-                  <div className="flex justify-center gap-3 mb-8">
-                    {Array.from({ length: badgeCount }).map((_, i) => (
-                      <motion.div
-                        key={i}
-                        initial={{ scale: 0, rotate: -180 }}
-                        animate={{ scale: 1, rotate: 0 }}
-                        transition={{ delay: i * 0.2, type: "spring" }}
-                        className="bg-yellow-400 text-white px-4 py-2 rounded-full font-semibold shadow"
-                      >
-                        🏅 Badge
-                      </motion.div>
-                    ))}
-                  </div>
-            
-                  {/* QUESTIONS & ANSWERS */}
-                  <div className="space-y-5">
-                   {preview.exam.questions.map((q, index) => {
-              const answer = preview.answers?.find(
-                a => Number(a.question_id) === Number(q.id)
-              );
-            
-              console.log({
-                questionId: q.id,
-                correct: q.correct_answer,
-                student: answer?.selected_answer,
-              });
-            
-              return (
-                <div key={q.id} className="border rounded-lg p-4">
-                  <p className="font-semibold mb-2">
-                    {index + 1}. {q.question}
-                  </p>
-            
-                  {["A", "B", "C", "D"].map(opt => {
-                    const correct = q.correct_answer?.toUpperCase();
-                    const chosen = answer?.selected_answer?.toUpperCase();
-            
-                    const isCorrect = correct === opt;
-                    const isChosen = chosen === opt;
-            
-                    return (
-                      <p
-                        key={opt}
-                        className={`pl-3 py-1 rounded ${
-                          isCorrect
-                            ? "bg-green-100 text-green-700 font-semibold"
-                            : isChosen
-                            ? "bg-red-100 mt-1 text-red-700 font-semibold"
-                            : "text-gray-700"
-                        }`}
-                      >
-                        {opt}. {q[`option_${opt.toLowerCase()}`]}
-                        {isCorrect && " ✅"}
-                        {isChosen && !isCorrect && " ❌"}
-                      </p>
-                    );
-                  })}
-                </div>
-              );
-            })}
-            
-                  </div>
-              
-                </div>
-                </div>
-              )}
-  
-        {loadingPreview && (
-          <div className="fixed inset-0 flex items-center justify-center bg-black/40 z-40">
-            <div className="bg-white px-4 py-2 rounded">Loading preview…</div>
-          </div>
-        )}
-      </div>
+    <Animated.View
+      style={{
+        transform: [{ scale }],
+      }}
+      className="bg-yellow-400 px-3 py-2 rounded-full shadow-sm"
+    >
+      <Text className="text-white font-bold text-xs">
+        🏅 Badge
+      </Text>
+    </Animated.View>
+  );
+}
+
+export default function ExamResults() {
+  const { user } = useAuth();
+
+  const [results, setResults] = useState([]);
+  const [preview, setPreview] = useState(null);
+
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const fetchResults = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
+      const res = await api.get("/api/exam-results");
+
+      setResults(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error("Fetch exam results error:", err);
+
+      setResults([]);
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to load exam results",
+        text2:
+          err.response?.data?.message ||
+          "Please try again.",
+      });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchResults();
+  }, [fetchResults]);
+
+  const openPreview = async (id) => {
+    try {
+      setLoadingPreview(true);
+
+      const res = await api.get(`/api/exam-results/${id}`);
+
+      setPreview(res.data);
+    } catch (err) {
+      console.error("Exam preview error:", err);
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to load preview",
+        text2:
+          err.response?.data?.message ||
+          "Please try again.",
+      });
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const closePreview = () => {
+    setPreview(null);
+  };
+
+  const renderResult = ({ item }) => {
+    const percentage =
+      Number(item.total) > 0
+        ? (Number(item.score) / Number(item.total)) * 100
+        : 0;
+
+    const displayName =
+      user?.role === "student"
+        ? item.teacher
+        : item.student;
+
+    return (
+      <View className="bg-white rounded-xl border border-gray-200 p-4 mb-3 shadow-sm">
+
+        {/* Person and course */}
+        <View className="flex-row items-start">
+          <View className="w-11 h-11 rounded-xl bg-blue-100 items-center justify-center">
+            <FileText size={22} color="#2563eb" />
+          </View>
+
+          <View className="flex-1 ml-3">
+            <Text className="text-gray-900 font-bold text-base">
+              {item.exam_title || "Examination"}
+            </Text>
+
+            <Text className="text-gray-500 text-sm mt-1">
+              {user?.role === "student" ? "Teacher: " : "Student: "}
+              {displayName || "Unknown"}
+            </Text>
+          </View>
+        </View>
+
+        {/* Score details */}
+        <View className="flex-row flex-wrap mt-4 pt-3 border-t border-gray-100">
+
+          <View className="w-1/2 mb-3">
+            <Text className="text-xs text-gray-500">
+              Score
+            </Text>
+
+            <Text className="text-gray-900 font-bold text-base mt-1">
+              {item.score}
+            </Text>
+          </View>
+
+          <View className="w-1/2 mb-3">
+            <Text className="text-xs text-gray-500">
+              Total Score
+            </Text>
+
+            <Text className="text-gray-900 font-bold text-base mt-1">
+              {item.total}
+            </Text>
+          </View>
+
+          <View className="w-full">
+            <Text className="text-xs text-gray-500">
+              Ratio
+            </Text>
+
+            <Text className="text-green-700 font-bold text-base mt-1">
+              {percentage.toFixed(2)}%
+            </Text>
+          </View>
+        </View>
+
+        {/* Preview */}
+        <Pressable
+          onPress={() => openPreview(item.id)}
+          className="mt-2 bg-blue-600 active:bg-blue-700 rounded-lg py-3 flex-row items-center justify-center"
+        >
+          <Eye size={17} color="#ffffff" />
+
+          <Text className="text-white font-semibold text-sm ml-2">
+            Preview
+            {user?.role === "student" ? " & Download" : ""}
+          </Text>
+        </Pressable>
+
+        {/* Original Remove placeholder */}
+        <View className="mt-3">
+          <View className="bg-red-50 border border-red-100 rounded-lg py-2 items-center">
+            <Text className="text-red-600 text-xs font-semibold">
+              Available for removal after 30 days
+            </Text>
+          </View>
+        </View>
+
+      </View>
     );
-  
+  };
+
+  const score = Number(preview?.score) || 0;
+  const total = Number(preview?.total_questions) || 0;
+
+  const {
+    percentage,
+    grade,
+    badgeCount,
+    gradeColor,
+  } = getGrade(score, total);
+
+  const questions = preview?.exam?.questions || [];
+  const answers = preview?.answers || [];
+
+  return (
+    <View className="flex-1 bg-gray-100 rounded-xl">
+
+      {/* Header */}
+      <View className="bg-gray-900 p-4 rounded-xl mb-4">
+        <View className="flex-row items-center justify-center">
+          <Award size={22} color="#ffffff" />
+
+          <Text className="font-bold text-white text-lg ml-2">
+            Exam Results ({results.length})
+          </Text>
+        </View>
+      </View>
+
+      {/* Results list */}
+      {loading ? (
+        <View className="flex-1 items-center justify-center py-16">
+          <ActivityIndicator size="large" color="#2563eb" />
+
+          <Text className="text-gray-500 mt-3">
+            Loading exam results...
+          </Text>
+        </View>
+      ) : (
+        <FlatList
+          data={results}
+          keyExtractor={(item) => String(item.id)}
+          renderItem={renderResult}
+          contentContainerStyle={{
+            paddingHorizontal: 12,
+            paddingBottom: 30,
+            flexGrow: 1,
+          }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchResults(true)}
+              colors={["#2563eb"]}
+            />
+          }
+          ListEmptyComponent={
+            <View className="flex-1 items-center justify-center py-16">
+              <FileText size={48} color="#9ca3af" />
+
+              <Text className="text-gray-500 font-semibold text-base mt-4">
+                No Exam Result Available
+              </Text>
+
+              <Text className="text-gray-400 text-sm mt-1 text-center">
+                Your examination results will appear here.
+              </Text>
+            </View>
+          }
+        />
+      )}
+
+      {/* Preview modal */}
+      <Modal
+        visible={!!preview}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={closePreview}
+      >
+        <View className="flex-1 bg-black/60 justify-center">
+
+          <View className="flex-1 bg-white mt-8 rounded-t-2xl overflow-hidden">
+
+            {/* Modal header */}
+            <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-200">
+              <Text className="text-gray-900 font-bold text-lg">
+                Exam Result Preview
+              </Text>
+
+              <Pressable
+                onPress={closePreview}
+                className="w-9 h-9 bg-gray-100 rounded-full items-center justify-center"
+              >
+                <X size={21} color="#374151" />
+              </Pressable>
+            </View>
+
+            {preview && (
+              <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                  padding: 16,
+                  paddingBottom: 40,
+                }}
+                showsVerticalScrollIndicator={false}
+              >
+
+                {/* Grade and PDF */}
+                <View className="flex-row items-center justify-between mb-4">
+                  <View className="flex-1 mr-2">
+                    <Text
+                      style={{ color: gradeColor }}
+                      className="text-2xl font-bold"
+                    >
+                      {grade} Result 🎉
+                    </Text>
+                  </View>
+
+                  {user?.role === "student" && (
+                    <ExamFetchPdf result={preview} />
+                  )}
+                </View>
+
+                {/* Student */}
+                <Text className="text-gray-900 text-lg font-bold text-center mb-5">
+                  {preview.student?.first_name || ""}
+                  {" • "}
+                  {preview.student?.last_name || ""}
+                </Text>
+
+                {/* Score card */}
+                <View className="bg-white border border-gray-200 shadow-sm rounded-xl p-5 mb-6">
+
+                  <Text className="text-sm text-black font-bold text-center">
+                    Earn: {badgeCount} 🏅
+                  </Text>
+
+                  <View className="flex-row justify-between items-center mt-4">
+                    <View className="flex-1">
+                      <Text className="text-gray-500 text-xs">
+                        Score
+                      </Text>
+
+                      <Text className="text-xl text-black font-bold mt-1">
+                        {score} / {total}
+                      </Text>
+                    </View>
+
+                    <View className="flex-1 items-end">
+                      <Text className="text-gray-500 text-xs">
+                        Percentage
+                      </Text>
+
+                      <Text className="text-green-600 font-bold text-lg mt-1">
+                        {percentage.toFixed(1)}%
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View className="border-t border-gray-100 mt-4 pt-3">
+                    <Text className="text-sm text-gray-700 font-semibold">
+                      Teacher:{" "}
+                      {preview.exam?.teacher?.first_name || ""}
+                      {" "}
+                      {preview.exam?.teacher?.last_name || ""}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Badge animation */}
+                {badgeCount > 0 && (
+                  <View className="flex-row flex-wrap justify-center gap-2 mb-8">
+                    {Array.from({ length: badgeCount }).map((_, index) => (
+                      <ResultBadge key={index} index={index} />
+                    ))}
+                  </View>
+                )}
+
+                {/* Questions */}
+                <Text className="text-gray-900 text-lg font-bold mb-4">
+                  Questions & Answers
+                </Text>
+
+                {questions.map((q, index) => {
+                  const answer = answers.find(
+                    (a) =>
+                      Number(a.question_id) === Number(q.id)
+                  );
+
+                  const correct =
+                    q.correct_answer?.toUpperCase();
+
+                  const chosen =
+                    answer?.selected_answer?.toUpperCase();
+
+                  return (
+                    <View
+                      key={q.id}
+                      className="border border-gray-200 rounded-xl p-4 mb-4"
+                    >
+                      <Text className="font-bold text-gray-900 mb-3">
+                        {index + 1}. {q.question}
+                      </Text>
+
+                      {["A", "B", "C", "D"].map((opt) => {
+                        const isCorrect = correct === opt;
+                        const isChosen = chosen === opt;
+
+                        let background = "bg-white";
+                        let textColor = "text-gray-700";
+
+                        if (isCorrect) {
+                          background = "bg-green-100";
+                          textColor = "text-green-700";
+                        } else if (isChosen) {
+                          background = "bg-red-100";
+                          textColor = "text-red-700";
+                        }
+
+                        return (
+                          <View
+                            key={opt}
+                            className={`${background} rounded-lg px-3 py-2 mb-2`}
+                          >
+                            <Text className={`${textColor} text-sm ${
+                              isCorrect || isChosen ? "font-bold" : ""
+                            }`}>
+                              {opt}. {q[`option_${opt.toLowerCase()}`]}
+                              {isCorrect ? " ✅" : ""}
+                              {isChosen && !isCorrect ? " ❌" : ""}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                })}
+
+                {questions.length === 0 && (
+                  <Text className="text-gray-500 text-center py-6">
+                    No questions available.
+                  </Text>
+                )}
+
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Preview loading overlay */}
+      <Modal
+        visible={loadingPreview}
+        transparent
+        animationType="fade"
+      >
+        <View className="flex-1 bg-black/40 items-center justify-center">
+          <View className="bg-white rounded-xl px-6 py-5 items-center">
+            <ActivityIndicator size="large" color="#2563eb" />
+
+            <Text className="text-gray-700 mt-3 font-medium">
+              Loading preview...
+            </Text>
+          </View>
+        </View>
+      </Modal>
+
+    </View>
+  );
 }
