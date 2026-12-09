@@ -1,15 +1,16 @@
-import {useAuth} from './AuthProvider';
+
+import { useAuth } from "./AuthProvider";
 
 export default function useAuthCheck() {
-  const context = useAuth();
+    const context = useAuth();
 
-  // prevent undefined errors
-  if (!context) {
-    return {
-      isLoggedin: false,
-      user: null,
-    };
-  }
+    // Prevent undefined context errors.
+    if (!context) {
+        return {
+            isLoggedin: false,
+            user: null,
+        };
+    }
 
-  return context;
+    return context;
 }

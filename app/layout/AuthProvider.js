@@ -1,99 +1,133 @@
-import { createContext, useState, useEffect, useContext } from "react";
+
+import React, {
+    createContext,
+    useState,
+    useEffect,
+    useContext,
+    useCallback,
+} from "react";
+
+import {
+    View,
+    Text,
+    ActivityIndicator,
+} from "react-native";
+
 import api from "../Api/axios";
-import { useLocation, useNavigate } from "react-router-dom";
-import LoadingProgress from "./LoadingProgress";
+import { useNavigation, useRoute } from "@react-navigation/native";
 
 const AuthContext = createContext(null);
 
 export default function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+    const [user, setUser] = useState(null);
+    const [loading, setLoading] = useState(true);
 
-  const navigate = useNavigate();
-  const location = useLocation();
+    const navigation = useNavigation();
+    const route = useRoute();
 
-  useEffect(() => {
-    let isMounted = true;
+    const bootstrapAuth = useCallback(async () => {
+        try {
+            setLoading(true);
 
-    const bootstrapAuth = async () => {
-      setLoading(true);
+            // 1. Sanctum CSRF cookie
+            await api.get("/sanctum/csrf-cookie", {
+                withCredentials: true,
+            });
 
-      try {
-        // 1️⃣ Sanctum CSRF
-        await api.get("/sanctum/csrf-cookie");
+            // 2. Check authentication status
+            const res = await api.get("/api/user-status", {
+                withCredentials: true,
+            });
 
-        // 2️⃣ User status
-        const res = await api.get("/api/user-status", {
-          withCredentials: true,
-        });
+            const currentUser =
+                res.data.status === "logged_in"
+                    ? res.data.user
+                    : null;
 
-        if (!isMounted) return;
+            setUser(currentUser);
 
-        const currentUser =
-          res.data.status === "logged_in"
-            ? res.data.user
-            : null;
+            // 3. Protect routes
+            const protectedRoutes = [
+                "StudentDashboard",
+            ];
 
-        setUser(currentUser);
+            const currentRoute = route.name;
 
-        // 3️⃣ Protect routes
-        const protectedRoutes = [
-          "/student/dashboard",
-        ];
+            if (
+                !currentUser &&
+                protectedRoutes.includes(currentRoute)
+            ) {
+                navigation.reset({
+                    index: 0,
+                    routes: [
+                        {
+                            name: "Login",
+                        },
+                    ],
+                });
+            }
+        } catch (error) {
+            console.error(
+                "Auth bootstrap failed:",
+                error
+            );
 
-        if (
-          !currentUser &&
-          protectedRoutes.includes(location.pathname)
-        ) {
-          navigate("/login", {
-            replace: true,
-          });
+            setUser(null);
+        } finally {
+            setLoading(false);
         }
-      } catch (err) {
-        console.error(
-          "Auth bootstrap failed",
-          err
+    }, [navigation, route.name]);
+
+    useEffect(() => {
+        bootstrapAuth();
+    }, [bootstrapAuth]);
+
+    const isLoggedin = Boolean(user);
+
+    // Global loading screen
+    if (loading) {
+        return (
+            <View className="flex-1 bg-white dark:bg-black items-center justify-center">
+                <ActivityIndicator
+                    size="large"
+                    color="#2563eb"
+                />
+
+                <Text className="text-gray-600 dark:text-gray-400 mt-4 text-sm">
+                    Loading your account...
+                </Text>
+            </View>
         );
+    }
 
-        if (isMounted) {
-          setUser(null);
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
+    return (
+        <AuthContext.Provider
+            value={{
+                user,
+                setUser,
 
-    bootstrapAuth();
+                authUser: user,
+                setAuthUser: setUser,
 
-    return () => {
-      isMounted = false;
-    };
-  }, [location.pathname, navigate]);
+                isLoggedin,
+                loading,
 
-  const isLoggedin = Boolean(user);
-
-  // 🔄 Global loader
-  if (loading) {
-    return <LoadingProgress />;
-  }
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        setUser,
-        authUser: user,
-        setAuthUser: setUser,
-        isLoggedin,
-        loading,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+                refreshAuth: bootstrapAuth,
+            }}
+        >
+            {children}
+        </AuthContext.Provider>
+    );
 }
 
-export const useAuth = () =>
-  useContext(AuthContext);
+export const useAuth = () => {
+    const context = useContext(AuthContext);
+
+    if (!context) {
+        throw new Error(
+            "useAuth must be used inside AuthProvider"
+        );
+    }
+
+    return context;
+};

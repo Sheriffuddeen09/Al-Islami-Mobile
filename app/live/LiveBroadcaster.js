@@ -1,165 +1,166 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Room } from "livekit-client";
 
-import api from "../Api/axios";
-import { toast } from "react-hot-toast";
+import React, {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
 
 import {
-    Mic,
-    MicOff,
-    Video,
-    VideoOff,
-    Pause,
-    Play,
-    Pencil,
-    Check,
-    X,
-    Radio,
-    Loader2,
-    ShieldCheck,
-    AlertCircle,
-} from "lucide-react";
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    ScrollView,
+    ActivityIndicator,
+    Alert,
+    StatusBar,
+    BackHandler,
+} from "react-native";
+
+import {
+    LiveKitRoom,
+    VideoTrack,
+    useTracks,
+    useLocalParticipant,
+    useRoom,
+} from "@livekit/react-native";
+
+import {
+    Track,
+    FacingMode,
+} from "livekit-client";
+
+import {
+    Ionicons,
+    MaterialCommunityIcons,
+} from "@expo/vector-icons";
+
+import api from "../Api/axios";
 
 export default function LiveBroadcaster({
     liveData,
     post,
     onEnded,
 }) {
-    const videoRef = useRef(null);
-    const roomRef = useRef(null);
-    const controlsTimerRef = useRef(null);
+    const [connectionError, setConnectionError] = useState(null);
+    const [connected, setConnected] = useState(false);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Recording
-    |--------------------------------------------------------------------------
-    */
+    if (!liveData?.token || !liveData?.server_url) {
+        return (
+            <View className="flex-1 bg-black items-center justify-center p-6">
+                <Ionicons
+                    name="alert-circle-outline"
+                    size={45}
+                    color="#ef4444"
+                />
+
+                <Text className="text-white font-bold text-lg mt-4">
+                    Live connection failed
+                </Text>
+
+                <Text className="text-white/60 text-sm text-center mt-2">
+                    Live connection information is missing.
+                </Text>
+            </View>
+        );
+    }
+
+    return (
+        <View className="flex-1 bg-black">
+            <StatusBar
+                backgroundColor="#000000"
+                barStyle="light-content"
+                hidden
+            />
+
+            <LiveKitRoom
+                serverUrl={liveData.server_url}
+                token={liveData.token}
+                connect={true}
+                audio={true}
+                video={true}
+                options={{
+                    adaptiveStream: true,
+                    dynacast: true,
+                }}
+                onConnected={() => {
+                    setConnected(true);
+                    setConnectionError(null);
+                }}
+                onDisconnected={() => {
+                    setConnected(false);
+                }}
+                onError={(error) => {
+                    console.error("LiveKit error:", error);
+                    setConnectionError(
+                        error?.message ||
+                        "Unable to connect to the live session."
+                    );
+                }}
+            >
+                <LiveBroadcasterControls
+                    liveData={liveData}
+                    post={post}
+                    onEnded={onEnded}
+                    connected={connected}
+                    connectionError={connectionError}
+                />
+            </LiveKitRoom>
+        </View>
+    );
+}
+
+function LiveBroadcasterControls({
+    liveData,
+    post,
+    onEnded,
+    connected,
+    connectionError,
+}) {
+    const { localParticipant } = useLocalParticipant();
+    const { room } = useRoom();
+
+    const cameraTracks = useTracks(
+        [Track.Source.Camera],
+        { onlySubscribed: false }
+    );
+
+    const cameraTrack = cameraTracks.find(
+        (track) => track.participant.isLocal
+    );
 
     const recordingStartedRef = useRef(false);
+    const endingRef = useRef(false);
 
     const [recording, setRecording] = useState(false);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Connection
-    |--------------------------------------------------------------------------
-    */
-
-    const [connected, setConnected] = useState(false);
     const [connecting, setConnecting] = useState(true);
     const [cameraLoading, setCameraLoading] = useState(true);
-    const [connectionError, setConnectionError] = useState(null);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Ending
-    |--------------------------------------------------------------------------
-    */
 
     const [ending, setEnding] = useState(false);
     const [ended, setEnded] = useState(false);
     const [showEndModal, setShowEndModal] = useState(false);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Duration
-    |--------------------------------------------------------------------------
-    */
-
     const [liveDuration, setLiveDuration] = useState(0);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Camera / microphone
-    |--------------------------------------------------------------------------
-    */
 
     const [micEnabled, setMicEnabled] = useState(true);
     const [cameraEnabled, setCameraEnabled] = useState(true);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Camera pause
-    |--------------------------------------------------------------------------
-    */
-
     const [videoPaused, setVideoPaused] = useState(false);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Camera position
-    |--------------------------------------------------------------------------
-    */
-
-    const [cameraPosition, setCameraPosition] =
-        useState("user");
-
-    /*
-    |--------------------------------------------------------------------------
-    | Screen size
-    |--------------------------------------------------------------------------
-    */
-
-    const [isLargeScreen, setIsLargeScreen] =
-        useState(
-            typeof window !== "undefined"
-                ? window.innerWidth >= 1024
-                : false
-        );
-
-    /*
-    |--------------------------------------------------------------------------
-    | Description
-    |--------------------------------------------------------------------------
-    */
+    const [cameraPosition, setCameraPosition] = useState("user");
 
     const [description, setDescription] = useState(
         post?.content || ""
     );
 
-    const [originalDescription, setOriginalDescription] =
-        useState(post?.content || "");
+    const [originalDescription, setOriginalDescription] = useState(
+        post?.content || ""
+    );
 
-    const [editingDescription, setEditingDescription] =
-        useState(false);
+    const [editingDescription, setEditingDescription] = useState(false);
+    const [savingDescription, setSavingDescription] = useState(false);
 
-    const [savingDescription, setSavingDescription] =
-        useState(false);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Detect screen size
-    |--------------------------------------------------------------------------
-    */
-
-    useEffect(() => {
-        const handleResize = () => {
-            setIsLargeScreen(
-                window.innerWidth >= 1024
-            );
-        };
-
-        window.addEventListener(
-            "resize",
-            handleResize
-        );
-
-        handleResize();
-
-        return () => {
-            window.removeEventListener(
-                "resize",
-                handleResize
-            );
-        };
-    }, []);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Keep description synchronized
-    |--------------------------------------------------------------------------
-    */
-
+    // Synchronize the post description.
     useEffect(() => {
         const value = post?.content || "";
 
@@ -167,76 +168,43 @@ export default function LiveBroadcaster({
         setOriginalDescription(value);
     }, [post?.id, post?.content]);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Attach local camera track
-    |--------------------------------------------------------------------------
-    */
+    // Connection status.
+    useEffect(() => {
+        setConnecting(!connected);
+    }, [connected]);
 
-    const attachVideoTrack = async () => {
-        const room = roomRef.current;
+    // Synchronize microphone and camera states.
+    useEffect(() => {
+        if (!localParticipant) return;
 
-        if (
-            !room ||
-            !videoRef.current
-        ) {
-            return;
-        }
+        setMicEnabled(localParticipant.isMicrophoneEnabled);
+        setCameraEnabled(localParticipant.isCameraEnabled);
+    }, [
+        localParticipant,
+        localParticipant?.isMicrophoneEnabled,
+        localParticipant?.isCameraEnabled,
+    ]);
 
-        try {
-            const publications =
-                Array.from(
-                    room.localParticipant
-                        .videoTrackPublications
-                        .values()
-                );
+    // Camera preview loading.
+    useEffect(() => {
+        if (!connected) return;
 
-            const publication =
-                publications.find(
-                    (pub) => pub?.track
-                );
-
-            const track =
-                publication?.track;
-
-            if (!track) {
-                return;
-            }
-
-            try {
-                track.detach(
-                    videoRef.current
-                );
-            } catch (e) {}
-
-            videoRef.current.srcObject =
-                null;
-
-            track.attach(
-                videoRef.current
-            );
-
-            videoRef.current.muted =
-                true;
-
-            videoRef.current.playsInline =
-                true;
-
-            await videoRef.current
-                .play()
-                .catch(() => {});
-
+        if (cameraTrack?.publication?.track) {
             setCameraLoading(false);
-        } catch (error) {
-            console.error(
-                "Failed to attach camera track:",
-                error
-            );
+        } else if (!cameraEnabled || videoPaused) {
+            setCameraLoading(false);
+        } else {
+            setCameraLoading(true);
         }
-    };
- 
+    }, [
+        connected,
+        cameraTrack,
+        cameraEnabled,
+        videoPaused,
+    ]);
 
-    const startRecording = async () => {
+    // Start recording after LiveKit has connected and published camera.
+    const startRecording = useCallback(async () => {
         if (
             !post?.id ||
             recordingStartedRef.current ||
@@ -246,1926 +214,789 @@ export default function LiveBroadcaster({
         }
 
         try {
-            const response =
-                await api.post(
-                    `/api/live/${post.id}/record`
-                );
+            const response = await api.post(
+                `/api/live/${post.id}/record`
+            );
 
-            if (
-                !response.data?.success
-            ) {
+            if (!response.data?.success) {
                 throw new Error(
                     response.data?.message ||
                     "Unable to start live recording."
                 );
             }
 
-            recordingStartedRef.current =
-                true;
-
+            recordingStartedRef.current = true;
             setRecording(true);
 
             console.log(
                 "Live recording started:",
                 response.data
             );
-
         } catch (error) {
             console.error(
-                "Live recording failed to start:",
-                error?.response?.data ||
-                    error
+                "Live recording failed:",
+                error?.response?.data || error
             );
 
-            /*
-             * We do NOT end the live session here.
-             * The live can continue even if recording fails.
-             */
-            toast.error(
-                error?.response?.data
-                    ?.message ||
+            Alert.alert(
+                "Recording Error",
+                error?.response?.data?.message ||
                 error?.message ||
                 "Live recording could not be started."
             );
         }
-    };
-
-    
+    }, [post?.id, ended]);
 
     useEffect(() => {
-        let mounted = true;
+        if (!connected || !cameraTrack || ended) return;
 
-        const connectToRoom = async () => {
-            if (
-                !liveData?.token ||
-                !liveData?.server_url
-            ) {
-                setConnectionError(
-                    "Live connection information is missing."
-                );
-
-                setConnecting(false);
-
-                return;
-            }
-
-            try {
-                setConnecting(true);
-                setConnectionError(null);
-
-                const room = new Room({
-                    adaptiveStream: true,
-                    dynacast: true,
-                });
-
-                roomRef.current = room;
-
-              
-
-                room.on(
-                    "disconnected",
-                    () => {
-                        if (!mounted) {
-                            return;
-                        }
-
-                        setConnected(false);
-                    }
-                );
- 
-
-                room.on(
-                    "localTrackPublished",
-                    async () => {
-                        if (!mounted) {
-                            return;
-                        }
-
-                        await attachVideoTrack();
-                    }
-                );
-
-                /*
-                |--------------------------------------------------------------------------
-                | Connect
-                |--------------------------------------------------------------------------
-                */
-
-                await room.connect(
-                    liveData.server_url,
-                    liveData.token
-                );
-
-                if (!mounted) {
-                    room.disconnect();
-                    return;
-                }
-
-                /*
-                |--------------------------------------------------------------------------
-                | Create camera + microphone
-                |--------------------------------------------------------------------------
-                */
-
-                const tracks =
-                    await room.localParticipant
-                        .createTracks({
-                            audio: true,
-                            video: true,
-                        });
-
-                if (!mounted) {
-                    tracks.forEach(
-                        (track) => {
-                            try {
-                                track.stop();
-                            } catch (e) {}
-                        }
-                    );
-
-                    room.disconnect();
-
-                    return;
-                }
-
-                /*
-                |--------------------------------------------------------------------------
-                | Publish audio + video
-                |--------------------------------------------------------------------------
-                */
-
-                for (
-                    const track of tracks
-                ) {
-                    await room.localParticipant
-                        .publishTrack(track);
-                }
-
-                /*
-                |--------------------------------------------------------------------------
-                | Make sure microphone is enabled
-                |--------------------------------------------------------------------------
-                */
-
-                await room.localParticipant
-                    .setMicrophoneEnabled(
-                        true
-                    );
-
-                /*
-                |--------------------------------------------------------------------------
-                | Make sure camera is enabled
-                |--------------------------------------------------------------------------
-                */
-
-                await room.localParticipant
-                    .setCameraEnabled(
-                        true
-                    );
-
-                setMicEnabled(true);
-                setCameraEnabled(true);
-                setVideoPaused(false);
-
-                /*
-                |--------------------------------------------------------------------------
-                | Attach camera preview
-                |--------------------------------------------------------------------------
-                */
-
-                await attachVideoTrack();
-
-                /*
-                |--------------------------------------------------------------------------
-                | Mark connected
-                |--------------------------------------------------------------------------
-                */
-
-                setConnected(true);
-                setConnecting(false);
-                setCameraLoading(false);
-
-                /*
-                |--------------------------------------------------------------------------
-                | IMPORTANT:
-                | Start LiveKit Egress recording AFTER the
-                | broadcaster has joined and published tracks.
-                |--------------------------------------------------------------------------
-                */
-
-                if (
-                    mounted &&
-                    !recordingStartedRef.current
-                ) {
-                    await startRecording();
-                }
-
-            } catch (error) {
-                console.error(
-                    "LiveKit connection failed:",
-                    error
-                );
-
-                if (!mounted) {
-                    return;
-                }
-
-                setConnectionError(
-                    error?.message ||
-                        "Unable to connect to the live session."
-                );
-
-                setConnecting(false);
-            }
-        };
-
-        connectToRoom();
-
-        return () => {
-            mounted = false;
-
-            if (
-                controlsTimerRef.current
-            ) {
-                clearTimeout(
-                    controlsTimerRef.current
-                );
-            }
-
-            const room =
-                roomRef.current;
-
-            if (room) {
-                try {
-                    room.localParticipant
-                        .trackPublications
-                        .forEach(
-                            (publication) => {
-                                try {
-                                    publication
-                                        .track
-                                        ?.stop();
-                                } catch (e) {}
-                            }
-                        );
-                } catch (e) {}
-
-                try {
-                    room.disconnect();
-                } catch (e) {}
-            }
-
-            roomRef.current = null;
-
-            if (
-                videoRef.current
-            ) {
-                videoRef.current.srcObject =
-                    null;
-            }
-        };
-
-        // We intentionally only reconnect when the LiveKit
-        // connection credentials change.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
+        startRecording();
     }, [
-        liveData?.token,
-        liveData?.server_url,
+        connected,
+        cameraTrack,
+        ended,
+        startRecording,
     ]);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Duration
-    |--------------------------------------------------------------------------
-    */
-
+    // Live duration.
     useEffect(() => {
-        if (
-            !connected ||
-            ended
-        ) {
-            return;
-        }
+        if (!connected || ended) return;
 
-        const startedAt =
-            post?.live_started_at
-                ? new Date(
-                      post.live_started_at
-                  ).getTime()
-                : Date.now();
+        const startedAt = post?.live_started_at
+            ? new Date(post.live_started_at).getTime()
+            : Date.now();
 
         const updateDuration = () => {
-            const seconds =
-                Math.max(
-                    0,
-                    Math.floor(
-                        (
-                            Date.now() -
-                            startedAt
-                        ) / 1000
-                    )
-                );
-
-            setLiveDuration(
-                seconds
+            const seconds = Math.max(
+                0,
+                Math.floor((Date.now() - startedAt) / 1000)
             );
+
+            setLiveDuration(seconds);
         };
 
         updateDuration();
 
-        const interval =
-            setInterval(
-                updateDuration,
-                1000
-            );
+        const interval = setInterval(updateDuration, 1000);
 
-        return () =>
-            clearInterval(
-                interval
-            );
+        return () => clearInterval(interval);
     }, [
         connected,
         ended,
         post?.live_started_at,
     ]);
 
-    /*
-    |--------------------------------------------------------------------------
-    | Format duration
-    |--------------------------------------------------------------------------
-    */
+    // Format duration.
+    const formatDuration = (seconds) => {
+        const hrs = Math.floor(seconds / 3600);
+        const mins = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
 
-    const formatDuration = (
-        seconds
-    ) => {
-        const hrs =
-            Math.floor(
-                seconds / 3600
-            );
-
-        const mins =
-            Math.floor(
-                (seconds % 3600) / 60
-            );
-
-        const secs =
-            seconds % 60;
+        const pad = (value) => String(value).padStart(2, "0");
 
         if (hrs > 0) {
-            return `${String(
-                hrs
-            ).padStart(
-                2,
-                "0"
-            )}:${String(
-                mins
-            ).padStart(
-                2,
-                "0"
-            )}:${String(
-                secs
-            ).padStart(
-                2,
-                "0"
-            )}`;
+            return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
         }
 
-        return `${String(
-            mins
-        ).padStart(
-            2,
-            "0"
-        )}:${String(
-            secs
-        ).padStart(
-            2,
-            "0"
-        )}`;
+        return `${pad(mins)}:${pad(secs)}`;
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | Microphone
-    |--------------------------------------------------------------------------
-    */
+    // Toggle microphone.
+    const toggleMicrophone = async () => {
+        if (!connected || !localParticipant) return;
 
-    const toggleMicrophone =
-        async () => {
-            const room =
-                roomRef.current;
+        try {
+            const nextState = !micEnabled;
 
-            if (
-                !room ||
-                !connected
-            ) {
-                return;
-            }
+            await localParticipant.setMicrophoneEnabled(nextState);
 
-            try {
-                const nextState =
-                    !micEnabled;
+            setMicEnabled(nextState);
+        } catch (error) {
+            console.error("Microphone toggle failed:", error);
 
-                await room.localParticipant
-                    .setMicrophoneEnabled(
-                        nextState
-                    );
-
-                setMicEnabled(
-                    nextState
-                );
-
-            } catch (error) {
-                console.error(
-                    "Microphone toggle failed:",
-                    error
-                );
-
-                toast.error(
-                    "Unable to change microphone."
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Camera ON / OFF
-    |--------------------------------------------------------------------------
-    */
-
-    const toggleCamera =
-        async () => {
-            const room =
-                roomRef.current;
-
-            if (
-                !room ||
-                !connected
-            ) {
-                return;
-            }
-
-            try {
-                const nextState =
-                    !cameraEnabled;
-
-                await room.localParticipant
-                    .setCameraEnabled(
-                        nextState
-                    );
-
-                setCameraEnabled(
-                    nextState
-                );
-
-                if (nextState) {
-                    setCameraLoading(
-                        true
-                    );
-
-                    setTimeout(
-                        async () => {
-                            await attachVideoTrack();
-                        },
-                        150
-                    );
-                } else {
-                    if (
-                        videoRef.current
-                    ) {
-                        videoRef.current.srcObject =
-                            null;
-                    }
-
-                    setCameraLoading(
-                        false
-                    );
-                }
-
-            } catch (error) {
-                console.error(
-                    "Camera toggle failed:",
-                    error
-                );
-
-                toast.error(
-                    "Unable to change camera."
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Pause / Resume VIDEO
-    |--------------------------------------------------------------------------
-    */
-
-    const togglePauseVideo =
-        async () => {
-            const room =
-                roomRef.current;
-
-            if (
-                !room ||
-                !connected
-            ) {
-                return;
-            }
-
-            try {
-                const nextPaused =
-                    !videoPaused;
-
-                if (nextPaused) {
-
-                    await room.localParticipant
-                        .setCameraEnabled(
-                            false
-                        );
-
-                    setVideoPaused(
-                        true
-                    );
-
-                    if (
-                        videoRef.current
-                    ) {
-                        videoRef.current.srcObject =
-                            null;
-                    }
-
-                } else {
-
-                    setVideoPaused(
-                        false
-                    );
-
-                    if (
-                        cameraEnabled
-                    ) {
-                        await room.localParticipant
-                            .setCameraEnabled(
-                                true
-                            );
-
-                        setCameraLoading(
-                            true
-                        );
-
-                        setTimeout(
-                            async () => {
-                                await attachVideoTrack();
-                            },
-                            200
-                        );
-                    }
-                }
-
-            } catch (error) {
-                console.error(
-                    "Pause/resume failed:",
-                    error
-                );
-
-                toast.error(
-                    "Unable to pause/resume video."
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Get cameras
-    |--------------------------------------------------------------------------
-    */
-
-    const getCameras =
-        async () => {
-            try {
-                const devices =
-                    await navigator
-                        .mediaDevices
-                        .enumerateDevices();
-
-                return devices.filter(
-                    (device) =>
-                        device.kind ===
-                        "videoinput"
-                );
-
-            } catch (error) {
-                console.error(
-                    "Unable to get cameras:",
-                    error
-                );
-
-                return [];
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Select camera
-    |--------------------------------------------------------------------------
-    */
-
-    const selectCamera =
-        async (
-            position
-        ) => {
-
-            if (isLargeScreen) {
-                return;
-            }
-
-            const room =
-                roomRef.current;
-
-            if (
-                !room ||
-                !connected ||
-                videoPaused ||
-                !cameraEnabled ||
-                cameraLoading
-            ) {
-                return;
-            }
-
-            try {
-                setCameraLoading(
-                    true
-                );
-
-                const cameras =
-                    await getCameras();
-
-                if (!cameras.length) {
-                    toast.error(
-                        "No camera found."
-                    );
-
-                    setCameraLoading(
-                        false
-                    );
-
-                    return;
-                }
-
-                let selectedCamera =
-                    null;
-
-                if (
-                    position ===
-                    "user"
-                ) {
-                    selectedCamera =
-                        cameras.find(
-                            (camera) => {
-                                const label =
-                                    camera.label?.toLowerCase() ||
-                                    "";
-
-                                return (
-                                    label.includes(
-                                        "front"
-                                    ) ||
-                                    label.includes(
-                                        "user"
-                                    ) ||
-                                    label.includes(
-                                        "facetime"
-                                    )
-                                );
-                            }
-                        );
-                }
-
-                if (
-                    position ===
-                    "environment"
-                ) {
-                    selectedCamera =
-                        cameras.find(
-                            (camera) => {
-                                const label =
-                                    camera.label?.toLowerCase() ||
-                                    "";
-
-                                return (
-                                    label.includes(
-                                        "back"
-                                    ) ||
-                                    label.includes(
-                                        "rear"
-                                    ) ||
-                                    label.includes(
-                                        "environment"
-                                    )
-                                );
-                            }
-                        );
-                }
-
-                if (
-                    !selectedCamera &&
-                    cameras.length >= 2
-                ) {
-                    selectedCamera =
-                        position ===
-                        "user"
-                            ? cameras[0]
-                            : cameras[1];
-                }
-
-                if (
-                    !selectedCamera
-                ) {
-                    toast.error(
-                        position ===
-                            "user"
-                            ? "Front camera was not found."
-                            : "Back camera was not found."
-                    );
-
-                    setCameraLoading(
-                        false
-                    );
-
-                    return;
-                }
-
-                await room.localParticipant
-                    .setCameraEnabled(
-                        false
-                    );
-
-                await room.localParticipant
-                    .setCameraEnabled(
-                        true,
-                        {
-                            deviceId:
-                                selectedCamera.deviceId,
-                        }
-                    );
-
-                setCameraPosition(
-                    position
-                );
-
-                setCameraEnabled(
-                    true
-                );
-
-                setTimeout(
-                    async () => {
-                        await attachVideoTrack();
-
-                        setCameraLoading(
-                            false
-                        );
-                    },
-                    250
-                );
-
-            } catch (error) {
-                console.error(
-                    "Camera switch failed:",
-                    error
-                );
-
-                setCameraLoading(
-                    false
-                );
-
-                toast.error(
-                    "Unable to switch camera."
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Cancel video
-    |--------------------------------------------------------------------------
-    */
-
-    const cancelVideo =
-        async () => {
-            const room =
-                roomRef.current;
-
-            if (
-                !room ||
-                !connected
-            ) {
-                return;
-            }
-
-            try {
-                await room.localParticipant
-                    .setCameraEnabled(
-                        false
-                    );
-
-                setCameraEnabled(
-                    false
-                );
-
-                if (
-                    videoRef.current
-                ) {
-                    videoRef.current.pause();
-
-                    videoRef.current.srcObject =
-                        null;
-                }
-
-                setCameraLoading(
-                    false
-                );
-
-                toast.success(
-                    "Video cleared."
-                );
-
-            } catch (error) {
-                console.error(
-                    "Cancel video failed:",
-                    error
-                );
-
-                toast.error(
-                    "Unable to clear video."
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Description editing
-    |--------------------------------------------------------------------------
-    */
-
-    const startEditingDescription =
-        () => {
-            setOriginalDescription(
-                description
+            Alert.alert(
+                "Microphone Error",
+                "Unable to change microphone."
             );
+        }
+    };
 
-            setEditingDescription(
-                true
+    // Toggle camera.
+    const toggleCamera = async () => {
+        if (!connected || !localParticipant) return;
+
+        try {
+            const nextState = !cameraEnabled;
+
+            setCameraLoading(nextState);
+
+            await localParticipant.setCameraEnabled(nextState);
+
+            setCameraEnabled(nextState);
+            setVideoPaused(false);
+
+            if (!nextState) {
+                setCameraLoading(false);
+            }
+        } catch (error) {
+            console.error("Camera toggle failed:", error);
+            setCameraLoading(false);
+
+            Alert.alert(
+                "Camera Error",
+                "Unable to change camera."
             );
-        };
+        }
+    };
 
-    const cancelEditingDescription =
-        () => {
-            setDescription(
-                originalDescription
+    // Pause and resume video.
+    const togglePauseVideo = async () => {
+        if (!connected || !localParticipant) return;
+
+        try {
+            const nextPaused = !videoPaused;
+
+            if (nextPaused) {
+                await localParticipant.setCameraEnabled(false);
+
+                setVideoPaused(true);
+                setCameraLoading(false);
+            } else if (cameraEnabled) {
+                setCameraLoading(true);
+
+                await localParticipant.setCameraEnabled(true);
+
+                setVideoPaused(false);
+            } else {
+                Alert.alert(
+                    "Camera is off",
+                    "Turn on your camera before resuming video."
+                );
+            }
+        } catch (error) {
+            console.error("Pause/resume failed:", error);
+
+            Alert.alert(
+                "Video Error",
+                "Unable to pause or resume video."
             );
+        }
+    };
 
-            setEditingDescription(
-                false
-            );
-        };
-
-    const saveDescription =
-        async () => {
-            if (
-                !post?.id ||
-                savingDescription
-            ) {
-                return;
-            }
-
-            try {
-                setSavingDescription(
-                    true
-                );
-
-                const value =
-                    description.trim();
-
-                const response =
-                    await api.patch(
-                        `/api/live/${post.id}/description`,
-                        {
-                            content: value,
-                        }
-                    );
-
-                const updatedPost =
-                    response.data?.post;
-
-                const updatedContent =
-                    updatedPost?.content ??
-                    value;
-
-                setDescription(
-                    updatedContent
-                );
-
-                setOriginalDescription(
-                    updatedContent
-                );
-
-                setEditingDescription(
-                    false
-                );
-
-                toast.success(
-                    "Description updated."
-                );
-
-            } catch (error) {
-                console.error(
-                    "Description update failed:",
-                    error
-                );
-
-                toast.error(
-                    error?.response?.data
-                        ?.message ||
-                        "Unable to update description."
-                );
-
-            } finally {
-                setSavingDescription(
-                    false
-                );
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | END LIVE
-    |--------------------------------------------------------------------------
-    */
-
-    const endLive =
-        async () => {
-            if (
-                !post?.id ||
-                ending
-            ) {
-                return;
-            }
-
-            try {
-                setEnding(true);
-
-                /*
-                |--------------------------------------------------------------------------
-                | Tell Laravel to stop the live session.
-                |
-                | Laravel will stop LiveKit Egress using
-                | live_egress_id.
-                |--------------------------------------------------------------------------
-                */
-
-                const response =
-                    await api.post(
-                        `/api/live/${post.id}/end`
-                    );
-
-                if (
-                    !response.data?.success
-                ) {
-                    throw new Error(
-                        response.data
-                            ?.message ||
-                            "Unable to end live."
-                    );
-                }
-
-                setEnded(true);
-                setConnected(false);
-                setRecording(false);
-
-                setShowEndModal(
-                    false
-                );
-
-                /*
-                |--------------------------------------------------------------------------
-                | Stop local tracks AFTER the server
-                | has received the end request.
-                |--------------------------------------------------------------------------
-                */
-
-                const room =
-                    roomRef.current;
-
-                if (room) {
-                    try {
-                        room.localParticipant
-                            .trackPublications
-                            .forEach(
-                                (
-                                    publication
-                                ) => {
-                                    try {
-                                        publication
-                                            .track
-                                            ?.stop();
-                                    } catch (
-                                        e
-                                    ) {}
-                                }
-                            );
-                    } catch (e) {}
-
-                    try {
-                        room.disconnect();
-                    } catch (e) {}
-                }
-
-                roomRef.current =
-                    null;
-
-                if (
-                    videoRef.current
-                ) {
-                    videoRef.current.pause();
-
-                    videoRef.current.srcObject =
-                        null;
-                }
-
-                toast.success(
-                    "Live session ended."
-                );
-
-                /*
-                |--------------------------------------------------------------------------
-                | Parent can now update the post.
-                |
-                | IMPORTANT:
-                | The recording may still be processing.
-                | Your parent should poll for the Media record
-                | or listen for LiveReplayReady.
-                |--------------------------------------------------------------------------
-                */
-
-                if (
-                    typeof onEnded ===
-                    "function"
-                ) {
-                    await onEnded(
-                        response.data
-                            ?.post
-                    );
-                }
-
-            } catch (error) {
-                console.error(
-                    "End live failed:",
-                    error
-                );
-
-                toast.error(
-                    error?.response?.data
-                        ?.message ||
-                        "Unable to end live."
-                );
-
-            } finally {
-                setEnding(false);
-            }
-        };
-
-    /*
-    |--------------------------------------------------------------------------
-    | Avatar helpers
-    |--------------------------------------------------------------------------
-    */
-
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-    const getColor = (value) => {
-        if (!value) {
-            return "bg-gray-400";
+    // Switch between front and back cameras.
+    const selectCamera = async (position) => {
+        if (
+            !connected ||
+            !localParticipant ||
+            videoPaused ||
+            !cameraEnabled ||
+            cameraLoading
+        ) {
+            return;
         }
 
-        const str =
-            String(value);
+        try {
+            setCameraLoading(true);
+
+            const facingMode =
+                position === "user"
+                    ? FacingMode.User
+                    : FacingMode.Environment;
+
+            await localParticipant.setCameraEnabled(
+                true,
+                { facingMode }
+            );
+
+            setCameraPosition(position);
+            setCameraEnabled(true);
+        } catch (error) {
+            console.error("Camera switch failed:", error);
+
+            Alert.alert(
+                "Camera Error",
+                position === "user"
+                    ? "Unable to switch to the front camera."
+                    : "Unable to switch to the back camera."
+            );
+        } finally {
+            setCameraLoading(false);
+        }
+    };
+
+    // Clear video by turning the camera off.
+    const cancelVideo = async () => {
+        if (!connected || !localParticipant) return;
+
+        try {
+            await localParticipant.setCameraEnabled(false);
+
+            setCameraEnabled(false);
+            setVideoPaused(false);
+            setCameraLoading(false);
+        } catch (error) {
+            console.error("Cancel video failed:", error);
+
+            Alert.alert(
+                "Camera Error",
+                "Unable to clear video."
+            );
+        }
+    };
+
+    // Description editing.
+    const startEditingDescription = () => {
+        setOriginalDescription(description);
+        setEditingDescription(true);
+    };
+
+    const cancelEditingDescription = () => {
+        setDescription(originalDescription);
+        setEditingDescription(false);
+    };
+
+    const saveDescription = async () => {
+        if (!post?.id || savingDescription) return;
+
+        try {
+            setSavingDescription(true);
+
+            const value = description.trim();
+
+            const response = await api.patch(
+                `/api/live/${post.id}/description`,
+                { content: value }
+            );
+
+            const updatedContent =
+                response.data?.post?.content ?? value;
+
+            setDescription(updatedContent);
+            setOriginalDescription(updatedContent);
+            setEditingDescription(false);
+
+            Alert.alert(
+                "Success",
+                "Description updated."
+            );
+        } catch (error) {
+            console.error(
+                "Description update failed:",
+                error
+            );
+
+            Alert.alert(
+                "Update Failed",
+                error.response?.data?.message ||
+                "Unable to update description."
+            );
+        } finally {
+            setSavingDescription(false);
+        }
+    };
+
+    // End live session.
+    const endLive = async () => {
+        if (
+            !post?.id ||
+            endingRef.current ||
+            ended
+        ) {
+            return;
+        }
+
+        endingRef.current = true;
+
+        try {
+            setEnding(true);
+
+            const response = await api.post(
+                `/api/live/${post.id}/end`
+            );
+
+            if (!response.data?.success) {
+                throw new Error(
+                    response.data?.message ||
+                    "Unable to end live."
+                );
+            }
+
+            setEnded(true);
+            setRecording(false);
+            setConnected(false);
+            setShowEndModal(false);
+
+            // Disconnect the native LiveKit room.
+            try {
+                await room?.disconnect();
+            } catch (error) {
+                console.log("Room disconnect:", error);
+            }
+
+            Alert.alert(
+                "Live Ended",
+                "Your live session has ended. The recording may still be processing."
+            );
+
+            if (typeof onEnded === "function") {
+                await onEnded(response.data?.post);
+            }
+        } catch (error) {
+            console.error("End live failed:", error);
+
+            Alert.alert(
+                "Unable to End Live",
+                error.response?.data?.message ||
+                error.message ||
+                "Unable to end live."
+            );
+        } finally {
+            setEnding(false);
+            endingRef.current = false;
+        }
+    };
+
+    // Android back button while confirmation is open.
+    useEffect(() => {
+        if (!showEndModal) return;
+
+        const subscription = BackHandler.addEventListener(
+            "hardwareBackPress",
+            () => {
+                if (!ending) {
+                    setShowEndModal(false);
+                }
+
+                return true;
+            }
+        );
+
+        return () => subscription.remove();
+    }, [showEndModal, ending]);
+
+    // Avatar helpers.
+    const getInitial = (name) => {
+        if (!name) return "?";
+
+        return name.trim().charAt(0).toUpperCase();
+    };
+
+    const avatarColors = [
+        "#ef4444",
+        "#3b82f6",
+        "#22c55e",
+        "#a855f7",
+        "#ec4899",
+        "#eab308",
+        "#f97316",
+        "#6366f1",
+        "#14b8a6",
+        "#06b6d4",
+    ];
+
+    const getAvatarColor = (value) => {
+        if (!value) return "#9ca3af";
 
         let hash = 0;
 
-        for (
-            let i = 0;
-            i < str.length;
-            i++
-        ) {
-            hash =
-                str.charCodeAt(i) +
-                ((hash << 5) - hash);
-        }
+        String(value).split("").forEach((character) => {
+            hash = character.charCodeAt(0) + ((hash << 5) - hash);
+        });
 
-        return colors[
-            Math.abs(hash) %
-                colors.length
+        return avatarColors[
+            Math.abs(hash) % avatarColors.length
         ];
     };
 
-    const getInitial = (
-        name
-    ) => {
-        if (!name) {
-            return "?";
-        }
-
-        return name
-            .trim()
-            .charAt(0)
-            .toUpperCase();
-    };
-
-    /*
-    |--------------------------------------------------------------------------
-    | UI
-    |--------------------------------------------------------------------------
-    */
+    const userName = post?.user?.name || "User";
 
     return (
-       <div
-            className="fixed inset-0 z-50 bg-black text-white overflow-hidden"
-        > 
+        <View className="flex-1 bg-black">
 
-            {/* =====================================================
-                CAMERA PREVIEW
-            ===================================================== */}
-
-            <div className="absolute inset-0 bg-black">
-
+            {/* CAMERA PREVIEW */}
+            <View className="absolute inset-0 bg-black">
                 {connectionError ? (
-                    <div className="absolute inset-0 flex items-center justify-center p-6">
-
-                        <div className="text-center max-w-sm">
-
-                            <div className="w-16 h-16 mx-auto rounded-full bg-red-600/20 flex items-center justify-center mb-4">
-
-                                <AlertCircle
-                                    size={32}
-                                    className="text-red-500"
-                                />
-
-                            </div>
-
-                            <h3 className="font-semibold text-lg">
-                                Live connection failed
-                            </h3>
-
-                            <p className="text-sm text-white/60 mt-2">
-                                {connectionError}
-                            </p>
-
-                        </div>
-
-                    </div>
-                ) : (
-                    <>
-                        <video
-                            ref={videoRef}
-                            autoPlay
-                            muted
-                            playsInline
-                            className="
-                                absolute
-                                inset-0
-                                w-full
-                                h-full
-                                object-cover
-                            "
+                    <View className="flex-1 items-center justify-center p-6">
+                        <Ionicons
+                            name="alert-circle-outline"
+                            size={45}
+                            color="#ef4444"
                         />
 
-                        {cameraLoading &&
-                            connected && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+                        <Text className="text-white font-bold text-lg mt-4">
+                            Live connection failed
+                        </Text>
 
-                                    <Loader2
-                                        size={42}
-                                        className="animate-spin"
-                                    />
+                        <Text className="text-white/60 text-sm text-center mt-2">
+                            {connectionError}
+                        </Text>
+                    </View>
+                ) : cameraTrack && cameraEnabled && !videoPaused ? (
+                    <VideoTrack
+                        trackRef={cameraTrack}
+                        style={{
+                            flex: 1,
+                            width: "100%",
+                            height: "100%",
+                        }}
+                        mirror={cameraPosition === "user"}
+                    />
+                ) : (
+                    <View className="flex-1 items-center justify-center bg-black">
+                        <View
+                            className="w-24 h-24 rounded-full items-center justify-center"
+                            style={{
+                                backgroundColor: getAvatarColor(
+                                    post?.user?.name ||
+                                    post?.user_id ||
+                                    post?.id
+                                ),
+                            }}
+                        >
+                            <Text className="text-white text-4xl font-bold">
+                                {getInitial(userName)}
+                            </Text>
+                        </View>
 
-                                </div>
-                            )}
-
-                        {!cameraEnabled &&
-                            connected && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black">
-
-                                    <div className="text-center">
-
-                                        <div
-                                            className={`
-                                                w-20
-                                                h-20
-                                                rounded-full
-                                                mx-auto
-                                                flex
-                                                items-center
-                                                justify-center
-                                                ${getColor(
-                                                    post?.user?.name ||
-                                                    post?.user_id ||
-                                                    post?.id
-                                                )}
-                                            `}
-                                        >
-                                            <span className="text-3xl font-semibold">
-                                                {getInitial(
-                                                    post?.user?.name ||
-                                                    "User"
-                                                )}
-                                            </span>
-                                        </div>
-
-                                        <p className="mt-4 text-sm text-white/60">
-                                            Camera is off
-                                        </p>
-
-                                    </div>
-
-                                </div>
-                            )}
-
-                        {videoPaused &&
-                            connected && (
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/60">
-
-                                    <div className="text-center">
-
-                                        <Pause
-                                            size={40}
-                                            className="mx-auto mb-3"
-                                        />
-
-                                        <p className="font-semibold">
-                                            Video paused
-                                        </p>
-
-                                    </div>
-
-                                </div>
-                            )}
-                    </>
+                        <Text className="text-white/60 text-sm mt-4">
+                            {videoPaused
+                                ? "Video paused"
+                                : cameraEnabled
+                                    ? "Waiting for camera..."
+                                    : "Camera is off"}
+                        </Text>
+                    </View>
                 )}
 
-            </div>
+                {cameraLoading && connected && cameraEnabled && !videoPaused && (
+                    <View className="absolute inset-0 items-center justify-center bg-black/30">
+                        <ActivityIndicator
+                            size="large"
+                            color="#ffffff"
+                        />
+                    </View>
+                )}
+            </View>
 
-            {/* =====================================================
-                TOP BAR
-            ===================================================== */}
+            {/* TOP BAR */}
+            <View className="absolute top-0 left-0 right-0 z-20 p-4">
+                <View className="flex-row items-center justify-between">
 
-            <div className="absolute top-0 left-0 right-0 z-20 p-4">
+                    <View className="flex-row items-center gap-2">
+                        <View className="flex-row items-center rounded-full bg-black/60 px-3 py-2">
+                            <View className="w-2.5 h-2.5 rounded-full bg-red-500 mr-2" />
 
-                <div className="flex items-center justify-between">
-
-                    {/* LIVE INDICATOR */}
-
-                    <div className="flex items-center gap-2">
-
-                        <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/50 backdrop-blur">
-
-                            <span className="relative flex h-3 w-3">
-
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-
-                                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500"></span>
-
-                            </span>
-
-                            <span className="text-xs font-semibold">
+                            <Text className="text-xs font-bold text-white">
                                 LIVE
-                            </span>
-
-                        </div>
-
-                        {/* RECORDING */}
+                            </Text>
+                        </View>
 
                         {recording && (
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-black/50 backdrop-blur">
-
-                                <Radio
+                            <View className="flex-row items-center rounded-full bg-black/60 px-3 py-2">
+                                <Ionicons
+                                    name="radio"
                                     size={14}
-                                    className="text-red-500"
+                                    color="#ef4444"
                                 />
 
-                                <span className="text-xs">
+                                <Text className="text-xs text-white ml-2">
                                     Recording
-                                </span>
-
-                            </div>
+                                </Text>
+                            </View>
                         )}
+                    </View>
 
-                    </div>
+                    <View className="rounded-full bg-black/60 px-3 py-2">
+                        <Text className="text-xs font-semibold text-white">
+                            {formatDuration(liveDuration)}
+                        </Text>
+                    </View>
+                </View>
+            </View>
 
-                    {/* DURATION */}
+            {/* BOTTOM CONTROLS */}
+            <View className="absolute bottom-0 left-0 right-0 z-20 px-4 pt-12 pb-6 bg-black/70">
 
-                    <div className="px-3 py-2 rounded-full bg-black/50 backdrop-blur text-xs font-medium">
-
-                        {formatDuration(
-                            liveDuration
-                        )}
-
-                    </div>
-
-                </div>
-
-            </div>
-
-            {/* =====================================================
-                BOTTOM AREA
-            ===================================================== */}
-
-            <div className="absolute bottom-0 left-0 right-0 z-20 p-4 sm:p-6 bg-gradient-to-t from-black/90 via-black/50 to-transparent">
-
-                {/* =================================================
-                    DESCRIPTION
-                ================================================= */}
-
-                <div className="mb-5 max-w-2xl mx-auto">
-
+                {/* DESCRIPTION */}
+                <View className="mb-5">
                     {!editingDescription ? (
-                        <div className="flex items-start gap-3">
+                        <View className="flex-row items-start">
+                            <Text className="flex-1 text-sm leading-6 text-white">
+                                {description || "No description"}
+                            </Text>
 
-                            <div className="flex-1">
-
-                                <p className="text-sm sm:text-base leading-relaxed text-white/90">
-                                    {description ||
-                                        "No description"}
-                                </p>
-
-                            </div>
-
-                            <button
-                                type="button"
-                                onClick={(
-                                    e
-                                ) => {
-                                    e.stopPropagation();
-
-                                    startEditingDescription();
-                                }}
-                                className="
-                                    p-2
-                                    rounded-full
-                                    bg-white/10
-                                    hover:bg-white/20
-                                    transition
-                                "
-                                title="Edit description"
+                            <TouchableOpacity
+                                onPress={startEditingDescription}
+                                className="p-2 rounded-full bg-white/15 ml-3"
                             >
-                                <Pencil
-                                    size={16}
+                                <Ionicons
+                                    name="pencil"
+                                    size={17}
+                                    color="#ffffff"
                                 />
-                            </button>
-
-                        </div>
+                            </TouchableOpacity>
+                        </View>
                     ) : (
-                        <div className="flex items-end gap-2">
-
-                            <div className="flex-1">
-
-                                <textarea
-                                    value={
-                                        description
-                                    }
-                                    onChange={(
-                                        e
-                                    ) => {
-                                        if (
-                                            e.target
-                                                .value
-                                                .length <=
-                                            700
-                                        ) {
-                                            setDescription(
-                                                e.target
-                                                    .value
-                                            );
-                                        }
-                                    }}
-                                    rows={3}
-                                    maxLength={700}
-                                    className="
-                                        w-full
-                                        resize-none
-                                        rounded-xl
-                                        bg-black/50
-                                        border
-                                        border-white/10
-                                        px-4
-                                        py-3
-                                        text-sm
-                                        text-white
-                                        outline-none
-                                        focus:border-white/30
-                                    "
-                                    placeholder="Write a description..."
-                                />
-
-                                <div className="text-[10px] text-white/50 mt-1">
-                                    {
-                                        description.length
-                                    }
-                                    /700
-                                </div>
-
-                            </div>
-
-                            <button
-                                type="button"
-                                disabled={
-                                    savingDescription
+                        <View>
+                            <TextInput
+                                value={description}
+                                onChangeText={(value) =>
+                                    setDescription(value.slice(0, 700))
                                 }
-                                onClick={(
-                                    e
-                                ) => {
-                                    e.stopPropagation();
+                                maxLength={700}
+                                multiline
+                                textAlignVertical="top"
+                                placeholder="Write a description..."
+                                placeholderTextColor="#9ca3af"
+                                className="rounded-xl bg-white/10 border border-white/20 px-4 py-3 text-sm text-white min-h-[90px]"
+                            />
 
-                                    saveDescription();
-                                }}
-                                className="
-                                    p-2
-                                    rounded-full
-                                    bg-green-600
-                                    hover:bg-green-700
-                                    disabled:opacity-50
-                                    transition
-                                "
-                                title="Save"
-                            >
-                                {savingDescription ? (
-                                    <Loader2
-                                        size={16}
-                                        className="animate-spin"
-                                    />
-                                ) : (
-                                    <Check
-                                        size={16}
-                                    />
-                                )}
-                            </button>
+                            <View className="flex-row items-center justify-between mt-2">
+                                <Text className="text-xs text-white/50">
+                                    {description.length}/700
+                                </Text>
 
-                            <button
-                                type="button"
-                                disabled={
-                                    savingDescription
-                                }
-                                onClick={(
-                                    e
-                                ) => {
-                                    e.stopPropagation();
+                                <View className="flex-row gap-3">
+                                    <TouchableOpacity
+                                        onPress={cancelEditingDescription}
+                                        disabled={savingDescription}
+                                        className="p-2 rounded-full bg-white/15"
+                                    >
+                                        <Ionicons
+                                            name="close"
+                                            size={19}
+                                            color="#ffffff"
+                                        />
+                                    </TouchableOpacity>
 
-                                    cancelEditingDescription();
-                                }}
-                                className="
-                                    p-2
-                                    rounded-full
-                                    bg-white/10
-                                    hover:bg-white/20
-                                    disabled:opacity-50
-                                    transition
-                                "
-                                title="Cancel"
-                            >
-                                <X
-                                    size={16}
-                                />
-                            </button>
-
-                        </div>
+                                    <TouchableOpacity
+                                        onPress={saveDescription}
+                                        disabled={savingDescription}
+                                        className="p-2 rounded-full bg-green-600"
+                                    >
+                                        {savingDescription ? (
+                                            <ActivityIndicator
+                                                size="small"
+                                                color="#ffffff"
+                                            />
+                                        ) : (
+                                            <Ionicons
+                                                name="checkmark"
+                                                size={19}
+                                                color="#ffffff"
+                                            />
+                                        )}
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </View>
                     )}
+                </View>
 
-                </div>
+                {/* MAIN CONTROLS */}
+                <View className="flex-row flex-wrap items-center justify-center gap-3">
 
-                {/* =====================================================
-                    CONTROLS
-                ===================================================== */}
-
-                <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
-
-                    {/* MIC */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            toggleMicrophone();
-                        }}
-                        className={`
-                            w-12
-                            h-12
-                            rounded-full
-                            flex
-                            items-center
-                            justify-center
-                            transition
-                            ${
-                                micEnabled
-                                    ? "bg-white/15 hover:bg-white/25"
-                                    : "bg-red-600 hover:bg-red-700"
-                            }
-                        `}
-                        title={
-                            micEnabled
-                                ? "Mute microphone"
-                                : "Unmute microphone"
-                        }
-                    >
-                        {micEnabled ? (
-                            <Mic
-                                size={21}
-                            />
-                        ) : (
-                            <MicOff
-                                size={21}
-                            />
-                        )}
-                    </button>
-
-                    {/* PAUSE VIDEO */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            togglePauseVideo();
-                        }}
-                        className={`
-                            w-12
-                            h-12
-                            rounded-full
-                            flex
-                            items-center
-                            justify-center
-                            transition
-                            ${
-                                videoPaused
-                                    ? "bg-green-600 hover:bg-green-700"
-                                    : "bg-white/15 hover:bg-white/25"
-                            }
-                        `}
-                        title={
-                            videoPaused
-                                ? "Resume video"
-                                : "Pause video"
-                        }
-                    >
-                        {videoPaused ? (
-                            <Play
-                                size={21}
-                            />
-                        ) : (
-                            <Pause
-                                size={21}
-                            />
-                        )}
-                    </button>
-
-                    {/* CAMERA ON / OFF */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            toggleCamera();
-                        }}
-                        className={`
-                            w-12
-                            h-12
-                            rounded-full
-                            flex
-                            items-center
-                            justify-center
-                            transition
-                            ${
-                                cameraEnabled
-                                    ? "bg-white/15 hover:bg-white/25"
-                                    : "bg-red-600 hover:bg-red-700"
-                            }
-                        `}
-                        title={
-                            cameraEnabled
-                                ? "Turn camera off"
-                                : "Turn camera on"
-                        }
-                    >
-                        {cameraEnabled ? (
-                            <Video
-                                size={21}
-                            />
-                        ) : (
-                            <VideoOff
-                                size={21}
-                            />
-                        )}
-                    </button>
-
-                    {/* FRONT CAMERA */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            selectCamera(
-                                "user"
-                            );
-                        }}
-                        disabled={
-                            isLargeScreen ||
-                            !connected ||
-                            videoPaused ||
-                            !cameraEnabled ||
-                            cameraLoading
-                        }
-                        className="
-                            h-12
-                            px-4
-                            rounded-full
-                            bg-white/15
-                            hover:bg-white/25
-                            disabled:opacity-40
-                            flex
-                            items-center
-                            justify-center
-                            transition
-                            text-sm
-                            font-medium
-                        "
-                        title="Front camera"
-                    >
-                        Front
-                    </button>
-
-                    {/* BACK CAMERA */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            selectCamera(
-                                "environment"
-                            );
-                        }}
-                        disabled={
-                            isLargeScreen ||
-                            !connected ||
-                            videoPaused ||
-                            !cameraEnabled ||
-                            cameraLoading
-                        }
-                        className="
-                            h-12
-                            px-4
-                            rounded-full
-                            bg-white/15
-                            hover:bg-white/25
-                            disabled:opacity-40
-                            flex
-                            items-center
-                            justify-center
-                            transition
-                            text-sm
-                            font-medium
-                        "
-                        title="Back camera"
-                    >
-                        Back
-                    </button>
-
-                    {/* END LIVE */}
-
-                    <button
-                        type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-
-                            setShowEndModal(
-                                true
-                            );
-                        }}
-                        disabled={
-                            ending ||
-                            ended
-                        }
-                        className="
-                            px-4
-                            h-12
-                            rounded-full
-                            bg-red-600
-                            hover:bg-red-700
-                            disabled:opacity-50
-                            font-semibold
-                            text-sm
-                            transition
-                        "
-                    >
-                        End Live
-                    </button>
-
-                </div>
-
-                {/* =====================================================
-                    SAFETY
-                ===================================================== */}
-
-                <div className="flex items-center justify-center gap-2 mt-4 text-[11px] text-white/50">
-
-                    <ShieldCheck
-                        size={13}
+                    {/* MICROPHONE */}
+                    <ControlButton
+                        icon={micEnabled ? "mic" : "mic-off"}
+                        active={!micEnabled}
+                        onPress={toggleMicrophone}
+                        disabled={!connected}
                     />
 
-                    Your live session is protected.
+                    {/* PAUSE VIDEO */}
+                    <ControlButton
+                        icon={videoPaused ? "play" : "pause"}
+                        active={videoPaused}
+                        onPress={togglePauseVideo}
+                        disabled={!connected || !cameraEnabled}
+                    />
 
-                </div>
+                    {/* CAMERA */}
+                    <ControlButton
+                        icon={cameraEnabled ? "videocam" : "videocam-off"}
+                        active={!cameraEnabled}
+                        onPress={toggleCamera}
+                        disabled={!connected}
+                    />
 
-            </div>
+                    {/* FRONT CAMERA */}
+                    <TouchableOpacity
+                        onPress={() => selectCamera("user")}
+                        disabled={
+                            !connected ||
+                            videoPaused ||
+                            !cameraEnabled ||
+                            cameraLoading
+                        }
+                        className="h-12 px-4 rounded-full bg-white/15 items-center justify-center"
+                        style={{
+                            opacity: cameraLoading ? 0.4 : 1,
+                        }}
+                    >
+                        <Text className="text-white text-sm font-semibold">
+                            Front
+                        </Text>
+                    </TouchableOpacity>
 
-            {/* =====================================================
-                CONNECTING
-            ===================================================== */}
+                    {/* BACK CAMERA */}
+                    <TouchableOpacity
+                        onPress={() => selectCamera("environment")}
+                        disabled={
+                            !connected ||
+                            videoPaused ||
+                            !cameraEnabled ||
+                            cameraLoading
+                        }
+                        className="h-12 px-4 rounded-full bg-white/15 items-center justify-center"
+                        style={{
+                            opacity: cameraLoading ? 0.4 : 1,
+                        }}
+                    >
+                        <Text className="text-white text-sm font-semibold">
+                            Back
+                        </Text>
+                    </TouchableOpacity>
 
-            {connecting && (
-                <div className="absolute inset-0 z-40 bg-black/80 flex items-center justify-center">
+                    {/* END LIVE */}
+                    <TouchableOpacity
+                        onPress={() => setShowEndModal(true)}
+                        disabled={ending || ended}
+                        className="h-12 px-5 rounded-full bg-red-600 items-center justify-center"
+                    >
+                        <Text className="text-white font-bold text-sm">
+                            End Live
+                        </Text>
+                    </TouchableOpacity>
+                </View>
 
-                    <div className="text-center">
+                {/* SAFETY */}
+                <View className="flex-row items-center justify-center mt-4">
+                    <Ionicons
+                        name="shield-checkmark-outline"
+                        size={14}
+                        color="#9ca3af"
+                    />
 
-                        <Loader2
-                            size={42}
-                            className="animate-spin mx-auto mb-4"
-                        />
+                    <Text className="text-[11px] text-white/50 ml-2">
+                        Your live session is protected.
+                    </Text>
+                </View>
+            </View>
 
-                        <p className="font-semibold">
-                            Starting live
-                        </p>
+            {/* CONNECTING OVERLAY */}
+            {connecting && !connectionError && (
+                <View className="absolute inset-0 z-40 bg-black/85 items-center justify-center">
+                    <ActivityIndicator
+                        size="large"
+                        color="#ffffff"
+                    />
 
-                        <p className="text-sm text-white/60 mt-1">
-                            Connecting to LiveKit
-                        </p>
+                    <Text className="text-white font-bold mt-4">
+                        Starting live
+                    </Text>
 
-                    </div>
-
-                </div>
+                    <Text className="text-white/60 text-sm mt-1">
+                        Connecting to LiveKit
+                    </Text>
+                </View>
             )}
 
-            {/* =====================================================
-                END MODAL
-            ===================================================== */}
-
+            {/* END LIVE CONFIRMATION */}
             {showEndModal && (
-                <div
-                    className="
-                        absolute
-                        inset-0
-                        z-50
-                        bg-black/70
-                        flex
-                        items-center
-                        justify-center
-                        p-4
-                    "
-                    onClick={(e) => {
-                        e.stopPropagation();
-                    }}
-                >
+                <View className="absolute inset-0 z-50 bg-black/75 items-center justify-center px-5">
+                    <View className="w-full max-w-sm rounded-3xl bg-white p-6">
 
-                    <div className="
-                        w-full
-                        max-w-sm
-                        bg-[var(--bg-color,#fff)]
-                        text-[var(--text-color,#000)]
-                        rounded-2xl
-                        p-6
-                        shadow-2xl
-                    ">
+                        <View className="items-center">
+                            <View className="w-14 h-14 rounded-full bg-red-100 items-center justify-center">
+                                <Ionicons
+                                    name="stop-circle-outline"
+                                    size={30}
+                                    color="#dc2626"
+                                />
+                            </View>
 
-                        <h3 className="text-lg font-semibold text-center">
-                            End live session?
-                        </h3>
+                            <Text className="text-lg font-bold text-gray-900 mt-4">
+                                End live session?
+                            </Text>
 
-                        <p className="text-sm opacity-70 text-center mt-2">
-                            Your live recording
-                            will be processed
-                            after the session
-                            ends.
-                        </p>
+                            <Text className="text-sm text-gray-500 text-center mt-2 leading-5">
+                                Your live recording will be processed after the session ends.
+                            </Text>
+                        </View>
 
                         {recording && (
-                            <div className="
-                                mt-4
-                                flex
-                                items-center
-                                justify-center
-                                gap-2
-                                text-xs
-                                text-green-600
-                            ">
-                                <Radio
-                                    size={14}
+                            <View className="flex-row items-center justify-center mt-4">
+                                <Ionicons
+                                    name="radio"
+                                    size={15}
+                                    color="#16a34a"
                                 />
 
-                                Recording is active
-                            </div>
+                                <Text className="text-xs text-green-600 ml-2">
+                                    Recording is active
+                                </Text>
+                            </View>
                         )}
 
-                        <div className="flex gap-3 mt-6">
-
-                            <button
-                                type="button"
-                                disabled={
-                                    ending
-                                }
-                                onClick={() =>
-                                    setShowEndModal(
-                                        false
-                                    )
-                                }
-                                className="
-                                    flex-1
-                                    py-3
-                                    rounded-xl
-                                    bg-black/10
-                                    hover:bg-black/20
-                                    disabled:opacity-50
-                                "
+                        <View className="flex-row gap-3 mt-6">
+                            <TouchableOpacity
+                                onPress={() => setShowEndModal(false)}
+                                disabled={ending}
+                                className="flex-1 rounded-xl bg-gray-100 py-3 items-center"
                             >
-                                Cancel
-                            </button>
+                                <Text className="font-semibold text-gray-700">
+                                    Cancel
+                                </Text>
+                            </TouchableOpacity>
 
-                            <button
-                                type="button"
-                                disabled={
-                                    ending
-                                }
-                                onClick={
-                                    endLive
-                                }
-                                className="
-                                    flex-1
-                                    py-3
-                                    rounded-xl
-                                    bg-red-600
-                                    text-white
-                                    hover:bg-red-700
-                                    disabled:opacity-50
-                                    flex
-                                    items-center
-                                    justify-center
-                                    gap-2
-                                "
+                            <TouchableOpacity
+                                onPress={endLive}
+                                disabled={ending}
+                                className="flex-1 rounded-xl bg-red-600 py-3 items-center justify-center"
                             >
                                 {ending ? (
-                                    <>
-                                        <Loader2
-                                            size={17}
-                                            className="animate-spin"
-                                        />
-
-                                        Ending
-                                    </>
+                                    <ActivityIndicator
+                                        size="small"
+                                        color="#ffffff"
+                                    />
                                 ) : (
-                                    "End Live"
+                                    <Text className="font-bold text-white">
+                                        End Live
+                                    </Text>
                                 )}
-                            </button>
-
-                        </div>
-
-                    </div>
-
-                </div>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
             )}
+        </View>
+    );
+}
 
-        </div>
+function ControlButton({
+    icon,
+    active,
+    onPress,
+    disabled,
+}) {
+    return (
+        <TouchableOpacity
+            onPress={onPress}
+            disabled={disabled}
+            activeOpacity={0.8}
+            className={`w-12 h-12 rounded-full items-center justify-center ${
+                active ? "bg-red-600" : "bg-white/15"
+            }`}
+            style={{
+                opacity: disabled ? 0.4 : 1,
+            }}
+        >
+            <Ionicons
+                name={icon}
+                size={21}
+                color="#ffffff"
+            />
+        </TouchableOpacity>
     );
 }

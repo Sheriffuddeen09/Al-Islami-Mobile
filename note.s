@@ -10,6 +10,10 @@ change this to react native  and use tailwind
 * online
 * advertisement
 * exam
+* job
+* layout
+* live
+* meeting
 
 
 npm install @jitsi/react-native-sdk --force

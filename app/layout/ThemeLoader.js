@@ -1,214 +1,166 @@
-import { useEffect } from "react";
+
+import React, {
+    createContext,
+    useCallback,
+    useContext,
+    useEffect,
+    useMemo,
+    useState,
+} from "react";
+
+import { useColorScheme } from "react-native";
 import api from "../Api/axios";
 
-const primaryThemes = [
-  {
-    id: "white",
-    color: "#FFFFFF",
-  },
-  {
-    id: "black",
-    color: "#0b141a",
-  },
-  {
-    id: "gray",
-    color: "#202c33",
-  },
-  {
-    id: "blue",
-    color: "#f5f5f5",
-  },
-  {
-    id: "skyblue",
-    color: "#3B82F6",
-  },
-  {
-    id: "green",
-    color: "#22C55E",
-  },
-  {
-    id: "purple",
-    color: "#A855F7",
-  },
-  {
-    id: "orange",
-    color: "#F97316",
-  },
-  {
-    id: "pink",
-    color: "#EC4899",
-  },
+export const primaryThemes = [
+    { id: "white", color: "#FFFFFF" },
+    { id: "black", color: "#0b141a" },
+    { id: "gray", color: "#202c33" },
+    { id: "blue", color: "#f5f5f5" },
+    { id: "skyblue", color: "#3B82F6" },
+    { id: "green", color: "#22C55E" },
+    { id: "purple", color: "#A855F7" },
+    { id: "orange", color: "#F97316" },
+    { id: "pink", color: "#EC4899" },
 ];
 
-const textThemes = [
-  {
-    id: "auto",
-    color:
-      "linear-gradient(135deg,#000,#fff)",
-  },
-  {
-    id: "white",
-    color: "#FFFFFF",
-  },
-  {
-    id: "black",
-    color: "#000000",
-  },
-  {
-    id: "gray",
-    color: "#202c33",
-  },
-  {
-    id: "blueText",
-    color: "#3B82F6",
-  },
-  {
-    id: "greenText",
-    color: "#22C55E",
-  },
-  {
-    id: "purpleText",
-    color: "#A855F7",
-  },
-  {
-    id: "orangeText",
-    color: "#F97316",
-  },
-  {
-    id: "pinkText",
-    color: "#EC4899",
-  },
+export const textThemes = [
+    { id: "auto", color: "auto" },
+    { id: "white", color: "#FFFFFF" },
+    { id: "black", color: "#000000" },
+    { id: "gray", color: "#202c33" },
+    { id: "blueText", color: "#3B82F6" },
+    { id: "greenText", color: "#22C55E" },
+    { id: "purpleText", color: "#A855F7" },
+    { id: "orangeText", color: "#F97316" },
+    { id: "pinkText", color: "#EC4899" },
 ];
 
-export default function ThemeLoader() {
+const ThemeContext = createContext(null);
 
-  const applyTheme = (
-    mode,
-    themeId,
-    textColorId
-  ) => {
-
-    // MODE
-    if (mode === "dark") {
-
-      document.documentElement.classList.add(
-        "dark"
-      );
-
-    } else {
-
-      document.documentElement.classList.remove(
-        "dark"
-      );
-    }
-
-    // PRIMARY COLOR
+const getThemeColors = (mode, themeId, textColorId) => {
     const currentTheme =
-      primaryThemes.find(
-        t => t.id === themeId
-      );
+        primaryThemes.find((theme) => theme.id === themeId);
 
-    if (currentTheme) {
-
-      document.documentElement.style.setProperty(
-        "--primary-color",
-        currentTheme.color
-      );
-    }
-
-    // TEXT COLOR
     const currentText =
-      textThemes.find(
-        t => t.id === textColorId
-      );
+        textThemes.find((theme) => theme.id === textColorId);
 
-    let finalTextColor =
-      "#000000";
+    const isDark = mode === "dark";
 
-    if (
-      textColorId === "auto"
-    ) {
+    let finalTextColor = isDark ? "#FFFFFF" : "#000000";
 
-      finalTextColor =
-        mode === "dark"
-          ? "#FFFFFF"
-          : "#000000";
-
-    } else if (
-      currentText
-    ) {
-
-      finalTextColor =
-        currentText.color;
+    if (textColorId === "auto") {
+        finalTextColor = isDark ? "#FFFFFF" : "#000000";
+    } else if (currentText) {
+        finalTextColor = currentText.color;
     }
 
-    document.documentElement.style.setProperty(
-      "--text-color",
-      finalTextColor
+    return {
+        mode,
+        themeId,
+        textColorId,
+        isDark,
+
+        primaryColor: currentTheme?.color || "#f5f5f5",
+        textColor: finalTextColor,
+
+        backgroundColor: isDark ? "#17191c" : "#ffffff",
+        cardColor: isDark ? "#17191c" : "#f5f5f5",
+
+        borderColor: isDark ? "#374151" : "#e5e7eb",
+        secondaryTextColor: isDark ? "#9ca3af" : "#6b7280",
+        inputColor: isDark ? "#202c33" : "#f9fafb",
+    };
+};
+
+export function ThemeProvider({ children }) {
+    const systemColorScheme = useColorScheme();
+
+    const [theme, setTheme] = useState(() =>
+        getThemeColors("light", "blue", "auto")
     );
 
-    // BG COLOR
-    document.documentElement.style.setProperty(
-      "--bg-color",
-      mode === "dark"
-        ? "#17191c"
-        : "#ffffff"
-    );
+    const [themeLoading, setThemeLoading] = useState(true);
 
-    // CARD COLOR
-    document.documentElement.style.setProperty(
-      "--primary-color",
-      mode === "dark"
-        ? "#17191c"
-        : "#f5f5f5"
-    );
-  };
-
-  useEffect(() => {
-
-    const loadTheme =
-      async () => {
-
-        try {
-
-          // FETCH USER
-          const res =
-            await api.get(
-              "/api/theme"
+    const applyTheme = useCallback(
+        (mode, themeId, textColorId) => {
+            const nextTheme = getThemeColors(
+                mode || "light",
+                themeId || "blue",
+                textColorId || "auto"
             );
 
-          const user =
-            res.data;
+            setTheme(nextTheme);
+            return nextTheme;
+        },
+        []
+    );
 
-          // GET FROM DATABASE
-          const mode =
-            user.theme_mode ||
-            "light";
+    const loadTheme = useCallback(async () => {
+        try {
+            const res = await api.get("/api/theme");
 
-          const theme =
-            user.theme_color ||
-            "blue";
+            const user = res.data || {};
 
-          const textColor =
-            user.text_color ||
-            "auto";
+            const mode = user.theme_mode || "light";
+            const themeId = user.theme_color || "blue";
+            const textColorId = user.text_color || "auto";
 
-          // APPLY
-          applyTheme(
-            mode,
-            theme,
-            textColor
-          );
-
+            applyTheme(mode, themeId, textColorId);
         } catch (error) {
-
-          console.log(error);
+            console.log(
+                "THEME LOAD ERROR:",
+                error.response?.data || error.message
+            );
+        } finally {
+            setThemeLoading(false);
         }
-      };
+    }, [applyTheme]);
 
-    loadTheme();
+    useEffect(() => {
+        loadTheme();
+    }, [loadTheme]);
 
-  }, []);
+    // Update the theme after the user changes their preferences.
+    const updateTheme = useCallback(
+        (mode, themeId, textColorId) => {
+            return applyTheme(mode, themeId, textColorId);
+        },
+        [applyTheme]
+    );
 
-  return null;
+    const value = useMemo(
+        () => ({
+            ...theme,
+            themeLoading,
+            loadTheme,
+            updateTheme,
+            setTheme,
+        }),
+        [theme, themeLoading, loadTheme, updateTheme]
+    );
+
+    return (
+        <ThemeContext.Provider value={value}>
+            {children}
+        </ThemeContext.Provider>
+    );
+}
+
+export function useTheme() {
+    const context = useContext(ThemeContext);
+
+    if (!context) {
+        throw new Error(
+            "useTheme must be used inside ThemeProvider"
+        );
+    }
+
+    return context;
+}
+
+// Optional compatibility export if your app previously rendered <ThemeLoader />.
+export default function ThemeLoader() {
+    const { themeLoading } = useTheme();
+
+    return null;
 }

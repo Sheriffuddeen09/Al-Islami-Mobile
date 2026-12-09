@@ -1,1288 +1,1167 @@
-import { useEffect, useState, useRef } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom' 
-import {Bell, BookTemplateIcon, Briefcase,
-    Search,
-    PlusCircle,
-    ClipboardList, EggFried, Home, LayoutDashboard, MessageCircleIcon, PlaySquare, User2, Workflow, 
-    ChevronDown,
-    Smartphone, Download, X ,
-    AlertCircle,
-    CarFront} from "lucide-react";
-import { useAuth } from './AuthProvider';
-import { linkList, islamicApps } from '../pages/homepageComponent/LinkDataHeader';
-import SearchUser from './SearchUser';
-import ChatPage from '../chat/chatbox/Chatpage';
-import CreateAdvertisementModal from '../advertisement/CreateAdvertisementModal';
-import CreateJobModal from '../job/CreateJobModal';
-import api from '../Api/axios';
-import useApplicationNotification from '../job/useApplicationNotification';
-import toast from 'react-hot-toast';
-import ReelViewerModal from '../pages/reel/ReelViewerModal';
-import { createPortal } from "react-dom";
+
+import React, { useEffect, useState } from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    ScrollView,
+    TouchableOpacity,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    Linking,
+    StatusBar,
+} from "react-native";
+
+import {
+    Ionicons,
+    MaterialCommunityIcons,
+    Feather,
+} from "@expo/vector-icons";
+
+import { useNavigation, useRoute } from "@react-navigation/native";
+
+import { useAuth } from "./AuthProvider";
+
+import { linkList, islamicApps } from "../pages/homepageComponent/LinkDataHeader";
+
+import SearchUser from "./SearchUser";
+import ChatPage from "../chat/chatbox/Chatpage";
+import CreateAdvertisementModal from "../advertisement/CreateAdvertisementModal";
+import CreateJobModal from "../job/CreateJobModal";
+import ReelViewerModal from "../pages/reel/ReelViewerModal";
+
+import api from "../Api/axios";
+import useApplicationNotification from "../job/useApplicationNotification";
 
 
-function Navbar({messageOpen, activeChat, setActiveChat,
-  chats, setChats, handleMessageOpenHeader, unreadCount,  friendCount, homeCount, reelCount,
-  handleFriendClick, handleHomeClick, handleReelClick, handleMessageClick,
-  handleNotification, unreadNotification, messagesMap, setMessagesMap, setUiMode, uiMode, togglePopup,
-  showSettings, setShowSettings, setMessages, incomingCall, setIncomingCall, callMode, setCallMode,
-  showAdvertisement, setShowAdvertisement, showJobCreate, setShowJobCreate,
-  meetingData, setMeetingData, setShow, jobProfile, handleVideoClick, videoCount,
-  reelUsers, openUserReels,
-  sending, setSending, closeViewer, nextReel, 
-  previousReel, selectedReel, selectedUser,
-  markReelViewed, open, setOpen, openReport,
-  setOpenReport, showImagePicker, setShowImagePicker,
-  messageOpenShare, setMessageOpenShare, shares,
-  setShares, setMyReels, setReelUsers,
-  selectedReelIndex, selectedUserIndex,
-  setMediaIndex,
-  mediaIndex, setProgress, progress, setMessage,
-  message, setReaction, reaction, setShowOptions, showOptions, handleReelCreated,
-  loadingChats, fetchChats }) {
-
-      const [menu, setMenu] = useState(false)
-      const homepage = useLocation().pathname
-      
-      const { isLoggedin, user } = useAuth()
-      const [showProfileRequiredModal, setShowProfileRequiredModal] = useState(false);
-      const [showApp, setShowApp] = useState(false);
-      const navigate = useNavigate()
-
-      const {
-            applicationCount,
-            markApplicationsAsRead
-        } = useApplicationNotification();
+const API_URL = "http://127.0.0.1:8000";
 
 
-  const [showAppDownload, setShowAppDownload] = useState(false);
-  const [seeMoreApps, setSeeMoreApps] = useState(false);
-  const authUser = useAuth()
+export default function Navbar({
+    messageOpen,
+    activeChat,
+    setActiveChat,
+    chats,
+    setChats,
+    handleMessageOpenHeader,
+    unreadCount,
+    friendCount,
+    homeCount,
+    reelCount,
+    handleFriendClick,
+    handleHomeClick,
+    handleReelClick,
+    handleMessageClick,
+    handleNotification,
+    unreadNotification,
+    messagesMap,
+    setMessagesMap,
+    setUiMode,
+    uiMode,
+    togglePopup,
+    showSettings,
+    setShowSettings,
+    setMessages,
+    incomingCall,
+    setIncomingCall,
+    callMode,
+    setCallMode,
+    showAdvertisement,
+    setShowAdvertisement,
+    showJobCreate,
+    setShowJobCreate,
+    meetingData,
+    setMeetingData,
+    setShow,
+    jobProfile,
+    handleVideoClick,
+    videoCount,
+    reelUsers,
+    openUserReels,
+    sending,
+    setSending,
+    closeViewer,
+    nextReel,
+    previousReel,
+    selectedReel,
+    selectedUser,
+    markReelViewed,
+    open,
+    setOpen,
+    openReport,
+    setOpenReport,
+    showImagePicker,
+    setShowImagePicker,
+    messageOpenShare,
+    setMessageOpenShare,
+    shares,
+    setShares,
+    setMyReels,
+    setReelUsers,
+    selectedReelIndex,
+    selectedUserIndex,
+    setMediaIndex,
+    mediaIndex,
+    setProgress,
+    progress,
+    setMessage,
+    message,
+    setReaction,
+    reaction,
+    setShowOptions,
+    showOptions,
+    handleReelCreated,
+    loadingChats,
+    fetchChats,
+}) {
+    const navigation = useNavigation();
+    const route = useRoute();
+
+    const { user, isLoggedin } = useAuth();
+
+    const [menu, setMenu] = useState(false);
+    const [showProfileRequiredModal, setShowProfileRequiredModal] = useState(false);
+    const [showApp, setShowApp] = useState(false);
+    const [showAppDownload, setShowAppDownload] = useState(false);
+    const [seeMoreApps, setSeeMoreApps] = useState(false);
+
+    const [reelVideos, setReelVideos] = useState([]);
+    const [reelsLoading, setReelsLoading] = useState(true);
+
+    const {
+        applicationCount,
+        markApplicationsAsRead,
+    } = useApplicationNotification();
 
 
-        const [reelVideos, setReelVideos] = useState([]);
-        const [reelsLoading, setReelsLoading] = useState(true);
+    // --------------------------------------------------
+    // Navigation helper
+    // --------------------------------------------------
 
-        useEffect(() => {
-            const fetchReelVideos = async () => {
-                try {
-                    const response = await api.get("/api/reels-get");
+    const navigateTo = (path) => {
+        setMenu(false);
 
-                    const reels = Array.isArray(response.data?.posts)
-                        ? response.data.posts.filter(
-                            reel => reel?.post_type === "reel"
-                        )
-                        : [];
+        if (!path) return;
 
-                    setReelVideos(reels);
-                } catch (error) {
-                    console.error(
-                        "REEL LOAD ERROR:",
-                        error.response?.data || error
-                    );
-                } finally {
-                    setReelsLoading(false);
-                }
-            };
+        const routes = {
+            "/": "Home",
+            "/friend": "Friend",
+            "/notifications": "Notifications",
+            "/online-sale": "OnlineSale",
+            "/admin/dashboard": "AdminDashboard",
+            "/student/dashboard": "StudentDashboard",
+            "/job-finder": "JobFinder",
+            "/applicate/job-create": "JobCreatorApplications",
+            "/applicate/job-finder": "JobFinderApplications",
+        };
 
-            fetchReelVideos();
-        }, []);
+        // Reel route
+        if (path.startsWith("/reel/video/")) {
+            const id = path.split("/").pop();
 
-    
-    
-    const filteredLinks = linkList.filter((item) => {
-    if (item.admin_choice && item.admin_choice !== authUser?.admin_choice) {
-        return false;
-    }
+            navigation.navigate("ReelVideo", {
+                id,
+            });
 
-    return true;
-});
-
-
-const [showHeader, setShowHeader] = useState(true);
-
-const lastScrollY = useRef(0);
-const scrollTimeout = useRef(null);
-
-useEffect(() => {
-    const handleScroll = () => {
-        const currentScrollY = window.scrollY;
-
-        // Always show header at the top
-        if (currentScrollY <= 10) {
-            setShowHeader(true);
-            lastScrollY.current = currentScrollY;
             return;
         }
 
-        // Scrolling down
-        if (currentScrollY > lastScrollY.current) {
-            setShowHeader(false);
+        const screenName = routes[path];
+
+        if (screenName) {
+            navigation.navigate(screenName);
+        } else {
+            // Add additional paths to the routes object
+            console.warn("No React Navigation screen configured for:", path);
         }
-
-        // Scrolling up
-        if (currentScrollY < lastScrollY.current) {
-            setShowHeader(true);
-        }
-
-        lastScrollY.current = currentScrollY;
-
-        // If user stops scrolling, show header
-        clearTimeout(scrollTimeout.current);
-
-        scrollTimeout.current = setTimeout(() => {
-            setShowHeader(true);
-        }, 500);
     };
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
 
-    return () => {
-        window.removeEventListener("scroll", handleScroll);
-        clearTimeout(scrollTimeout.current);
-    };
-}, []);
-   
-    const dashboardLink =
-    user?.role === "admin" ? "/admin/dashboard" : "/student/dashboard";
+    // --------------------------------------------------
+    // Fetch reels
+    // --------------------------------------------------
 
-// login
+    useEffect(() => {
+        let mounted = true;
 
-    const check = (
-        <div className='relative'>
-        <Link
-          to={dashboardLink}
-          className="bg-gray-800 uppercase text-2xl font-bold text-white px-2 w-10 h-10 py-2 rounded-full  hover:bg-gray-900"
-        >
-          {user?.first_name[0]}{user?.last_name[0]}
-          
-        </Link>
-       
-        </div>
-    );
+        const fetchReelVideos = async () => {
+            try {
+                const response = await api.get("/api/reels-get");
 
-    const checkMobile = (
-        <div className='flex flex-row bg-gray-900 h-24 md:h-32 justify-between items-center p-3 rounded-lg'>
-          <div className='inline-flex gap-2 md:gap-4 items-start'>
-          <Link
-            to={dashboardLink}
-            className="bg-gray-800 uppercase text-4xl uppercase font-bold text-white px-2 w-16 h-16 py-2 rounded-full  hover:bg-gray-900"
-          >
-            {user?.first_name[0]}{user?.last_name[0]}
-            
-          </Link>
-          <div>
+                const reels = Array.isArray(response.data?.posts)
+                    ? response.data.posts.filter(
+                        reel => reel?.post_type === "reel"
+                    )
+                    : [];
 
-          <p className='text-white uppercase text-xl font-bold uppercase whitespace-wrap'>{user?.first_name} • {user?.last_name}</p>
-         <Link to={dashboardLink} className='inline-flex items-center md:mt-1 text-white mt-2 rounded gap-1
-          font-bold text-sm md:text-xl'>
-              <LayoutDashboard width={18}/> Dashboard
-          </Link>
-          </div>
-          </div>
-        </div>
-    );
+                if (mounted) {
+                    setReelVideos(reels);
+                }
+            } catch (error) {
+                console.error(
+                    "REEL LOAD ERROR:",
+                    error.response?.data || error
+                );
+            } finally {
+                if (mounted) {
+                    setReelsLoading(false);
+                }
+            }
+        };
 
-   
+        fetchReelVideos();
+
+        return () => {
+            mounted = false;
+        };
+    }, []);
 
 
-    const handlemenu = () => {
-      setMenu(!menu)
-  }
+    // --------------------------------------------------
+    // Filter header links
+    // --------------------------------------------------
 
-    return (
-      <>
-       <header
-            className={`
-                fixed top-0 left-0 w-full
-                z-50
-                bg-white
-                border-b
-                shadow
-                px-1
-                sm:py-2
-                py-2
-                -mb-12 lg:mb-0
-                transition-transform
-                duration-300
-                ease-in-out
-                ${showHeader ? "translate-y-0" : "-translate-y-full"}
-            `}
-        >
-          
-{/*  */}
-          <nav className='flex flex-row justify-between items-center lg:mx-7'>
-                     <div className='hidden sm:block'>
-                        <div className='inline-flex items-center gap-6'>
-                          <Link to={'/'}>
-                          <img className='' src="/images/favicon.png" alt='logo' width={120} height={80}/>
-                          </Link>
-          
-                          <div className="lg:block hidden">
-                          <SearchUser  />
-                        </div>
-                        </div>
-                        </div>
-                      <div className=''> 
-                        <div className='sm:gap-6 gap-4 font-bold inline-flex '> 
-                        
-                          <Link
-                          to="/"
-                          onClick={() => {handleHomeClick(); togglePopup()}}
-                          className={`${
-                            homepage === "/" && !messageOpen
-                              ? "text-blue-600"
-                              : "text-gray-600 hover:text-gray-800"
-                          }
-                          sm:text-[13px] text-[8px]
-                          rounded lg:p-2 px-1 py-2
-                          flex flex-col items-center gap-1 relative`}
-                        >
-                          <Home />
-          
-                          {homeCount > 0 && (
-                            <span className="absolute top-5 right-1 bg-red-500 text-white
-                            text-[10px] px-1.5 rounded-full">
-                              {homeCount > 15 ? "15+" : homeCount}
-                            </span>
-                          )}
-          
-                          Home
-                        </Link>
-                          {/* Friend */}
-                          <Link
-                          to="/friend"
-                          onClick={() => {handleFriendClick(); togglePopup()}}
-                          className={`${
-                            homepage === "/friend" && !messageOpen
-                              ? "text-blue-600"
-                              : "text-gray-600 hover:text-gray-800"
-                          }
-                          sm:text-[13px] text-[8px]
-                          rounded lg:p-2 px-1 py-2
-                          flex flex-col items-center gap-1 relative`}
-                        >
-                          <EggFried />
-          
-                          {friendCount > 0 && (
-                            <span className="absolute top-5 right-1 bg-red-500
-                            text-white text-[10px] px-1.5 rounded-full">
-                              {friendCount}
-                            </span>
-                          )}
-          
-                          Friend
-                        </Link>
-                          {/* Message */}
-                           
-
-                           <button
-                            onClick={() => {handleMessageOpenHeader(); handleMessageClick(); togglePopup()}}
-                            className={`${
-                              messageOpen
-                                ? "text-blue-600"
-                                : "text-gray-600 hover:text-gray-800"
-                            } sm:text-[13px] text-[8px]
-                            rounded lg:p-2 px-1 py-2
-                            flex flex-col items-center gap-1 relative block sm:hidden`}
-                          >
-                            <MessageCircleIcon />
-          
-                            {/* ✅ Notification badge */}
-                            {unreadCount > 0 && (
-                              <span className="absolute top-5 right-1 bg-red-500 text-white 
-                              text-[10px] px-1.5 rounded-full">
-                                {unreadCount}
-                              </span>
-                            )}
-          
-                            Message
-                          </button>
-
-
-                          {/* Video Islami */}
-                    
-                
-                    <button
-                        type="button"
-                        onClick={() => {
-                            if (reelsLoading) {
-                                return;
-                            }
-
-                            if (!reelVideos.length) {
-                                toast.error("No reels available.");
-                                return;
-                            }
-
-                            const firstUnviewedReel = reelVideos.find(
-                                reel => reel?.has_viewed === false || reel?.viewed === false
-                            );
- 
-                            const reelToOpen =
-                                firstUnviewedReel || reelVideos[0];
-
-                            navigate(`/reel/video/${reelToOpen.id}`);
-
-                            handleReelClick?.();
-                            togglePopup()
-                        }}
-                        className={`${
-                            homepage === "/reel/video" && !messageOpen
-                                ? "text-blue-600"
-                                : "text-gray-600 hover:text-gray-800"
-                        }
-                        sm:text-[13px] text-[8px]
-                        rounded lg:p-2 px-1 py-2
-                        flex flex-col items-center gap-1 relative`}
-                    >
-                        <PlaySquare />
-
-                        {reelCount > 0 && (
-                            <span
-                                className="absolute top-4 right-2 bg-red-500 text-white
-                                text-[10px] px-1.5 rounded-full"
-                            >
-                                {reelCount > 15 ? "15+" : reelCount}
-                            </span>
-                        )}
-
-                        Reel Video
-                    </button>
-
-                         
-                         
-          
-                             {/* Notification */}
-                          <Link to={'/notifications'} 
-                          onClick={() => {handleNotification(); togglePopup()}}
-                          className={`${
-                            homepage === "/notifications" && !messageOpen
-                              ? "text-blue-600"
-                              : "text-gray-600 hover:text-gray-800"
-                          }
-                          sm:text-[13px] text-[8px]
-                          rounded lg:p-2 px-1 py-2
-                          flex flex-col items-center gap-1 relative`}> 
-                            
-                            <Bell />
-                             {unreadNotification > 0 && (
-                            <span className="absolute top-4 right-6 bg-red-500 text-white
-                            text-[10px] px-1.5 rounded-full">
-                              {unreadNotification}
-                            </span>
-                          )}
-                            Notification
-                          </Link>
-          
-
-                            <Link onClick={() => {togglePopup()}} to={'/online-sale'} className={`${homepage === '/online-sale' & !messageOpen ? 'text-blue-600 hover:text-b-500' : 'text-gray-600 hover:text-gray-800'} sm:text-[13px] text-[8px]  rounded lg:p-2 px-1 py-2 
-                            transition-all  duration-500 whitespace-nowrap ease-in-out cursor-pointer about flex-col flex items-center gap-1`}> 
-                            
-                            <BookTemplateIcon />
-                             Market 
-                          </Link>
-                         
-                      </div>
-                    </div>
-                      
-          <div className=''>
-                    <div className='flex gap-3 flex-row items-center font-bold'>
-                        <div className=' sm:block hidden'>
-                         <button
-                            onClick={() => {handleMessageOpenHeader(); handleMessageClick(); togglePopup()}}
-                            className={`${
-                              messageOpen
-                                ? "text-blue-600"
-                                : "text-gray-600 hover:text-gray-800"
-                            } sm:text-[13px] text-[8px]
-                            rounded lg:p-2 px-1 py-2
-                            flex flex-col items-center gap-1 relative`}
-                          >
-                            <MessageCircleIcon />
-          
-                            {/* ✅ Notification badge */}
-                            {unreadCount > 0 && (
-                              <span className="absolute top-5 right-1 bg-red-500 text-white 
-                              text-[10px] px-1.5 rounded-full">
-                                {unreadCount}
-                              </span>
-                            )}
-          
-                            Message
-                          </button>
-                     </div>
-                            
-                            <div className='hidden lg:block'>
-                             {jobProfile?.type &&
-              jobProfile && (
-                  <Link
-                    onClick={() => {togglePopup(); markApplicationsAsRead()}}
-                    to={
-                        jobProfile?.type === "creator"
-                            ? "/applicate/job-create"
-                            : "/applicate/job-finder"
-                    } 
-                    className={`${
-                        homepage ===
-                            (jobProfile?.type === "creator"
-                                ? "/applicate/job-create"
-                                : "/applicate/job-finder") &&
-                        !messageOpen
-                            ? "text-blue-600 hover:text-blue-500"
-                            : "text-gray-600 hover:text-gray-800"
-                    }
-                    sm:text-[13px]
-                    text-[8px]
-                    rounded
-                    lg:p-2
-                    px-1
-                    py-2
-                    transition-all
-                    duration-500
-                    whitespace-nowrap
-                    ease-in-out
-                    cursor-pointer
-                    about
-                    flex
-                    flex-col
-                    items-center
-                    gap-1
-                    relative`}
-                >
-                    
-                    {/* ICON + COUNT */}
-
-                    <div className="relative">
-
-                        {jobProfile?.type === "creator" ? (
-                            <ClipboardList size={22} />
-                        ) : (
-                            <Workflow size={22} />
-                        )}
-
-                        {jobProfile?.type === "creator" &&
-                            applicationCount > 0 && (
-
-                            <span
-                                className="
-                                    absolute
-                                    -top-2
-                                    -right-3
-                                    min-w-[18px]
-                                    h-[18px]
-                                    px-1
-                                    flex
-                                    items-center
-                                    justify-center
-                                    rounded-full
-                                    bg-red-500
-                                    text-white
-                                    text-[10px]
-                                    font-bold
-                                    border-2
-                                    border-white
-                                "
-                            >
-                                {applicationCount > 99
-                                    ? "99+"
-                                    : applicationCount}
-                            </span>
-
-                        )}
-
-                    </div>
-
-                    Application
-
-                </Link>
-                  )}
-          
-                  {!jobProfile?.type &&
-               (
-                  <button
-                      onClick={() => setShowProfileRequiredModal(true)}
-                      className={`${
-                          homepage === showProfileRequiredModal &&
-                          !messageOpen
-                              ? "text-blue-600 hover:text-blue-500"
-                              : "text-gray-600 hover:text-gray-800"
-                      } sm:text-[13px] text-[8px] rounded lg:p-2 px-1 py-2 
-                      transition-all duration-500 whitespace-nowrap ease-in-out cursor-pointer about flex flex-col items-center gap-1`}
-                  >
-                      {jobProfile?.type === "creator" ? (
-                          <ClipboardList size={22} />
-                      ) : (
-                          <Workflow size={22} />
-                      )}
-          
-                      Application
-                  </button>
-                  )}
-          
-                  
-                  </div>
-
-                  <div className='hidden lg:block'>
-          
-                  <button
-                        onClick={() => setShowApp(true)}
-                        className={`${
-                            homepage === showApp && !messageOpen
-                                ? "text-blue-600 hover:text-blue-500"
-                                : "text-gray-600 hover:text-gray-800"
-                        } sm:text-[13px] text-[8px] rounded lg:p-2 px-1 py-2
-                        transition-all duration-500 whitespace-nowrap ease-in-out cursor-pointer
-                        about flex flex-col items-center gap-1`}
-                    >
-                        <Smartphone
-                            size={20}
-                            className="sm:w-5 sm:h-5 w-4 h-4"
-                        />
-
-                        <span>App</span>
-                    </button>
-                  </div>
-                        <div className="lg:block hidden">
-                            {check}
-                        </div>
-          
-                          
-                            <button
-                                onClick={handlemenu}
-                                className="lg:hidden flex items-center justify-center text-black 
-                                p-0.5 rounded-full"
-                              >
-                            <div
-                            className="
-                              bg-gray-800
-                              md:w-12 md:h-12 w-9 h-9
-                              rounded-full 
-                              flex items-center justify-center
-                              text-white
-                              md:text-2xl text-xl
-                              font-bold
-                              uppercase
-                              hover:bg-gray-900
-                            "
-                          >
-                            {user?.first_name?.[0]}
-                            {user?.last_name?.[0]}
-                          </div>
-                          </button>
-                    </div>                
-                    </div>                
-                    </nav>
-          
-                      {/* Mobile Menu */}
-                      {menu &&
-    createPortal(
-        <div
-            className="
-                fixed
-                inset-0
-                z-[999999]
-                w-full
-                h-screen
-                bg-[var(--bg-color)]
-            "
-        >
-                          <section
-                              className="
-                                  z-[9999]
-                                  text-[var(--text-color)]
-                                  flex
-                                  flex-col
-                                  w-full
-                                  h-screen
-                                  min-h-0
-                                  p-4
-                                  bg-[var(--bg-color)]
-                                  text-start
-                                  overflow-hidden
-                              "
-                          >
-                                     <div className="flex px-2 py-3 flex-row justify-between items-center mb-2 shrink-0">
-                                  <button
-                                      className="text-[var(--text-color)] text-2xl inline-flex items-center gap-2 font-bold"
-                                      onClick={handlemenu}
-                                  >
-                                      <svg
-                                          xmlns="http://www.w3.org/2000/svg"
-                                          fill="none"
-                                          viewBox="0 0 24 24"
-                                          strokeWidth="1.5"
-                                          stroke="currentColor"
-                                          className="size-6"
-                                      >
-                                          <path
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
-                                          />
-                                      </svg>
-                      
-                                      Menu
-                                  </button>
-                                  { menu &&
-                                        <SearchUser />
-                                        } 
-                                    </div>
-                                    
-                                    {checkMobile}
-                      
-                                      <div
-                                  className="
-                                      flex-1
-                                      min-h-0
-                                      grid
-                                      grid-cols-2
-                                      gap-3
-                                      p-3
-                                      mt-2
-                                      text-sm
-                                      md:text-xl
-                                      overflow-y-auto
-                                      scroll-smooth
-                                      scrollbar
-                                      scrollbar-thin
-                                      scrollbar-thumb-blue-300
-                                      scrollbar-track-white
-                                  "
-                              >
- 
-          
-              <div
-                  onClick={() => {
-          
-                      if (!jobProfile) {
-                          setShow(true);
-                      } else if (jobProfile.type === "creator") {
-                        setShowJobCreate(true);
-                        setMenu(false)
-                        return
-                      } else {
-                          navigate("/job-finder");
-                      }
-          
-                  }}
-                  className="
-                      shadow-md
-                      border
-                      rounded-lg
-                      p-3
-                      cursor-pointer
-                      hover:shadow-lg
-                      transition-all
-                      flex
-                      flex-col
-                      items-center
-                      text-center
-                  "
-              >
-          
-                  <div
-                      className="
-                          w-10
-                          h-10
-                          rounded-full
-                          flex
-                          items-center
-                          justify-center
-                      "
-                  >
-                      {!jobProfile ? (
-                          <Briefcase size={22} />
-                      ) : jobProfile.type === "creator" ? (
-                          <PlusCircle size={22} />
-                      ) : (
-                          <Search size={22} />
-                      )}
-                  </div>
-          
-                  <p className="mt-2 text-sm font-semibold">
-                      {!jobProfile
-                          ? "Post / Find Halal Job"
-                          : jobProfile.type === "creator"
-                          ? "Post Job"
-                          : "Find Job"}
-                  </p>
-          
-              </div>
-          
-          
-              {jobProfile && (
-          
-                  <Link
-    to={
-        jobProfile?.type === "creator"
-            ? "/applicate/job-create"
-            : "/applicate/job-finder"
-    }
-    onClick={markApplicationsAsRead}
-    className="
-        shadow-md
-        border
-        rounded-lg
-        p-3
-        hover:shadow-lg
-        transition-all
-        flex
-        flex-col
-        items-center
-        text-center
-        relative
-    "
->
-
-    <div
-        className="
-            w-10
-            h-10
-            rounded-full
-            flex
-            items-center
-            justify-center
-            relative
-        "
-    >
-
-        {jobProfile?.type === "creator"
-            ? <ClipboardList size={22} />
-            : <Workflow size={22} />
+    const filteredLinks = linkList.filter(item => {
+        if (
+            item.admin_choice &&
+            item.admin_choice !== user?.admin_choice
+        ) {
+            return false;
         }
 
-
-        {jobProfile?.type === "creator" &&
-            applicationCount > 0 && (
-
-            <span
-                className="
-                    absolute
-                    -top-2
-                    -right-3
-                    min-w-[19px]
-                    h-[19px]
-                    px-1
-                    flex
-                    items-center
-                    justify-center
-                    rounded-full
-                    bg-red-500
-                    text-white
-                    text-[10px]
-                    font-bold
-                    border-2
-                    border-white
-                "
-            >
-                {applicationCount > 99
-                    ? "99+"
-                    : applicationCount}
-            </span>
-
-        )}
-
-    </div>
+        return true;
+    });
 
 
-    <p className="mt-2 text-sm font-semibold">
-        Application
-    </p>
+    const currentRoute = route.name;
 
-</Link>
-          
-              )}
-          
-              {/* ================= Other Cards ================= */}
-          
-              {filteredLinks.map((list) => {
+    const dashboardScreen =
+        user?.role === "admin"
+            ? "AdminDashboard"
+            : "StudentDashboard";
 
-    // ================= APP =================
-    if (list.appSite) {
-        return (
-            <div
-                key={list.id}
-                onClick={() => setShowApp(true)}
-                className="
-                    shadow-md
-                    border
-                    rounded-lg
-                    p-3
-                    hover:shadow-lg
-                    transition-all
-                    cursor-pointer
-                    flex
-                    flex-col
-                    items-center
-                    text-center
-                "
-            >
-                <div
-                    className="
-                        w-10
-                        h-10
-                        rounded-full
-                        flex
-                        items-center
-                        justify-center
-                    "
-                >
-                    {list.icon}
-                </div>
 
-                <p className="mt-2 text-sm font-semibold">
-                    {list.name}
-                </p>
-            </div>
+    // --------------------------------------------------
+    // Helpers
+    // --------------------------------------------------
+
+    const toggleMenu = () => {
+        setMenu(previous => !previous);
+    };
+
+    const openDashboard = () => {
+        setMenu(false);
+        navigation.navigate(dashboardScreen);
+    };
+
+    const handleOpenMessages = () => {
+        handleMessageOpenHeader?.();
+        handleMessageClick?.();
+        togglePopup?.();
+    };
+
+    const handleOpenHome = () => {
+        handleHomeClick?.();
+        togglePopup?.();
+        navigateTo("/");
+    };
+
+    const handleOpenFriends = () => {
+        handleFriendClick?.();
+        togglePopup?.();
+        navigateTo("/friend");
+    };
+
+    const handleOpenNotifications = () => {
+        handleNotification?.();
+        togglePopup?.();
+        navigateTo("/notifications");
+    };
+
+    const handleOpenReels = () => {
+        if (reelsLoading) return;
+
+        if (!reelVideos.length) {
+            Alert.alert("Reels", "No reels available.");
+            return;
+        }
+
+        const firstUnviewedReel = reelVideos.find(
+            reel =>
+                reel?.has_viewed === false ||
+                reel?.viewed === false
         );
-    }
 
-    // ================= APPLICATION DOWNLOAD login Dashboard=================
-    if (list.id === 7) {
+        const reelToOpen = firstUnviewedReel || reelVideos[0];
+
+        handleReelClick?.();
+        togglePopup?.();
+
+        navigation.navigate("ReelVideo", {
+            id: reelToOpen.id,
+        });
+    };
+
+    const handleJobAction = () => {
+        if (!jobProfile) {
+            setShow?.(true);
+            setMenu(false);
+            return;
+        }
+
+        if (jobProfile.type === "creator") {
+            setShowJobCreate(true);
+            setMenu(false);
+            return;
+        }
+
+        navigateTo("/job-finder");
+    };
+
+    const handleApplicationNavigation = async () => {
+        await markApplicationsAsRead?.();
+
+        if (jobProfile?.type === "creator") {
+            navigateTo("/applicate/job-create");
+        } else {
+            navigateTo("/applicate/job-finder");
+        }
+    };
+
+    const handleLinkAction = (item) => {
+        if (item.toggle) {
+            setShowAdvertisement(true);
+            setMenu(false);
+            return;
+        }
+
+        if (item.id === 5) {
+            handleVideoClick?.();
+            navigateTo(item.link);
+            return;
+        }
+
+        navigateTo(item.link);
+    };
+
+
+    // --------------------------------------------------
+    // Badge component
+    // --------------------------------------------------
+
+    const Badge = ({ count, max = 99 }) => {
+        if (!count || count <= 0) return null;
+
         return (
-            <div
-                key={list.id}
-                onClick={() =>
-                    setShowAppDownload(!showAppDownload)
-                }
-                className="
-                    shadow-md
-                    border
-                    rounded-lg
-                    p-3
-                    hover:shadow-lg
-                    transition-all
-                    cursor-pointer
-                    flex
-                    flex-col
-                    items-center
-                    text-center
-                "
-            >
-                <div
-                    className="
-                        w-10
-                        h-10
-                        rounded-full
-                        flex
-                        items-center
-                        justify-center
-                    "
-                >
-                    {list.icon}
-                </div>
-
-                <p className="mt-2 text-sm font-semibold">
-                    {list.name}
-                </p>
-
-                <ChevronDown
-                    size={18}
-                    className={`mt-2 transition-transform ${
-                        showAppDownload ? "rotate-180" : ""
-                    }`}
-                />
-            </div>
+            <View className="absolute -top-2 -right-3 min-w-[19px] h-[19px] px-1 rounded-full bg-red-500 items-center justify-center border-2 border-white">
+                <Text className="text-white text-[9px] font-bold">
+                    {count > max ? `${max}+` : count}
+                </Text>
+            </View>
         );
-    }
+    };
 
-    // ================= OTHER ITEMS =================
-    return (
-        <div
-            key={list.id}
-            className="
-                shadow-md
-                border
-                rounded-lg
-                p-3
-                hover:shadow-lg
-                transition-all
-            "
+
+    // --------------------------------------------------
+    // Header navigation item
+    // --------------------------------------------------
+
+    const NavItem = ({
+        icon,
+        label,
+        count,
+        active,
+        onPress,
+    }) => (
+        <TouchableOpacity
+            onPress={onPress}
+            activeOpacity={0.7}
+            className="flex-1 items-center justify-center py-2"
         >
-            <button
-                onClick={() => {
+            <View className="relative items-center justify-center">
+                {icon}
 
-                    if (list.toggle) {
-                        setShowAdvertisement(true);
-                        setMenu(false);
-                        return;
-                    }
+                <Badge count={count} max={15} />
+            </View>
 
-                    if (list.id === 5) {
-                        handleVideoClick();
-                        navigate(list.link);
-                        return;
-                    }
-
-                    navigate(list.link);
-                }}
-                className="
-                    w-full
-                    flex
-                    flex-col
-                    items-center
-                    text-center
-                "
+            <Text
+                numberOfLines={1}
+                className={`text-[9px] sm:text-[10px] mt-1 font-semibold ${
+                    active ? "text-blue-600" : "text-gray-600"
+                }`}
             >
-                <div
-                    className="
-                        relative w-10 h-10 flex items-center
-                        justify-center rounded-full
-                        text-[var(--text-color)]
-                        hover:text-white
-                        text-lg font-semibold
-                    "
-                >
-                    {list.icon}
-
-                    {list.id === 5 && videoCount > 0 && (
-                        <span
-                            className="
-                                absolute -top-2 -right-2
-                                min-w-[18px] h-[18px]
-                                flex items-center justify-center
-                                bg-red-500 text-white
-                                text-[10px] font-bold
-                                px-1 rounded-full
-                            "
-                        >
-                            {videoCount > 15 ? "15+" : videoCount}
-                        </span>
-                    )}
-                </div>
-
-                <p className="mt-2 text-sm font-semibold">
-                    {list.name}
-                </p>
-            </button>
-        </div>
+                {label}
+            </Text>
+        </TouchableOpacity>
     );
-})}
-          </div>
-          
-                      {showAppDownload && (
-          
-          <div
-              className="
-                  border
-                  rounded-xl
-                  shadow-lg
-                  p-4
-                  bg-[var(--bg-color)]
-                  border-green-400
-                  scrollb scroll-p-0 scroll-smooth scrollbar scrollbar-thumb-blue-300 
-                       scrollbar-thin scrollbar-track-white ease-in-out overflow-y-auto
-              "
-          >
-          
-              <div className="flex items-center justify-between mb-4">
-          
-                  <h2 className="font-bold text-lg">
-                       Applications
-                  </h2>
-          
-                  <button
-                      onClick={() =>
-                          setShowAppDownload(false)
-                      }
-                  >
-                      <X size={18} />
-                  </button>
-          
-              </div>
-          
-              <div
-                  className="
-                      grid
-                      grid-cols-2
-                      md:grid-cols-2
-                      gap-3
-                  "
-              >
-          
-                  {(seeMoreApps
-                      ? islamicApps
-                      : islamicApps.slice(0, 6)
-                  ).map((app) => (
-          
-                      <button
-                          key={app.id}
-                          className="
-                              border
-                              rounded-lg
-                              p-4
-                              hover:bg-gray-700
-                              flex
-                              flex-col
-                              items-center
-                              justify-center
-                          "
-                      >
-          
-                          <div className="text-3xl">
-                              {app.icon}
-                          </div>
-          
-                          <span className="mt-2 text-sm font-semibold">
-                              {app.name}
-                          </span>
-          
-                      </button>
-          
-                  ))}
-          
-              </div>
-          
-              <div className="flex justify-center mt-5">
-          
-                  <button
-                      onClick={() =>
-                          setSeeMoreApps(!seeMoreApps)
-                      }
-                      className="
-                          px-5
-                          py-2
-                          rounded-full
-                          bg-blue-600
-                          text-white
-                      "
-                  >
-                      {seeMoreApps
-                          ? "See Less"
-                          : "See More"}
-                  </button>
-          
-              </div>
-          
-          </div>
-          
-          )}          
-          
-                  </section>
-                  </div>,
-                        document.body
-                  )}
-                  </header>
-          
-                  <ChatPage
-                                  fetchChats={fetchChats}
-                                  loadingChats={loadingChats}
-                                  handleReelCreated={handleReelCreated}
-                                  chats={chats}
-                                  setChats={setChats}
-                                  activeChat={activeChat}
-                                  setActiveChat={setActiveChat}
-                                  messagesMap={messagesMap}
-                                  setMessagesMap={setMessagesMap}
-                                  setUiMode={setUiMode}
-                                  uiMode={uiMode}
-                                  togglePopup={togglePopup}
-                                  showSettings={showSettings}
-                                  setShowSettings={setShowSettings}
-                                  setMessages={setMessages}
-                                  setCallMode={setCallMode}
-                                  callMode={callMode}
-                                  setIncomingCall={setIncomingCall}
-                                  incomingCall={incomingCall}
-                                  setMeetingData={setMeetingData}
-                                  meetingData={meetingData}
-                                  openUserReels={openUserReels}
-                                  reelUsers={reelUsers}
-                                
-                                />
 
-                                  {
-                                              showAdvertisement && (
-                                                  <div>
-                                                  <CreateAdvertisementModal
-                                                  onClose={() => setShowAdvertisement(false)}
-                                                  isOpen={showAdvertisement}
-                                                  />      
-                                                  </div>
-                                              )
-                                            }
-                    
-            
-        {selectedReel && (
-            <ReelViewerModal
-                chats={chats}
-                user={selectedUser.user}
-                reel={selectedReel}
-                reelIndex={
-                    selectedReelIndex
-                }
-                totalReels={
-                    selectedUser.reels
-                        .length
-                }
-                onClose={closeViewer}
-                onNext={nextReel}
-                onPrevious={
-                    previousReel
-                }
-                showOptions={
-                    showOptions
-                }
-                setShowOptions={
-                    setShowOptions
-                }
-                message={message}
-                setMessage={setMessage}
-                
-                sending={sending}
-                setSending={setSending}
-                reaction={reaction}
-                setReelUsers={setReelUsers}
-                setMyReels={setMyReels}
-                setReaction={
-                    setReaction
-                }
 
-                currentUserIndex={selectedUserIndex}
-                reelUsers={reelUsers}
-                currentUser={user}
+    // --------------------------------------------------
+    // Profile avatar
+    // --------------------------------------------------
 
-                selectedReel={selectedReel}
-                mediaIndex={mediaIndex}
-                setMediaIndex={setMediaIndex}
-                progress={progress}
-                setProgress={setProgress}
-                nextReel={nextReel}
+    const ProfileAvatar = ({ large = false }) => (
+        <TouchableOpacity
+            onPress={openDashboard}
+            className={`rounded-full bg-gray-800 items-center justify-center ${
+                large ? "w-16 h-16" : "w-10 h-10"
+            }`}
+        >
+            <Text
+                className={`text-white font-bold uppercase ${
+                    large ? "text-2xl" : "text-lg"
+                }`}
+            >
+                {user?.first_name?.[0] || ""}
+                {user?.last_name?.[0] || ""}
+            </Text>
+        </TouchableOpacity>
+    );
 
-                markReelViewed={markReelViewed}
-                open={open}
-                setOpen={setOpen}
-                showImagePicker={showImagePicker}
-                setShowImagePicker={setShowImagePicker}
-                messageOpenShare={messageOpenShare}
-                setMessageOpenShare={setMessageOpenShare}
-                openReport={openReport}
-                setOpenReport={setOpenReport}
-                shares={shares}
-                setShares={setShares}
-                
+
+    // --------------------------------------------------
+    // Mobile menu card
+    // --------------------------------------------------
+
+    const MenuCard = ({
+        icon,
+        title,
+        onPress,
+        badge,
+    }) => (
+        <TouchableOpacity
+            onPress={onPress}
+            activeOpacity={0.7}
+            className="flex-1 min-h-[105px] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 items-center justify-center"
+        >
+            <View className="w-11 h-11 rounded-full bg-gray-100 dark:bg-gray-800 items-center justify-center relative">
+                {icon}
+                {badge}
+            </View>
+
+            <Text className="text-gray-800 dark:text-gray-100 text-center text-xs font-semibold mt-2">
+                {title}
+            </Text>
+        </TouchableOpacity>
+    );
+
+
+    // --------------------------------------------------
+    // Link icon renderer
+    // --------------------------------------------------
+
+    const renderLinkIcon = (item) => {
+        // linkList icons should be Expo vector icon elements
+        // or other React Native-compatible components.
+        return item.icon || (
+            <Ionicons
+                name="apps-outline"
+                size={23}
+                color="#64748b"
             />
-        )}
-                 <CreateJobModal
-                            open={showJobCreate}
-                            onClose={() => setShowJobCreate(false)}
+        );
+    };
+
+
+    // --------------------------------------------------
+    // Main render
+    // --------------------------------------------------
+
+    return (
+        <View className="z-50">
+
+            <StatusBar
+                barStyle="dark-content"
+                backgroundColor="#ffffff"
+            />
+
+            {/* ================= HEADER ================= */}
+
+            <View className="bg-white border-b border-gray-200 shadow-sm px-2">
+
+                <View className="flex-row items-center justify-between min-h-[62px]">
+
+                    {/* Logo */}
+
+                    <TouchableOpacity
+                        onPress={() => navigateTo("/")}
+                        className="hidden"
+                    >
+                        <Image
+                            source={require("../../assets/favicon.png")}
+                            className="w-24 h-12"
+                            resizeMode="contain"
                         />
-          
-          {showApp && (
-                <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-                    <div className="bg-[var(--bg-color)] text-[var(--text-color)] w-full max-w-md rounded-2xl shadow-2xl p-6 relative">
+                    </TouchableOpacity>
 
-                        {/* Close button */}
-                        <button
-                            onClick={() => setShowApp(false)}
-                            className="absolute top-4 right-4 w-9 h-9 rounded-full
-                            flex items-center justify-center
-                            bg-gray-100 dark:bg-gray-800
-                            hover:bg-gray-200 dark:hover:bg-gray-700
-                            transition"
-                        >
-                            <X size={20} />
-                        </button>
 
-                        {/* App Icon */}
-                        <div className="flex justify-center mt-2">
-                            <div className="w-20 h-20 rounded-2xl bg-blue-100 dark:bg-blue-900/30
-                                flex items-center justify-center">
-                                <Smartphone
-                                    size={42}
-                                    className="text-blue-600"
+                    {/* Main navigation */}
+
+                    <View className="flex-1 flex-row items-center justify-around">
+
+                        <NavItem
+                            label="Home"
+                            active={currentRoute === "Home" && !messageOpen}
+                            count={homeCount}
+                            onPress={handleOpenHome}
+                            icon={
+                                <Ionicons
+                                    name="home-outline"
+                                    size={22}
+                                    color={currentRoute === "Home" ? "#2563eb" : "#4b5563"}
                                 />
-                            </div>
-                        </div>
+                            }
+                        />
 
-                        {/* Title */}
-                        <h2 className="text-xl font-bold text-center mt-5 italic"
-                            style={{
-                                fontFamily: "'Brush Script MT', cursive",
-                            }}>
+                        <NavItem
+                            label="Friend"
+                            active={currentRoute === "Friend" && !messageOpen}
+                            count={friendCount}
+                            onPress={handleOpenFriends}
+                            icon={
+                                <Ionicons
+                                    name="people-outline"
+                                    size={22}
+                                    color={currentRoute === "Friend" ? "#2563eb" : "#4b5563"}
+                                />
+                            }
+                        />
+
+                        <NavItem
+                            label="Message"
+                            active={messageOpen}
+                            count={unreadCount}
+                            onPress={handleOpenMessages}
+                            icon={
+                                <Ionicons
+                                    name="chatbubble-ellipses-outline"
+                                    size={22}
+                                    color={messageOpen ? "#2563eb" : "#4b5563"}
+                                />
+                            }
+                        />
+
+                        <NavItem
+                            label="Reel"
+                            active={currentRoute === "ReelVideo"}
+                            count={reelCount}
+                            onPress={handleOpenReels}
+                            icon={
+                                <Ionicons
+                                    name="play-circle-outline"
+                                    size={23}
+                                    color={currentRoute === "ReelVideo" ? "#2563eb" : "#4b5563"}
+                                />
+                            }
+                        />
+
+                        <NavItem
+                            label="Alerts"
+                            active={currentRoute === "Notifications"}
+                            count={unreadNotification}
+                            onPress={handleOpenNotifications}
+                            icon={
+                                <Ionicons
+                                    name="notifications-outline"
+                                    size={22}
+                                    color={currentRoute === "Notifications" ? "#2563eb" : "#4b5563"}
+                                />
+                            }
+                        />
+
+                        <NavItem
+                            label="Market"
+                            active={currentRoute === "OnlineSale"}
+                            onPress={() => {
+                                togglePopup?.();
+                                navigateTo("/online-sale");
+                            }}
+                            icon={
+                                <Ionicons
+                                    name="storefront-outline"
+                                    size={22}
+                                    color={currentRoute === "OnlineSale" ? "#2563eb" : "#4b5563"}
+                                />
+                            }
+                        />
+
+                    </View>
+
+
+                    {/* Profile and menu */}
+
+                    <View className="flex-row items-center ml-1">
+
+                        <TouchableOpacity
+                            onPress={() => setShowApp(true)}
+                            className="mr-3 items-center"
+                        >
+                            <Ionicons
+                                name="phone-portrait-outline"
+                                size={21}
+                                color="#4b5563"
+                            />
+
+                            <Text className="text-[9px] text-gray-600 mt-1">
+                                App
+                            </Text>
+                        </TouchableOpacity>
+
+                        {isLoggedin && <ProfileAvatar />}
+
+                        <TouchableOpacity
+                            onPress={toggleMenu}
+                            className="ml-2 w-10 h-10 rounded-full bg-gray-800 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="menu"
+                                size={25}
+                                color="#ffffff"
+                            />
+                        </TouchableOpacity>
+
+                    </View>
+
+                </View>
+
+            </View>
+
+
+            {/* ================= MOBILE MENU ================= */}
+
+            <Modal
+                visible={menu}
+                animationType="slide"
+                presentationStyle="fullScreen"
+                onRequestClose={() => setMenu(false)}
+            >
+                <View className="flex-1 bg-white dark:bg-gray-950 pt-10">
+
+                    {/* Menu header */}
+
+                    <View className="flex-row items-center justify-between px-4 py-3">
+
+                        <TouchableOpacity
+                            onPress={() => setMenu(false)}
+                            className="flex-row items-center"
+                        >
+                            <Ionicons
+                                name="arrow-back"
+                                size={25}
+                                color="#64748b"
+                            />
+
+                            <Text className="text-lg font-bold text-gray-900 dark:text-white ml-2">
+                                Menu
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => setMenu(false)}
+                        >
+                            <Ionicons
+                                name="close"
+                                size={27}
+                                color="#64748b"
+                            />
+                        </TouchableOpacity>
+
+                    </View>
+
+
+                    {/* Search */}
+
+                    <View className="px-4 mb-3">
+                        <SearchUser />
+                    </View>
+
+
+                    {/* User profile */}
+
+                    {isLoggedin && (
+                        <TouchableOpacity
+                            onPress={openDashboard}
+                            className="mx-4 bg-gray-900 rounded-xl p-4 flex-row items-center"
+                        >
+                            <ProfileAvatar large />
+
+                            <View className="ml-3 flex-1">
+                                <Text className="text-white font-bold text-lg uppercase">
+                                    {user?.first_name} • {user?.last_name}
+                                </Text>
+
+                                <View className="flex-row items-center mt-2">
+                                    <Ionicons
+                                        name="grid-outline"
+                                        size={17}
+                                        color="#ffffff"
+                                    />
+
+                                    <Text className="text-white text-sm ml-2">
+                                        Dashboard
+                                    </Text>
+                                </View>
+                            </View>
+
+                            <Ionicons
+                                name="chevron-forward"
+                                size={20}
+                                color="#ffffff"
+                            />
+                        </TouchableOpacity>
+                    )}
+
+
+                    <ScrollView
+                        className="flex-1"
+                        contentContainerStyle={{ padding: 14, paddingBottom: 35 }}
+                        showsVerticalScrollIndicator={false}
+                    >
+
+                        <View className="flex-row flex-wrap">
+
+                            {/* Job profile action */}
+
+                            <View className="w-1/2 p-1.5">
+                                <MenuCard
+                                    title={
+                                        !jobProfile
+                                            ? "Post / Find Halal Job"
+                                            : jobProfile.type === "creator"
+                                                ? "Post Job"
+                                                : "Find Job"
+                                    }
+                                    icon={
+                                        <Ionicons
+                                            name={
+                                                !jobProfile
+                                                    ? "briefcase-outline"
+                                                    : jobProfile.type === "creator"
+                                                        ? "add-circle-outline"
+                                                        : "search-outline"
+                                            }
+                                            size={24}
+                                            color="#2563eb"
+                                        />
+                                    }
+                                    onPress={handleJobAction}
+                                />
+                            </View>
+
+
+                            {/* Application shortcut */}
+
+                            {jobProfile?.type && (
+                                <View className="w-1/2 p-1.5">
+                                    <MenuCard
+                                        title="Application"
+                                        icon={
+                                            jobProfile.type === "creator"
+                                                ? (
+                                                    <Ionicons
+                                                        name="clipboard-outline"
+                                                        size={24}
+                                                        color="#2563eb"
+                                                    />
+                                                )
+                                                : (
+                                                    <MaterialCommunityIcons
+                                                        name="account-search-outline"
+                                                        size={24}
+                                                        color="#2563eb"
+                                                    />
+                                                )
+                                        }
+                                        badge={
+                                            jobProfile.type === "creator" && applicationCount > 0
+                                                ? (
+                                                    <View className="absolute -top-2 -right-2 bg-red-500 min-w-[19px] h-[19px] rounded-full items-center justify-center px-1">
+                                                        <Text className="text-white text-[9px] font-bold">
+                                                            {applicationCount > 99 ? "99+" : applicationCount}
+                                                        </Text>
+                                                    </View>
+                                                )
+                                                : null
+                                        }
+                                        onPress={handleApplicationNavigation}
+                                    />
+                                </View>
+                            )}
+
+
+                            {/* Other menu links */}
+
+                            {filteredLinks.map(item => {
+
+                                // App information
+                                if (item.appSite) {
+                                    return (
+                                        <View
+                                            key={item.id}
+                                            className="w-1/2 p-1.5"
+                                        >
+                                            <MenuCard
+                                                title={item.name}
+                                                icon={renderLinkIcon(item)}
+                                                onPress={() => {
+                                                    setShowApp(true);
+                                                    setMenu(false);
+                                                }}
+                                            />
+                                        </View>
+                                    );
+                                }
+
+
+                                // Application downloads
+                                if (item.id === 7) {
+                                    return (
+                                        <View
+                                            key={item.id}
+                                            className="w-1/2 p-1.5"
+                                        >
+                                            <MenuCard
+                                                title={item.name}
+                                                icon={renderLinkIcon(item)}
+                                                onPress={() => setShowAppDownload(previous => !previous)}
+                                            />
+                                        </View>
+                                    );
+                                }
+
+
+                                // Other menu items
+                                return (
+                                    <View
+                                        key={item.id}
+                                        className="w-1/2 p-1.5"
+                                    >
+                                        <MenuCard
+                                            title={item.name}
+                                            icon={renderLinkIcon(item)}
+                                            onPress={() => handleLinkAction(item)}
+                                            badge={
+                                                item.id === 5 && videoCount > 0
+                                                    ? (
+                                                        <View className="absolute -top-2 -right-2 bg-red-500 min-w-[19px] h-[19px] rounded-full items-center justify-center px-1">
+                                                            <Text className="text-white text-[9px] font-bold">
+                                                                {videoCount > 15 ? "15+" : videoCount}
+                                                            </Text>
+                                                        </View>
+                                                    )
+                                                    : null
+                                            }
+                                        />
+                                    </View>
+                                );
+                            })}
+
+                        </View>
+
+
+                        {/* ================= APP DOWNLOADS ================= */}
+
+                        {showAppDownload && (
+                            <View className="mt-4 p-4 rounded-xl border border-green-400 bg-white dark:bg-gray-900">
+
+                                <View className="flex-row items-center justify-between mb-4">
+                                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                        Applications
+                                    </Text>
+
+                                    <TouchableOpacity
+                                        onPress={() => setShowAppDownload(false)}
+                                    >
+                                        <Ionicons
+                                            name="close"
+                                            size={22}
+                                            color="#64748b"
+                                        />
+                                    </TouchableOpacity>
+                                </View>
+
+
+                                <View className="flex-row flex-wrap">
+
+                                    {(seeMoreApps
+                                        ? islamicApps
+                                        : islamicApps.slice(0, 6)
+                                    ).map(app => (
+                                        <TouchableOpacity
+                                            key={app.id}
+                                            onPress={() => {
+                                                // Add app navigation or Linking.openURL here
+                                                if (app.url) {
+                                                    Linking.openURL(app.url);
+                                                }
+                                            }}
+                                            className="w-1/2 p-2"
+                                        >
+                                            <View className="border border-gray-200 dark:border-gray-700 rounded-xl p-3 items-center min-h-[100px] justify-center">
+
+                                                <View className="items-center justify-center">
+                                                    {app.icon}
+                                                </View>
+
+                                                <Text className="text-gray-800 dark:text-gray-100 font-semibold text-center text-xs mt-2">
+                                                    {app.name}
+                                                </Text>
+
+                                            </View>
+                                        </TouchableOpacity>
+                                    ))}
+
+                                </View>
+
+
+                                <TouchableOpacity
+                                    onPress={() => setSeeMoreApps(previous => !previous)}
+                                    className="mt-4 self-center bg-blue-600 px-6 py-2.5 rounded-full"
+                                >
+                                    <Text className="text-white font-semibold">
+                                        {seeMoreApps ? "See Less" : "See More"}
+                                    </Text>
+                                </TouchableOpacity>
+
+                            </View>
+                        )}
+
+                    </ScrollView>
+
+                </View>
+            </Modal>
+
+
+            {/* ================= CHAT PAGE ================= */}
+
+            <ChatPage
+                fetchChats={fetchChats}
+                loadingChats={loadingChats}
+                handleReelCreated={handleReelCreated}
+                chats={chats}
+                setChats={setChats}
+                activeChat={activeChat}
+                setActiveChat={setActiveChat}
+                messagesMap={messagesMap}
+                setMessagesMap={setMessagesMap}
+                setUiMode={setUiMode}
+                uiMode={uiMode}
+                togglePopup={togglePopup}
+                showSettings={showSettings}
+                setShowSettings={setShowSettings}
+                setMessages={setMessages}
+                setCallMode={setCallMode}
+                callMode={callMode}
+                setIncomingCall={setIncomingCall}
+                incomingCall={incomingCall}
+                setMeetingData={setMeetingData}
+                meetingData={meetingData}
+                openUserReels={openUserReels}
+                reelUsers={reelUsers}
+            />
+
+
+            {/* ================= ADVERTISEMENT MODAL ================= */}
+
+            {showAdvertisement && (
+                <CreateAdvertisementModal
+                    onClose={() => setShowAdvertisement(false)}
+                    isOpen={showAdvertisement}
+                />
+            )}
+
+
+            {/* ================= REEL VIEWER ================= */}
+
+            {selectedReel && selectedUser && (
+                <ReelViewerModal
+                    chats={chats}
+                    user={selectedUser.user}
+                    reel={selectedReel}
+                    reelIndex={selectedReelIndex}
+                    totalReels={selectedUser.reels?.length || 0}
+                    onClose={closeViewer}
+                    onNext={nextReel}
+                    onPrevious={previousReel}
+                    showOptions={showOptions}
+                    setShowOptions={setShowOptions}
+                    message={message}
+                    setMessage={setMessage}
+                    sending={sending}
+                    setSending={setSending}
+                    reaction={reaction}
+                    setReelUsers={setReelUsers}
+                    setMyReels={setMyReels}
+                    setReaction={setReaction}
+                    currentUserIndex={selectedUserIndex}
+                    reelUsers={reelUsers}
+                    currentUser={user}
+                    selectedReel={selectedReel}
+                    mediaIndex={mediaIndex}
+                    setMediaIndex={setMediaIndex}
+                    progress={progress}
+                    setProgress={setProgress}
+                    nextReel={nextReel}
+                    markReelViewed={markReelViewed}
+                    open={open}
+                    setOpen={setOpen}
+                    showImagePicker={showImagePicker}
+                    setShowImagePicker={setShowImagePicker}
+                    messageOpenShare={messageOpenShare}
+                    setMessageOpenShare={setMessageOpenShare}
+                    openReport={openReport}
+                    setOpenReport={setOpenReport}
+                    shares={shares}
+                    setShares={setShares}
+                />
+            )}
+
+
+            {/* ================= CREATE JOB MODAL ================= */}
+
+            <CreateJobModal
+                open={showJobCreate}
+                onClose={() => setShowJobCreate(false)}
+            />
+
+
+            {/* ================= APP INFORMATION MODAL ================= */}
+
+            <Modal
+                visible={showApp}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowApp(false)}
+            >
+                <View className="flex-1 bg-black/60 justify-center items-center px-5">
+
+                    <View className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl p-6">
+
+                        <TouchableOpacity
+                            onPress={() => setShowApp(false)}
+                            className="self-end w-9 h-9 rounded-full bg-gray-100 dark:bg-gray-800 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={22}
+                                color="#64748b"
+                            />
+                        </TouchableOpacity>
+
+
+                        <View className="items-center mt-2">
+
+                            <View className="w-20 h-20 rounded-2xl bg-blue-100 dark:bg-blue-900/40 items-center justify-center">
+                                <Ionicons
+                                    name="phone-portrait-outline"
+                                    size={42}
+                                    color="#2563eb"
+                                />
+                            </View>
+
+                        </View>
+
+
+                        <Text className="text-2xl font-bold italic text-center text-gray-900 dark:text-white mt-5">
                             An-Nuvia App
-                        </h2>
+                        </Text>
 
-                        {/* Message */}
-                        <p className="text-center mt-3 leading-6">
+
+                        <Text className="text-gray-600 dark:text-gray-300 text-center leading-6 mt-4">
                             Our mobile application is currently under development.
                             It is not available for download yet, but we are working
                             hard to make it available soon.
-                        </p>
+                        </Text>
 
-                        <p className="text-sm text-center mt-3">
+
+                        <Text className="text-sm text-gray-500 dark:text-gray-400 text-center mt-3">
                             We will let you know when the application is ready.
-                        </p>
+                        </Text>
 
-                        {/* Get button */}
-                        <button
-                            disabled
-                            className="w-full mt-6 py-3 rounded-xl
-                                bg-gray-300 dark:bg-gray-700
-                                text-gray-500 dark:text-gray-400
-                                cursor-not-allowed
-                                flex items-center justify-center gap-2
-                                font-semibold"
-                        >
-                            <Download size={19} />
-                            Get App
-                        </button>
 
-                    
+                        <View className="mt-6 bg-gray-200 dark:bg-gray-700 rounded-xl py-3 flex-row justify-center items-center">
+                            <Ionicons
+                                name="download-outline"
+                                size={19}
+                                color="#9ca3af"
+                            />
 
-                    </div>
-                </div>
-            )}
-                  {showProfileRequiredModal && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-                  <div className="bg-white rounded-2xl shadow-xl w-[90%] max-w-md p-6">
-          
-                      <div className="flex justify-center">
-                          <AlertCircle
-                              size={55}
-                              className="text-red-500"
-                          />
-                      </div>
-          
-                      <h2 className="text-xl font-bold text-center mt-4">
-                          Profile Required
-                      </h2>
-          
-                      <p className="text-gray-600 text-center mt-3">
-                          You have not created a Job Profile yet.
-                          Please create your profile before accessing job applications.
-                      </p>
-          
-                      <div className="flex justify-center gap-3 mt-6">
-          
-                          <button
-                              onClick={() =>
-                                  setShowProfileRequiredModal(false)
-                              }
-                              className="px-5 py-2 rounded-lg border"
-                          >
-                              Cancel
-                          </button>
-          
-                          <button
-                              onClick={() => {
-                                  setShowProfileRequiredModal(false);
-                                  setShow(true); // Opens your Create Job Profile modal
-                              }}
-                              className="px-5 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700"
-                          >
-                              Create Profile
-                          </button>
-          
-                      </div>
-          
-                  </div>
-              </div>
-          )}
-                  </>
-              )
-          
-          }
-          
-          export default Navbar
+                            <Text className="text-gray-500 dark:text-gray-400 font-semibold ml-2">
+                                Get App
+                            </Text>
+                        </View>
+
+                    </View>
+
+                </View>
+            </Modal>
+
+
+            {/* ================= PROFILE REQUIRED MODAL ================= */}
+
+            <Modal
+                visible={showProfileRequiredModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowProfileRequiredModal(false)}
+            >
+                <View className="flex-1 bg-black/50 justify-center items-center px-5">
+
+                    <View className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl p-6">
+
+                        <View className="items-center">
+                            <Ionicons
+                                name="alert-circle"
+                                size={58}
+                                color="#ef4444"
+                            />
+                        </View>
+
+
+                        <Text className="text-xl font-bold text-center text-gray-900 dark:text-white mt-4">
+                            Profile Required
+                        </Text>
+
+
+                        <Text className="text-gray-600 dark:text-gray-300 text-center mt-3 leading-6">
+                            You have not created a Job Profile yet.
+                            Please create your profile before accessing job applications.
+                        </Text>
+
+
+                        <View className="flex-row justify-center mt-6">
+
+                            <TouchableOpacity
+                                onPress={() => setShowProfileRequiredModal(false)}
+                                className="px-5 py-3 rounded-lg border border-gray-300 dark:border-gray-600 mr-2"
+                            >
+                                <Text className="text-gray-700 dark:text-gray-200 font-semibold">
+                                    Cancel
+                                </Text>
+                            </TouchableOpacity>
+
+
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setShowProfileRequiredModal(false);
+                                    setShow?.(true);
+                                }}
+                                className="px-5 py-3 rounded-lg bg-blue-600 ml-2"
+                            >
+                                <Text className="text-white font-semibold">
+                                    Create Profile
+                                </Text>
+                            </TouchableOpacity>
+
+                        </View>
+
+                    </View>
+
+                </View>
+            </Modal>
+
+        </View>
+    );
+}

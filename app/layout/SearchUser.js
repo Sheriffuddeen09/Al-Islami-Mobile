@@ -1,263 +1,451 @@
-import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+
+import React, { useEffect, useState } from "react";
+
+import {
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    Image,
+    ScrollView,
+    Modal,
+    ActivityIndicator,
+    Pressable,
+    StatusBar,
+    Keyboard,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useNavigation } from "@react-navigation/native";
+
 import api from "../Api/axios";
 
 export default function SearchUser() {
+    const navigation = useNavigation();
 
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState([]);
-  const [recentSearches, setRecentSearches] = useState(() => {
-  const saved = localStorage.getItem("recentSearches");
-  return saved ? JSON.parse(saved) : [];
-});
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (searchOpen) {
-      const saved = localStorage.getItem("recentSearches");
-      if (saved) {
-        setRecentSearches(JSON.parse(saved));
-      }
-    }
-  }, [searchOpen]);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [query, setQuery] = useState("");
+    const [results, setResults] = useState([]);
+    const [recentSearches, setRecentSearches] = useState([]);
+    const [loading, setLoading] = useState(false);
+    const [recentLoading, setRecentLoading] = useState(false);
 
-  useEffect(() => {
-    const handleEsc = (e) => {
-      if (e.key === "Escape") {
-        setSearchOpen(false);
-      }
+    // Load recent searches
+    const loadRecentSearches = async () => {
+        try {
+            setRecentLoading(true);
+
+            const saved = await AsyncStorage.getItem("recentSearches");
+
+            if (saved) {
+                const parsed = JSON.parse(saved);
+
+                setRecentSearches(
+                    Array.isArray(parsed) ? parsed : []
+                );
+            } else {
+                setRecentSearches([]);
+            }
+        } catch (error) {
+            console.error("LOAD RECENT SEARCHES ERROR:", error);
+        } finally {
+            setRecentLoading(false);
+        }
     };
 
-    if (searchOpen) {
-      window.addEventListener("keydown", handleEsc);
-    }
+    // Open search modal
+    const openSearchModal = async () => {
+        setQuery("");
+        setResults([]);
+        Keyboard.dismiss();
 
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [searchOpen]);
-  useEffect(() => {
+        setSearchOpen(true);
 
-    if (!query.trim()) {
-      setResults([]);
-      return;
-    }
-    const delay = setTimeout(async () => {
-      try {
-        setLoading(true);
-        const res = await api.get(`/api/search-users?q=${query}`);
-        setResults(res.data.users || []);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    }, 500);
-    return () => clearTimeout(delay);
-  }, [query]);
+        await loadRecentSearches();
+    };
 
-  const loadRecentSearches = () => {
-  const saved = localStorage.getItem("recentSearches");
-  if (saved) {
-    setRecentSearches(JSON.parse(saved));
-  }
-};
+    // Search users with debounce
+    useEffect(() => {
+        if (!searchOpen || !query.trim()) {
+            setResults([]);
+            setLoading(false);
+            return;
+        }
 
-  useEffect(() => {
-  if (searchOpen) {
-    loadRecentSearches();
-  }
-}, [searchOpen]);
+        let cancelled = false;
 
-  const handleRecentSearch = (user) => {
-  let updated = [user, ...recentSearches.filter(r => r.id !== user.id)];
-  updated = updated.slice(0, 10); // limit to 10
+        const delay = setTimeout(async () => {
+            try {
+                setLoading(true);
 
-  setRecentSearches(updated);
-  localStorage.setItem("recentSearches", JSON.stringify(updated));
-};
+                const res = await api.get(
+                    `/api/search-users?q=${encodeURIComponent(query.trim())}`
+                );
 
-  const removeRecent = (id) => {
-    const updated = recentSearches.filter(r => r.id !== id);
-    setRecentSearches(updated);
-    localStorage.setItem("recentSearches", JSON.stringify(updated));
-  };
+                if (!cancelled) {
+                    setResults(res.data.users || []);
+                }
+            } catch (error) {
+                if (!cancelled) {
+                    console.error(
+                        "USER SEARCH ERROR:",
+                        error.response?.data || error
+                    );
 
-  const clearAllRecent = () => {
-    setRecentSearches([]);
-    localStorage.removeItem("recentSearches");
-  };
+                    setResults([]);
+                }
+            } finally {
+                if (!cancelled) {
+                    setLoading(false);
+                }
+            }
+        }, 500);
 
-  const openSearchModal = () => {
-  const saved = localStorage.getItem("recentSearches");
-  if (saved) {
-    setRecentSearches(JSON.parse(saved));
-  }
-  setQuery(""); // reset input
-  setSearchOpen(true);
-};
+        return () => {
+            cancelled = true;
+            clearTimeout(delay);
+        };
+    }, [query, searchOpen]);
 
-  return (
-    <>
-      <div>
-  <div className="relative block">
-    <input
-      onClick={openSearchModal}
-      placeholder="Search"
-      readOnly
-      className="border text-sm bg-gray-100 px-8 cursor-pointer focus:border-gray-100 
-      outline-none text-black border-gray-100 sm:h-10 h-8 sm:w-64 w-44 rounded-full"
-    />
-    <Search
-      onClick={openSearchModal}
-      className="cursor-pointer absolute left-2 sm:top-3 top-2 w-5 h-4 text-gray-400"
-    />
-  </div>
-</div>
+    // Save recent search
+    const handleRecentSearch = async (user) => {
+        try {
+            let updated = [
+                user,
+                ...recentSearches.filter(
+                    item => item.id !== user.id
+                ),
+            ];
 
-      {searchOpen && (
-        <div
-          className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 flex flex-col"
-          onClick={() => setSearchOpen(false)}
+            updated = updated.slice(0, 10);
+
+            setRecentSearches(updated);
+
+            await AsyncStorage.setItem(
+                "recentSearches",
+                JSON.stringify(updated)
+            );
+        } catch (error) {
+            console.error("SAVE RECENT SEARCH ERROR:", error);
+        }
+    };
+
+    // Remove one recent search
+    const removeRecent = async (id) => {
+        try {
+            const updated = recentSearches.filter(
+                item => item.id !== id
+            );
+
+            setRecentSearches(updated);
+
+            await AsyncStorage.setItem(
+                "recentSearches",
+                JSON.stringify(updated)
+            );
+        } catch (error) {
+            console.error("REMOVE RECENT SEARCH ERROR:", error);
+        }
+    };
+
+    // Clear all recent searches
+    const clearAllRecent = async () => {
+        try {
+            setRecentSearches([]);
+
+            await AsyncStorage.removeItem("recentSearches");
+        } catch (error) {
+            console.error("CLEAR RECENT SEARCHES ERROR:", error);
+        }
+    };
+
+    // Open user profile
+    const openUserProfile = async (user) => {
+        await handleRecentSearch(user);
+
+        Keyboard.dismiss();
+        setSearchOpen(false);
+        setQuery("");
+
+        navigation.navigate("UserProfile", {
+            userId: user.id,
+        });
+    };
+
+    // User image
+    const renderUserImage = (user, size = 48) => {
+        const imageUrl = user?.image;
+
+        return (
+            <View
+                style={{
+                    width: size,
+                    height: size,
+                }}
+                className="rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden items-center justify-center"
+            >
+                {imageUrl ? (
+                    <Image
+                        source={{ uri: imageUrl }}
+                        className="w-full h-full"
+                        resizeMode="cover"
+                    />
+                ) : (
+                    <Text className="text-gray-600 dark:text-gray-300 font-bold text-lg">
+                        {user?.name?.charAt(0)?.toUpperCase() || "?"}
+                    </Text>
+                )}
+            </View>
+        );
+    };
+
+    // User row
+    const renderUser = (user, isRecent = false) => (
+        <View
+            key={user.id}
+            className={`flex-row items-center justify-between ${
+                isRecent
+                    ? "px-3 py-3"
+                    : "px-4 py-4 border-b border-gray-100 dark:border-gray-800"
+            }`}
         >
-          <div
-            className="bg-white w-full h-full flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-4 border-b relative shadow-sm">
-              <input
-                placeholder="Search users"
-                type="text"
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="border w-full px-4 py-3 rounded-xl 
-                focus:ring-2 focus:ring-blue-500
-                outline-none text-black border-gray-300"
-              />
+            <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => openUserProfile(user)}
+                className="flex-1 flex-row items-center"
+            >
+                {renderUserImage(user, isRecent ? 44 : 48)}
 
-              <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth="1.5"
-          stroke="currentColor"
-          onClick={() => setSearchOpen(false)}
-          className="w-6 h-6 absolute right-8 rotate-180 top-7 text-gray-600 cursor-pointer hover:text-black transition"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
-          />
-        </svg>
-            </div>
-            <div className="flex-1 overflow-y-auto">
-              {!query && recentSearches.length > 0 && (
-                <div className="p-4">
-
-                  <div className="flex justify-between items-center mb-4">
-                    <h3 className="font-semibold text-black">
-                      Recent Searches
-                    </h3>
-
-                    <button
-                      onClick={clearAllRecent}
-                      className="text-sm text-blue-600 hover:underline"
+                <View className="ml-3 flex-1">
+                    <Text
+                        numberOfLines={1}
+                        className="font-semibold text-black dark:text-white"
                     >
-                      Clear All
-                    </button>
-                  </div>
-                  {recentSearches.map((r) => (
-                    <div
-                      key={r.id}
-                      className="flex items-center justify-between p-3 
-                      hover:bg-gray-50 rounded-lg transition"
-                    >
-                      <Link
-                        to={`/profile/${r.id}`}
-                        onClick={() => {
-                          handleRecentSearch(r);
-                          setSearchOpen(false);
-                        }}
-                        className="flex items-center gap-3 flex-1"
-                      >
-                        <div className="w-10 h-10 rounded-full bg-gray-200 overflow-hidden">
-                          {r.image ? (
-                            <img
-                              src={r.image}
-                              className="w-full h-full object-cover"
+                        {user.name}
+                    </Text>
+
+                    <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        {user.role}
+                    </Text>
+                </View>
+            </TouchableOpacity>
+
+            {isRecent && (
+                <TouchableOpacity
+                    onPress={() => removeRecent(user.id)}
+                    className="p-2 ml-2"
+                >
+                    <Ionicons
+                        name="close"
+                        size={20}
+                        color="#9ca3af"
+                    />
+                </TouchableOpacity>
+            )}
+        </View>
+    );
+
+    return (
+        <>
+            {/* SEARCH INPUT */}
+            <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={openSearchModal}
+                className="flex-row items-center bg-gray-100 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-full px-4 h-10"
+            >
+                <Ionicons
+                    name="search"
+                    size={19}
+                    color="#9ca3af"
+                />
+
+                <Text className="text-gray-500 dark:text-gray-400 ml-2 text-sm">
+                    Search
+                </Text>
+            </TouchableOpacity>
+
+            {/* SEARCH MODAL */}
+            <Modal
+                visible={searchOpen}
+                animationType="slide"
+                presentationStyle="fullScreen"
+                onRequestClose={() => setSearchOpen(false)}
+            >
+                <View className="flex-1 bg-white dark:bg-gray-950">
+
+                    <StatusBar
+                        barStyle="dark-content"
+                        backgroundColor="#ffffff"
+                    />
+
+                    {/* HEADER */}
+                    <View className="flex-row items-center px-4 py-3 border-b border-gray-200 dark:border-gray-800">
+
+                        <TouchableOpacity
+                            onPress={() => {
+                                setSearchOpen(false);
+                                Keyboard.dismiss();
+                            }}
+                            className="mr-3 p-1"
+                        >
+                            <Ionicons
+                                name="arrow-back"
+                                size={25}
+                                color="#6b7280"
                             />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center font-bold text-gray-500">
-                              {r.name?.charAt(0)}
-                            </div>
-                          )}
-                        </div>
-                        <div>
-                          <p className="font-medium text-black">{r.name}</p>
-                          <p className="text-xs text-gray-500">{r.role}</p>
-                        </div>
-                      </Link>
-                      <button
-                        onClick={() => removeRecent(r.id)}
-                        className="text-gray-400 hover:text-red-500"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {query && (
-                <>
-                  {loading && (
-                    <p className="text-center text-gray-500 mt-6">
-                      Searching...
-                    </p>
-                  )}
-                  {!loading && results.length === 0 && (
-                    <p className="text-center text-gray-500 mt-6">
-                      No users found
-                    </p>
-                  )}
-                  {!loading && results.map((r) => (
-                    <Link
-                      to={`/profile/${r.id}`}
-                      key={r.id}
-                      onClick={() => {
-                        handleRecentSearch(r);
-                        setSearchOpen(false);
-                      }}
-                      className="flex items-center gap-4 p-4 border-b 
-                      hover:bg-gray-50 transition duration-200 group"
+                        </TouchableOpacity>
+
+                        <View className="flex-1 flex-row items-center bg-gray-100 dark:bg-gray-800 rounded-xl px-3">
+
+                            <Ionicons
+                                name="search"
+                                size={20}
+                                color="#9ca3af"
+                            />
+
+                            <TextInput
+                                placeholder="Search users"
+                                placeholderTextColor="#9ca3af"
+                                value={query}
+                                onChangeText={setQuery}
+                                autoFocus
+                                returnKeyType="search"
+                                autoCorrect={false}
+                                className="flex-1 px-3 py-3 text-black dark:text-white"
+                            />
+
+                            {query.length > 0 && (
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setQuery("");
+                                        setResults([]);
+                                    }}
+                                >
+                                    <Ionicons
+                                        name="close-circle"
+                                        size={20}
+                                        color="#9ca3af"
+                                    />
+                                </TouchableOpacity>
+                            )}
+
+                        </View>
+
+                    </View>
+
+                    {/* CONTENT */}
+                    <ScrollView
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                        className="flex-1"
                     >
-                      <div className="w-12 h-12 rounded-full bg-gray-200 overflow-hidden">
-                        {r.image ? (
-                          <img
-                            src={r.image}
-                            alt={r.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-gray-500 text-lg font-bold">
-                            {r.name?.charAt(0)}
-                          </div>
+
+                        {/* RECENT SEARCHES */}
+                        {!query.trim() && recentSearches.length > 0 && (
+                            <View className="p-4">
+
+                                <View className="flex-row justify-between items-center mb-3">
+
+                                    <Text className="font-bold text-black dark:text-white text-base">
+                                        Recent Searches
+                                    </Text>
+
+                                    <TouchableOpacity
+                                        onPress={clearAllRecent}
+                                    >
+                                        <Text className="text-blue-600 font-semibold text-sm">
+                                            Clear All
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                </View>
+
+                                {recentSearches.map(user =>
+                                    renderUser(user, true)
+                                )}
+
+                            </View>
                         )}
-                      </div>
-                      <div>
-                        <p className="font-semibold text-black group-hover:text-blue-600">
-                          {r.name}
-                        </p>
-                        <p className="text-xs text-gray-500">{r.role}</p>
-                      </div>
-                    </Link>
-                  ))}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
+
+                        {/* LOADING RECENT SEARCHES */}
+                        {!query.trim() &&
+                            recentLoading &&
+                            recentSearches.length === 0 && (
+                                <ActivityIndicator
+                                    size="small"
+                                    color="#2563eb"
+                                    className="mt-6"
+                                />
+                            )}
+
+                        {/* EMPTY RECENT SEARCHES */}
+                        {!query.trim() &&
+                            !recentLoading &&
+                            recentSearches.length === 0 && (
+                                <View className="items-center justify-center mt-16 px-6">
+
+                                    <Ionicons
+                                        name="time-outline"
+                                        size={45}
+                                        color="#9ca3af"
+                                    />
+
+                                    <Text className="text-gray-500 dark:text-gray-400 mt-3 text-center">
+                                        Your recent searches will appear here.
+                                    </Text>
+
+                                </View>
+                            )}
+
+                        {/* SEARCH RESULTS */}
+                        {query.trim().length > 0 && (
+                            <View>
+
+                                {loading && (
+                                    <View className="items-center justify-center py-10">
+
+                                        <ActivityIndicator
+                                            size="large"
+                                            color="#2563eb"
+                                        />
+
+                                        <Text className="text-gray-500 mt-3">
+                                            Searching...
+                                        </Text>
+
+                                    </View>
+                                )}
+
+                                {!loading &&
+                                    results.length === 0 && (
+                                        <View className="items-center justify-center mt-16 px-6">
+
+                                            <Ionicons
+                                                name="people-outline"
+                                                size={45}
+                                                color="#9ca3af"
+                                            />
+
+                                            <Text className="text-gray-500 dark:text-gray-400 mt-3 text-center">
+                                                No users found
+                                            </Text>
+
+                                        </View>
+                                    )}
+
+                                {!loading &&
+                                    results.map(user =>
+                                        renderUser(user, false)
+                                    )}
+
+                            </View>
+                        )}
+
+                    </ScrollView>
+
+                </View>
+            </Modal>
+        </>
+    );
 }
