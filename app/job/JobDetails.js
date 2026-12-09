@@ -1,1276 +1,839 @@
-import React, { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import api from "../Api/axios";
 
+import React, { useCallback, useEffect, useState } from "react";
 import {
-    ArrowLeft,
-    Building2,
-    MapPin,
-    Briefcase,
-    DollarSign,
-    CalendarDays,
-    Eye,
-    Users,
-    Clock3,
-    Share2,
-    Bookmark,
-    CheckCircle2,
-    X,
-    ExternalLink
-} from "lucide-react";
-import toast from "react-hot-toast";
+    View,
+    Text,
+    Image,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Modal,
+    Linking,
+    Share,
+    RefreshControl,
+    StatusBar,
+} from "react-native";
+
+import { useNavigation, useRoute } from "@react-navigation/native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
+
+import api from "../Api/axios";
 import ApplyJobModal from "./ApplyJobModal";
 
-export default function JobDetails() {
+const API_URL = "http://127.0.0.1:8000";
 
-    const { id } = useParams();
+// Change this to your actual website domain.
+const WEBSITE_URL = "https://your-domain.com";
+
+
+export default function JobDetails() {
+    const navigation = useNavigation();
+    const route = useRoute();
+
+    const { id } = route.params || {};
 
     const [job, setJob] = useState(null);
+    const [relatedJobs, setRelatedJobs] = useState([]);
 
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
 
+    const [showApplyModal, setShowApplyModal] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
-    const [showApplyModal, setShowApplyModal] =
-    useState(false);
-
     const [copied, setCopied] = useState(false);
-    const jobLink = `${window.location.origin}/job-finder/${id}`;
 
-    useEffect(() => {
+    const jobLink = `${WEBSITE_URL}/job-finder/${id}`;
 
-        fetchJob();
+    // --------------------------------------------------
+    // FETCH JOB
+    // --------------------------------------------------
 
-    }, [id]);
-
-    const copyLink = async () => {
-
-    try {
-
-        await navigator.clipboard.writeText(jobLink);
-
-        setCopied(true);
-
-        toast.success("Job link copied successfully.");
-
-        setTimeout(() => {
-
-            setCopied(false);
-
-        }, 5000);
-
-    } catch {
-
-        toast.error("Unable to copy link.");
-
-    }
-
-};
-const fetchJob = async () => {
-
-    try {
-
-        const res = await api.get(`/api/jobs/${id}`);
-
-        setJob({
-
-            ...res.data.job,
-
-            related_jobs: res.data.related_jobs || []
-
-        });
-
-    } catch (error) {
-
-        console.error(
-            "Failed to fetch job:",
-            error
-        );
-
-    } finally {
-
-        setLoading(false);
-
-    }
-
-};
-
-    
-const currencySymbol = (currency) => {
-
-    switch(currency){
-
-        case "NGN":
-            return "₦";
-
-        case "USD":
-            return "$";
-
-        case "EUR":
-            return "€";
-
-        default:
-            return currency;
-    }
-
-    }
-
-    const timeAgo = (date) => {
-
-        if (!date) return "";
-
-        const seconds = Math.floor((new Date() - new Date(date)) / 1000);
-
-        const intervals = [
-
-            { label: "year", seconds: 31536000 },
-
-            { label: "month", seconds: 2592000 },
-
-            { label: "week", seconds: 604800 },
-
-            { label: "day", seconds: 86400 },
-
-            { label: "hour", seconds: 3600 },
-
-            { label: "minute", seconds: 60 }
-
-        ];
-
-        for (const interval of intervals) {
-
-            const count = Math.floor(seconds / interval.seconds);
-
-            if (count >= 1) {
-
-                return `${count} ${interval.label}${count > 1 ? "s" : ""} ago`;
-
+    const fetchJob = useCallback(async (isRefresh = false) => {
+        try {
+            if (isRefresh) {
+                setRefreshing(true);
+            } else {
+                setLoading(true);
             }
 
+            const response = await api.get(`/api/jobs/${id}`);
+
+            setJob(response.data.job || response.data);
+            setRelatedJobs(response.data.related_jobs || []);
+
+        } catch (error) {
+            console.log(
+                "Fetch job error:",
+                error.response?.data || error.message
+            );
+
+            setJob(null);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
         }
+    }, [id]);
 
-        return "Just now";
+    useEffect(() => {
+        if (id) {
+            fetchJob();
+        }
+    }, [id, fetchJob]);
 
+    // --------------------------------------------------
+    // HELPERS
+    // --------------------------------------------------
+
+    const currencySymbol = (currency) => {
+        const symbols = {
+            NGN: "₦",
+            USD: "$",
+            GBP: "£",
+            EUR: "€",
+            GHS: "₵",
+            KES: "KSh",
+            ZAR: "R",
+            INR: "₹",
+        };
+
+        return symbols[currency] || currency || "";
     };
 
-    if (loading) {
+    const formatSalary = () => {
+        if (!job) return "Salary not specified";
 
-        return (
+        const currency = currencySymbol(job.currency);
 
-            <div className="max-w-7xl mx-auto pt-24 px-3">
+        const min = job.minimum_salary ?? job.min_salary;
+        const max = job.maximum_salary ?? job.max_salary;
 
-                <div className="animate-pulse bg-gray-200 rounded-3xl h-56"></div>
+        if (min && max) {
+            return `${currency}${Number(min).toLocaleString()} - ${currency}${Number(max).toLocaleString()}`;
+        }
 
-                <div className="grid lg:grid-cols-3 gap-2 mt-6">
+        if (min) {
+            return `From ${currency}${Number(min).toLocaleString()}`;
+        }
 
-                    <div className="lg:col-span-2">
+        if (max) {
+            return `Up to ${currency}${Number(max).toLocaleString()}`;
+        }
 
-                        <div className="h-96 bg-gray-100 rounded-3xl animate-pulse"></div>
+        if (job.salary) {
+            return `${currency}${Number(job.salary).toLocaleString()}`;
+        }
 
-                    </div>
+        return "Salary not specified";
+    };
 
-                    <div>
+    const timeAgo = (date) => {
+        if (!date) return "";
 
-                        <div className="h-96 bg-gray-100 rounded-3xl animate-pulse"></div>
+        const now = new Date();
+        const past = new Date(date);
 
-                    </div>
+        if (Number.isNaN(past.getTime())) return "";
 
-                </div>
+        const seconds = Math.floor((now - past) / 1000);
 
-            </div>
+        if (seconds < 60) return "Just now";
 
-        );
+        const minutes = Math.floor(seconds / 60);
+        if (minutes < 60) return `${minutes} minutes ago`;
 
-    }
+        const hours = Math.floor(minutes / 60);
+        if (hours < 24) return `${hours} hours ago`;
 
-    if (!job) {
+        const days = Math.floor(hours / 24);
+        if (days < 30) return `${days} days ago`;
 
-        return (
+        const months = Math.floor(days / 30);
+        if (months < 12) return `${months} months ago`;
 
-            <div className="text-center py-24">
-                Job not found.
-            </div>
+        return `${Math.floor(months / 12)} years ago`;
+    };
 
-        );
+    const formatDate = (date) => {
+        if (!date) return "Not specified";
 
-    }
+        const parsed = new Date(date);
 
-    const profile = job.user?.job_profile;
+        if (Number.isNaN(parsed.getTime())) {
+            return date;
+        }
 
-    const logo = profile?.company_logo
-        ? `http://127.0.0.1:8000/storage/${profile.company_logo}`
+        return parsed.toLocaleDateString("en-US", {
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+        });
+    };
+
+    const companyLogo = job?.user?.job_profile?.company_logo
+        ? `${API_URL}/storage/${job.user.job_profile.company_logo}`
         : null;
 
-    return (
-
-        <div className="max-w-7xl mx-auto pt-20 pb-10 px-3">
-
-            <Link
-                to="/jobs"
-                className="inline-flex items-center mt-5 gap-2 text-blue-600 hover:text-blue-700 font-medium mb-6"
-            >
-
-                <ArrowLeft size={18} />
-
-                Back to Jobs
-
-            </Link>
-
-            <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm overflow-hidden">
-
-                <div className="p-8">
-
-                    <div className="flex flex-col lg:flex-row justify-between gap-8">
-
-                        <div className="flex gap-5">
-
-                            {
-
-                                 logo ?
-
-                                    <img
-
-                                        src={logo}
-
-                                        alt={profile?.company_name}
-
-                                        className="w-28 h-28 rounded-3xl border object-cover"
-
-                                    />
-
-                                    :
-
-                                    <div className="w-28 h-28 rounded-3xl bg-blue-100 flex items-center justify-center">
-
-                                        <Building2 size={40} className="text-blue-600" />
-
-                                    </div>
-
-                            }
-
-                            <div>
-
-                                <div className="flex flex-wrap items-center gap-3">
-
-                                    <h1 className="sm:text-3xl text-xl font-bold">
-
-                                        {job.title}
-
-                                    </h1>
-
-                                    <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-sm flex items-center gap-1">
-
-                                        <CheckCircle2 size={15} />
-
-                                        Approved
-
-                                    </span>
-
-                                </div>
-                            <div className='hidden sm:block'>
-                                <h2 className="text-xl font-semibold mt-3">
-
-                                    {profile?.company_name}
-
-                                </h2>
-
-                                <p className="mt-1">
-
-                                    {profile?.company_type}
-
-                                </p>
-
-                                <div className="flex flex-wrap gap-6 mt-5">
-
-                                    <div className="flex items-center gap-2">
-
-                                        <MapPin size={18} />
-
-                                        {job.location}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-
-                                        <Briefcase size={18} />
-
-                                        {job.job_type}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-
-                                        <DollarSign size={18} />
-
-                                        {currencySymbol(job.currency)} {Number(job.payment).toLocaleString()}
-
-                                    </div>
-
-                                </div>
-
-                                <div className="flex flex-wrap gap-6 mt-4 text-sm">
-
-                                    <div className="flex items-center gap-2">
-
-                                        <Clock3 size={16} />
-
-                                        Posted {timeAgo(job.approved_at)}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                        <Users size={16} />
-                                        {job.application_count} Applications
-                                    </div>
-
-                                </div>
-                                </div>
-                            </div>
-                            
-
-                        </div>
-
-                            <div className='sm:hidden block'>
-                                <h2 className="text-xl font-semibold">
-
-                                    {profile?.company_name}
-
-                                </h2>
-
-                                <p className="mt-1">
-
-                                    {profile?.company_type}
-
-                                </p>
-
-                                <div className="flex flex-wrap gap-6 mt-5">
-
-                                    <div className="flex items-center gap-2">
-
-                                        <MapPin size={18} />
-
-                                        {job.location}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-
-                                        <Briefcase size={18} />
-
-                                        {job.job_type}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-
-                                        <DollarSign size={18} />
-
-                                        {currencySymbol(job.currency)} {Number(job.payment).toLocaleString()}
-
-                                    </div>
-
-                                </div>
-
-                                <div className="flex flex-wrap gap-6 mt-4 text-sm">
-
-                                    <div className="flex items-center gap-2">
-
-                                        <Clock3 size={16} />
-
-                                        Posted {timeAgo(job.approved_at)}
-
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-
-                                        <Users size={16} />
-
-                                        {job.application_count} Applications
-
-                                    </div>
-
-                                </div>
-                                </div>
-                            
-                        <div className="flex flex-col gap-3 lg:w-56">
-
-                                            
-                        {job?.apply_on_website ? (
-
-                            <div className="space-y-3">
-
-                                <a
-                                    href={
-                                        job.application_website?.startsWith("http")
-                                            ? job.application_website
-                                            : `https://${job.application_website}`
-                                    }
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="
-                                        bg-blue-600
-                                        hover:bg-blue-700
-                                        text-white
-                                        py-3
-                                        rounded-xl
-                                        font-semibold
-                                        flex
-                                        items-center
-                                        justify-center
-                                        gap-2
-                                        transition cursor-pointer
-                                    "
-                                >
-
-                                    Apply on Website
-
-                                    <ExternalLink size={18} />
-
-                                </a>
-
-                            </div>
-
-                        ) : (
-
-                            <button
-                            onClick={() => setShowApplyModal(true)}
-                            className="
-                                w-full
-                                bg-blue-600
-                                hover:bg-blue-700
-                                text-white
-                                py-3
-                                rounded-xl
-                                font-semibold
-                                transition
-                            "
-                            >
-                                Apply Now
-                            </button>
-
-                        )}
-                        
-
-                      <button
-                                onClick={() => setShowShareModal(true)}
-                                className="
-                                    border
-                                    rounded-xl
-                                    py-3
-                                    flex
-                                    items-center
-                                    justify-center
-                                    gap-2
-                                    hover:bg-gray-900
-                                    transition
-                                "
-                            >
-
-                                <Share2 size={18} />
-
-                                Share Job
-
-                            </button>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-            {/* Continue Here */}
-
-           <div className="grid lg:grid-cols-3 gap-6 mt-8">
-
-    {/* ================= LEFT ================= */}
-
-    <div className="lg:col-span-2 space-y-6">
-
-        {/* Job Overview */}
-
-        <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
-
-            <h2 className="text-2xl font-bold mb-6">
-
-                Job Overview
-
-            </h2>
-
-            <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
-
-                <div className="rounded-2xl border-blue-500 border p-5">
-
-                    <div className="flex items-center gap-3 text-blue-600">
-
-                        <DollarSign size={22} />
-
-                        <span className="font-semibold">
-
-                            Salary
-
-                        </span>
-
-                    </div>
-
-                    <h3 className="font-bold text-sm mt-3">
-
-                        {currencySymbol(job.currency)} {Number(job.payment).toLocaleString()}
-
-                    </h3>
-
-                </div>
-
-                <div className="rounded-2xl border-blue-500 border p-5">
-
-                    <div className="flex items-center gap-3 text-blue-600">
-
-                        <Briefcase size={22} />
-
-                        <span className="font-semibold">
-
-                            Job Type
-
-                        </span>
-
-                    </div>
-
-                    <h3 className="font-bold text-sm mt-3 capitalize">
-
-                        {job.job_type}
-
-                    </h3>
-
-                </div>
-
-                <div className="rounded-2xl border-blue-500 border p-5">
-
-                    <div className="flex items-center gap-3 text-blue-600">
-
-                        <MapPin size={22} />
-
-                        <span className="font-semibold">
-
-                            Location
-
-                        </span>
-
-                    </div>
-
-                    <h3 className="font-bold text-sm mt-3">
-
-                        {job.location}
-
-                    </h3>
-
-                </div>
-
-                <div className="rounded-2xl border-blue-500 border p-5">
-
-                    <div className="flex items-center gap-3 text-blue-600">
-
-                        <Users size={22} />
-
-                        <span className="font-semibold">
-
-                            Employees Needed
-
-                        </span>
-
-                    </div>
-
-                    <h3 className="font-bold text-sm mt-3">
-
-                        {job.employee_needed}
-
-                    </h3>
-
-                </div>
-
-               <div className="rounded-2xl border-blue-500 border p-5">
-
-            <div className="flex items-center gap-3 text-blue-600">
-
-                <Users size={22} />
-
-                <span className="font-semibold">
-
-                   Applicants
-
-                </span>
-
-            </div>
-
-    <h3 className="text-sm font-bold mt-3">
-
-        {job.application_count}
-
-    </h3>
-
-    <p className="text-sm mt-2">
-
-        {job.application_count === 1
-            ? "1 person has applied"
-            : `${job.application_count} people have applied`}
-
-    </p>
-
-</div>
-                <div className="rounded-2xl border-blue-500 border p-5">
-
-                    <div className="flex items-center gap-3 text-blue-600">
-
-                        <CalendarDays size={22} />
-
-                        <span className="font-semibold">
-
-                            Expiry
-
-                        </span>
-
-                    </div>
-
-                    <h3 className="font-bold text-sm mt-3">
-
-                        {new Date(job.expire_date).toLocaleDateString()}
-
-                    </h3>
-
-                </div>
-
-            </div>
-
-        </div>
-
-        {/* About Job */}
-
-        <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
-
-            <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                About This Job
-
-            </h2>
-
-            <div className="leading-8 whitespace-pre-line">
-
-                {job.description}
-
-            </div>
-
-        </div>
-
-        {/* About Company */}
-
-        <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
-
-            <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                About Company
-
-            </h2>
-
-            <div className="leading-8 whitespace-pre-line">
-
-                {job.about_us}
-
-            </div>
-
-        </div>
-
-        {/* Responsibilities */}
-
-        <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
-
-            <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                What You'll Do
-
-            </h2>
-
-            <div className="leading-8 whitespace-pre-line">
-
-                {job.what_you_do}
-
-            </div>
-
-        </div>
-
-        {/* Qualification */}
-
-        {
-
-            job.qualification &&
-
-            <div className="rounded-3xl border shadow-sm p-6">
-
-                <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                    Qualification
-
-                </h2>
-
-                <div className="leading-8 whitespace-pre-line">
-
-                    {job.qualification}
-
-                </div>
-
-            </div>
-
+    const companyName =
+        job?.user?.job_profile?.company_name ||
+        job?.company_name ||
+        "Company";
+
+    const companyType =
+        job?.user?.job_profile?.company_type || "Company";
+
+    // --------------------------------------------------
+    // SHARE JOB
+    // --------------------------------------------------
+
+    const handleShare = async () => {
+        try {
+            await Share.share({
+                message: `Check out this job opportunity: ${job?.title}\n${jobLink}`,
+                url: jobLink,
+                title: job?.title || "Job Opportunity",
+            });
+        } catch (error) {
+            console.log("Share error:", error);
         }
+    };
 
-        {/* Experience */}
+    const handleCopyLink = async () => {
+        try {
+            await Clipboard.setStringAsync(jobLink);
+            setCopied(true);
 
-        {
-
-            job.experience &&
-
-            <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
-
-                <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                    Experience
-
-                </h2>
-
-                <div className="leading-8 whitespace-pre-line">
-
-                    {job.experience}
-
-                </div>
-
-            </div>
-
+            setTimeout(() => {
+                setCopied(false);
+            }, 2000);
+        } catch (error) {
+            console.log("Copy link error:", error);
         }
+    };
 
-        {/* Additional Compensation */}
+    // --------------------------------------------------
+    // OPEN WEBSITE
+    // --------------------------------------------------
 
-        {
+    const openApplicationWebsite = async () => {
+        const website =
+            job?.application_website ||
+            job?.apply_on_website;
 
-            job.additional_compensation &&
+        if (!website) return;
 
-            <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6">
+        const url = website.startsWith("http")
+            ? website
+            : `https://${website}`;
 
-                <h2 className="sm:text-2xl text-xl font-bold mb-5">
-
-                    Additional Compensation
-
-                </h2>
-
-                <span className="inline-flex bg-green-100 text-green-700 px-5 py-3 rounded-full font-semibold">
-
-                    {job.additional_compensation}
-
-                </span>
-
-            </div>
-
+        try {
+            await Linking.openURL(url);
+        } catch (error) {
+            console.log("Unable to open website:", error);
         }
-
-    </div>
-
-    <div className="space-y-6">
-
-        <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-3xl border shadow-sm p-6 sticky top-24">
-
-            <h2 className="sm:text-2xl text-xl text-center font-bold mb-6">
-
-                Company Profile
-
-            </h2>
-
-            <div className="flex flex-col items-center">
-
-                {
-
-                    logo ?
-
-                        <img
-                            src={logo}
-                            className="w-24 h-24 rounded-2xl border object-cover"
-                            alt=""
-                        />
-
-                        :
-
-                        <div className="w-24 h-24 rounded-2xl bg-blue-100 flex items-center justify-center">
-
-                            <Building2
-                                size={38}
-                                className="text-blue-600"
-                            />
-
-                        </div>
-
-                }
-
-                <h3 className="font-bold text-xl mt-5">
-
-                    {profile?.company_name}
-
-                </h3>
-
-                <p className="">
-
-                    {profile?.company_type}
-
-                </p>
-
-            </div>
-
-            <div className="mt-8 space-y-5">
-
-                <div className="flex justify-between">
-
-                    <span className="">
-
-                        Address
-
-                    </span>
-
-                    <span className="font-medium text-right">
-
-                        {profile?.company_address}
-
-                    </span>
-
-                </div>
-
-                <div className="flex justify-between">
-
-                    <span className="">
-
-                        Country
-
-                    </span>
-
-                    <span className="font-medium">
-
-                        {profile?.company_location}
-
-                    </span>
-
-                </div>
-
-                <div className="flex justify-between">
-
-                    <span className="">
-
-                        Size
-
-                    </span>
-
-                    <span className="font-medium">
-
-                        {profile?.organisation_size}
-
-                    </span>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
-
-</div>
-
-
-<div className="bg-[var(--bg-color)] text-[var(--text-color)] mt-5 rounded-3xl border shadow-sm p-6">
-
-    <h2 className="text-xl font-bold">
-
-        Apply for this Job
-
-    </h2>
-
-    <p className=" mt-2">
-
-        Submit your application before the closing date.
-
-    </p>
-
-    <div className="mt-6 space-y-4">
-
-        <div className="flex justify-between">
-
-            <span className="">
-
-                Applications
-
-            </span>
-
-            <span className="font-semibold">
-
-                {job.application_count}
-
-            </span>
-
-        </div>
-
-        <div className="flex justify-between">
-
-            <span className="">
-
-                Posted
-
-            </span>
-
-            <span className="font-semibold">
-
-                {timeAgo(job.approved_at)}
-
-            </span>
-
-        </div>
-
-        <div className="flex justify-between">
-
-            <span className="">
-
-                Expires
-
-            </span>
-
-            <span className="font-semibold">
-
-                {new Date(job.expire_date).toLocaleDateString()}
-
-            </span>
-
-        </div>
-
-    </div>
-
-        {job?.apply_on_website ? (
-
-            <div className="space-y-3">
-
-                <a
-                    href={
-                        job.application_website?.startsWith("http")
-                            ? job.application_website
-                            : `https://${job.application_website}`
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="
-                        bg-blue-600
-                        hover:bg-blue-700
-                        text-white
-                        py-3
-                        rounded-xl
-                        font-semibold
-                        flex
-                        items-center
-                        justify-center
-                        gap-2
-                        transition cursor-pointer
-                    "
-                >
-
-                    Apply on Website
-
-                    <ExternalLink size={18} />
-
-                </a>
-
-            </div>
-
-        ) : (
-
-            <button
-            onClick={() => setShowApplyModal(true)}
-            className="
-                w-full
-                bg-blue-600
-                hover:bg-blue-700
-                text-white
-                py-3
-                rounded-xl
-                font-semibold
-                transition
-            "
-            >
-                Apply Now
-            </button>
-
-        )}
-        
-
-        </div>
-
-
-{/* ================= RELATED JOBS ================= */}
-
-<div className="bg-[var(--bg-color)] text-[var(--text-color)] mt-5 p-2">
-
-    <h2 className="text-xl font-bold mb-5">
-
-        Related Jobs
-
-    </h2>
-
-    {
-
-        job.related_jobs?.length > 0 ? (
-
-            <div className="space-y-4">
-
-                {
-
-                    job.related_jobs.map((related) => (
-
-                        <Link
-                            key={related.id}
-                            to={`/jobs/${related.id}`}
-                            className="
-                                block
-                                rounded-2xl
-                                border
-                                p-4
-                                hover:border-blue-500
-                                transition
-                            "
-                        >
-                                     {
-
-                                 logo ?
-
-                                    <img
-
-                                        src={logo}
-
-                                        alt={profile?.company_name}
-
-                                        className="w-28 h-28 rounded-3xl border object-cover"
-
-                                    />
-
-                                    :
-
-                                    <div className="w-28 h-28 rounded-3xl bg-blue-100 flex items-center justify-center">
-
-                                        <Building2 size={40} className="text-blue-600" />
-
-                                    </div>
-
-                            }
-
-                            <h3 className="font-semibold mt-2">
-
-                                {related.title}
-
-                            </h3>
-
-                            <p className="text-sm  mt-1">
-
-                                {related.user?.job_profile?.company_name}
-
-                            </p>
-
-                            <p className="mt-2 text-sm line-clamp-2">
-
-                                {related.description}
-
-                            </p>
-
-                            <div className="flex items-center gap-4 mt-3 text-sm ">
-
-                               <div className="flex items-center gap-2">
-                               
-                                    <Briefcase size={18} />
-
-                                    {related.job_type}
-
-                                </div>
-                            
-                                <span className="bg-green-600 rounded-lg py-2 px-4">
-
-                                    {currencySymbol(related.currency)} {Number(related.payment).toLocaleString()}
-
-                                </span>
-
-                            </div>
-
-                        </Link>
-
-                    ))
-
-                }
-
-            </div>
-
-        ) : (
-
-            <div className="text-center  py-8">
-
-                No related jobs found.
-
-            </div>
-
-        )
-
-    }
-
-</div>
-
-
-{
-showShareModal && (
-
-<div
-className="
-fixed
-inset-0
-z-50
-bg-black/50
-flex
-items-center
-justify-center
-p-4
-"
->
-
-<div
-className="
-bg-[var(--bg-color)] text-[var(--text-color)]
-rounded-3xl
-w-full
-max-w-lg
-shadow-2xl
-overflow-hidden
-"
->
-
-<div
-className="
-flex
-justify-between
-items-center
-border-b
-px-6
-py-5
-"
->
-
-<h2
-className="
-text-xl
-font-bold
-"
->
-
-Share Job
-
-</h2>
-
-<button
-
-onClick={() => setShowShareModal(false)}
-
-className="
-text-3xl
-leading-none
-"
-
->
-
-<X />
-
-</button>
-
-</div>
-
-<div className="p-6">
-
-<p className="mb-4">
-
-Copy this link to share the job.
-
-</p>
-
-<div
-className="
-border
-rounded-xl
-bg-gray-50
-p-4
-break-all
-text-black
-text-sm
-"
->
-
-{jobLink}
-
-</div>
-
-<div className="flex justify-end items-center gap-4 mt-6">
-
-<button
-
-    onClick={copyLink}
-
-    disabled={copied}
-
-    className={`
-        rounded-xl
-        py-3
-        px-3
-        font-semibold
-        transition
-        ${
-            copied
-                ? "bg-green-600 text-white cursor-default"
-                : "bg-blue-600 hover:bg-blue-700 text-white"
-        }
-    `}
-
->
-
-    {copied ? "Copied" : "Copy Link"}
-
-</button>
-
-
-</div>
-
-</div>
-
-</div>
-
-</div>
-
-)
-}
-
-<ApplyJobModal
-
-    job={job}
-
-    isOpen={showApplyModal}
-
-    onClose={() => setShowApplyModal(false)}
-
-    onSuccess={(data) => {
-
-        setJob((previous) => ({
-
-            ...previous,
-
-            application_count:
-                data.application_count
-
-        }));
-
-    }}
-
-/>
-        </div>
-
+    };
+
+    // --------------------------------------------------
+    // RELATED JOB NAVIGATION
+    // --------------------------------------------------
+
+    const openRelatedJob = (relatedJob) => {
+        navigation.push("JobDetails", {
+            id: relatedJob.id,
+        });
+    };
+
+    // --------------------------------------------------
+    // REUSABLE COMPONENTS
+    // --------------------------------------------------
+
+    const InfoItem = ({ icon, label, value }) => (
+        <View className="flex-row items-start mb-5">
+            <View className="w-10 h-10 rounded-xl bg-blue-50 items-center justify-center mr-3">
+                <Ionicons
+                    name={icon}
+                    size={19}
+                    color="#2563eb"
+                />
+            </View>
+
+            <View className="flex-1">
+                <Text className="text-gray-400 text-xs mb-1">
+                    {label}
+                </Text>
+
+                <Text className="text-gray-800 font-semibold text-sm">
+                    {value || "Not specified"}
+                </Text>
+            </View>
+        </View>
     );
 
+    const Section = ({ title, children }) => (
+        <View className="bg-white rounded-2xl p-4 mb-4 border border-gray-100">
+            <Text className="text-gray-900 text-lg font-bold mb-4">
+                {title}
+            </Text>
+
+            {children}
+        </View>
+    );
+
+    const DetailText = ({ value }) => (
+        <Text className="text-gray-600 text-sm leading-6">
+            {value || "No information provided."}
+        </Text>
+    );
+
+    // --------------------------------------------------
+    // LOADING
+    // --------------------------------------------------
+
+    if (loading) {
+        return (
+            <View className="flex-1 bg-gray-50 items-center justify-center">
+                <StatusBar barStyle="dark-content" />
+
+                <ActivityIndicator
+                    size="large"
+                    color="#2563eb"
+                />
+
+                <Text className="text-gray-500 mt-3 text-sm">
+                    Loading job details...
+                </Text>
+            </View>
+        );
+    }
+
+    // --------------------------------------------------
+    // JOB NOT FOUND
+    // --------------------------------------------------
+
+    if (!job) {
+        return (
+            <View className="flex-1 bg-gray-50 items-center justify-center px-6">
+                <StatusBar barStyle="dark-content" />
+
+                <View className="w-20 h-20 bg-gray-100 rounded-full items-center justify-center mb-4">
+                    <Ionicons
+                        name="briefcase-outline"
+                        size={38}
+                        color="#9ca3af"
+                    />
+                </View>
+
+                <Text className="text-gray-900 text-xl font-bold mb-2">
+                    Job Not Found
+                </Text>
+
+                <Text className="text-gray-500 text-center mb-6">
+                    This job may have been removed or is no longer available.
+                </Text>
+
+                <TouchableOpacity
+                    onPress={() => navigation.goBack()}
+                    className="bg-blue-600 px-7 py-3 rounded-xl"
+                >
+                    <Text className="text-white font-semibold">
+                        Go Back
+                    </Text>
+                </TouchableOpacity>
+            </View>
+        );
+    }
+
+    // --------------------------------------------------
+    // MAIN SCREEN
+    // --------------------------------------------------
+
+    return (
+        <View className="flex-1 bg-gray-50">
+            <StatusBar
+                backgroundColor="#ffffff"
+                barStyle="dark-content"
+            />
+
+            {/* HEADER */}
+            <View className="bg-white px-4 py-3 flex-row items-center justify-between border-b border-gray-100">
+                <TouchableOpacity
+                    onPress={() => navigation.goBack()}
+                    className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
+                >
+                    <Ionicons
+                        name="arrow-back"
+                        size={22}
+                        color="#111827"
+                    />
+                </TouchableOpacity>
+
+                <Text className="text-gray-900 font-bold text-base">
+                    Job Details
+                </Text>
+
+                <TouchableOpacity
+                    onPress={() => setShowShareModal(true)}
+                    className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
+                >
+                    <Ionicons
+                        name="share-social-outline"
+                        size={21}
+                        color="#111827"
+                    />
+                </TouchableOpacity>
+            </View>
+
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => fetchJob(true)}
+                        colors={["#2563eb"]}
+                    />
+                }
+                contentContainerStyle={{
+                    paddingBottom: 35,
+                }}
+            >
+                {/* JOB TITLE CARD */}
+                <View className="bg-white px-4 pt-6 pb-5 mb-4">
+                    <View className="flex-row items-start">
+                        <View className="w-14 h-14 rounded-2xl bg-blue-50 items-center justify-center mr-3 overflow-hidden">
+                            {companyLogo ? (
+                                <Image
+                                    source={{ uri: companyLogo }}
+                                    className="w-full h-full"
+                                    resizeMode="cover"
+                                />
+                            ) : (
+                                <Text className="text-blue-600 text-2xl font-bold">
+                                    {companyName.charAt(0).toUpperCase()}
+                                </Text>
+                            )}
+                        </View>
+
+                        <View className="flex-1">
+                            <Text className="text-gray-900 text-xl font-bold leading-7">
+                                {job.title}
+                            </Text>
+
+                            <Text className="text-blue-600 font-semibold mt-1">
+                                {companyName}
+                            </Text>
+
+                            <Text className="text-gray-400 text-xs mt-2">
+                                {job.approved_at
+                                    ? `Posted ${timeAgo(job.approved_at)}`
+                                    : "Job opportunity"}
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View className="flex-row flex-wrap mt-5">
+                        <View className="bg-blue-50 px-3 py-2 rounded-lg mr-2 mb-2 flex-row items-center">
+                            <Ionicons
+                                name="briefcase-outline"
+                                size={14}
+                                color="#2563eb"
+                            />
+                            <Text className="text-blue-700 text-xs font-semibold ml-1">
+                                {job.job_type || "Job"}
+                            </Text>
+                        </View>
+
+                        <View className="bg-green-50 px-3 py-2 rounded-lg mr-2 mb-2 flex-row items-center">
+                            <Ionicons
+                                name="location-outline"
+                                size={14}
+                                color="#16a34a"
+                            />
+                            <Text className="text-green-700 text-xs font-semibold ml-1">
+                                {job.location || "Location not specified"}
+                            </Text>
+                        </View>
+                    </View>
+
+                    <View className="border-t border-gray-100 mt-3 pt-4">
+                        <Text className="text-gray-400 text-xs mb-1">
+                            Salary / Compensation
+                        </Text>
+
+                        <Text className="text-green-700 text-xl font-bold">
+                            {formatSalary()}
+                        </Text>
+                    </View>
+                </View>
+
+                {/* QUICK JOB INFORMATION */}
+                <View className="bg-white mx-4 rounded-2xl p-4 mb-4 border border-gray-100">
+                    <Text className="text-gray-900 font-bold text-lg mb-4">
+                        Job Overview
+                    </Text>
+
+                    <View className="flex-row flex-wrap">
+                        <View className="w-1/2 pr-2 mb-5">
+                            <Text className="text-gray-400 text-xs mb-1">
+                                Job Type
+                            </Text>
+                            <Text className="text-gray-800 font-semibold text-sm">
+                                {job.job_type || "Not specified"}
+                            </Text>
+                        </View>
+
+                        <View className="w-1/2 pl-2 mb-5">
+                            <Text className="text-gray-400 text-xs mb-1">
+                                Experience
+                            </Text>
+                            <Text className="text-gray-800 font-semibold text-sm">
+                                {job.experience || "Not specified"}
+                            </Text>
+                        </View>
+
+                        <View className="w-1/2 pr-2 mb-2">
+                            <Text className="text-gray-400 text-xs mb-1">
+                                Employees Needed
+                            </Text>
+                            <Text className="text-gray-800 font-semibold text-sm">
+                                {job.employee_needed || "Not specified"}
+                            </Text>
+                        </View>
+
+                        <View className="w-1/2 pl-2 mb-2">
+                            <Text className="text-gray-400 text-xs mb-1">
+                                Applications
+                            </Text>
+                            <Text className="text-gray-800 font-semibold text-sm">
+                                {job.application_count ?? 0}
+                            </Text>
+                        </View>
+                    </View>
+                </View>
+
+                {/* JOB DESCRIPTION */}
+                <View className="mx-4">
+                    <Section title="Job Description">
+                        <DetailText value={job.description} />
+                    </Section>
+
+                    {/* ABOUT COMPANY */}
+                    <Section title="About the Company">
+                        <DetailText value={job.about_us} />
+                    </Section>
+
+                    {/* RESPONSIBILITIES */}
+                    <Section title="What You Will Do">
+                        <DetailText value={job.what_you_do} />
+                    </Section>
+
+                    {/* QUALIFICATIONS */}
+                    <Section title="Qualifications">
+                        <DetailText value={job.qualification} />
+                    </Section>
+
+                    {/* EXPERIENCE */}
+                    <Section title="Experience Required">
+                        <DetailText value={job.experience} />
+                    </Section>
+
+                    {/* ADDITIONAL COMPENSATION */}
+                    {job.additional_compensation ? (
+                        <Section title="Additional Compensation">
+                            <DetailText
+                                value={job.additional_compensation}
+                            />
+                        </Section>
+                    ) : null}
+
+                    {/* COMPANY INFORMATION */}
+                    <Section title="Company Information">
+                        <InfoItem
+                            icon="business-outline"
+                            label="Company Name"
+                            value={companyName}
+                        />
+
+                        <InfoItem
+                            icon="briefcase-outline"
+                            label="Company Type"
+                            value={companyType}
+                        />
+
+                        <InfoItem
+                            icon="people-outline"
+                            label="Organisation Size"
+                            value={job.user?.job_profile?.organisation_size}
+                        />
+
+                        <InfoItem
+                            icon="location-outline"
+                            label="Company Location"
+                            value={job.user?.job_profile?.company_location}
+                        />
+
+                        <InfoItem
+                            icon="map-outline"
+                            label="Company Address"
+                            value={job.user?.job_profile?.company_address}
+                        />
+                    </Section>
+
+                    {/* APPLICATION INFORMATION */}
+                    <Section title="Application Information">
+                        <InfoItem
+                            icon="calendar-outline"
+                            label="Application Deadline"
+                            value={formatDate(job.expire_date)}
+                        />
+
+                        <InfoItem
+                            icon="people-outline"
+                            label="Number of Applicants"
+                            value={`${job.application_count ?? 0} applicants`}
+                        />
+                    </Section>
+                </View>
+
+                {/* APPLY BUTTONS */}
+                <View className="bg-white mx-4 rounded-2xl p-4 mb-5 border border-gray-100">
+                    <Text className="text-gray-900 font-bold text-lg mb-2">
+                        Interested in this position?
+                    </Text>
+
+                    <Text className="text-gray-500 text-sm mb-4">
+                        Submit your application for this job opportunity.
+                    </Text>
+
+                    {job.apply_on_website ||
+                    job.application_website ? (
+                        <TouchableOpacity
+                            onPress={openApplicationWebsite}
+                            className="bg-blue-600 py-4 rounded-xl flex-row items-center justify-center mb-3"
+                        >
+                            <Ionicons
+                                name="open-outline"
+                                size={19}
+                                color="#ffffff"
+                            />
+
+                            <Text className="text-white font-bold ml-2">
+                                Apply on Company Website
+                            </Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity
+                            onPress={() => setShowApplyModal(true)}
+                            className="bg-blue-600 py-4 rounded-xl flex-row items-center justify-center mb-3"
+                        >
+                            <Ionicons
+                                name="paper-plane-outline"
+                                size={19}
+                                color="#ffffff"
+                            />
+
+                            <Text className="text-white font-bold ml-2">
+                                Apply for this Job
+                            </Text>
+                        </TouchableOpacity>
+                    )}
+
+                    <TouchableOpacity
+                        onPress={() => setShowShareModal(true)}
+                        className="border border-blue-600 py-4 rounded-xl flex-row items-center justify-center"
+                    >
+                        <Ionicons
+                            name="share-social-outline"
+                            size={19}
+                            color="#2563eb"
+                        />
+
+                        <Text className="text-blue-600 font-bold ml-2">
+                            Share Job
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+
+                {/* RELATED JOBS */}
+                {relatedJobs.length > 0 && (
+                    <View className="mx-4 mb-5">
+                        <View className="flex-row justify-between items-center mb-4">
+                            <Text className="text-gray-900 font-bold text-lg">
+                                Related Jobs
+                            </Text>
+
+                            <Text className="text-gray-400 text-xs">
+                                {relatedJobs.length} jobs
+                            </Text>
+                        </View>
+
+                        {relatedJobs.map((related) => {
+                            const relatedProfile =
+                                related.user?.job_profile;
+
+                            const relatedLogo =
+                                relatedProfile?.company_logo
+                                    ? `${API_URL}/storage/${relatedProfile.company_logo}`
+                                    : null;
+
+                            return (
+                                <TouchableOpacity
+                                    key={related.id}
+                                    onPress={() => openRelatedJob(related)}
+                                    className="bg-white rounded-2xl p-4 mb-3 border border-gray-100"
+                                    activeOpacity={0.8}
+                                >
+                                    <View className="flex-row items-center">
+                                        <View className="w-12 h-12 rounded-xl bg-blue-50 items-center justify-center overflow-hidden mr-3">
+                                            {relatedLogo ? (
+                                                <Image
+                                                    source={{
+                                                        uri: relatedLogo,
+                                                    }}
+                                                    className="w-full h-full"
+                                                    resizeMode="cover"
+                                                />
+                                            ) : (
+                                                <Ionicons
+                                                    name="business-outline"
+                                                    size={23}
+                                                    color="#2563eb"
+                                                />
+                                            )}
+                                        </View>
+
+                                        <View className="flex-1">
+                                            <Text
+                                                className="text-gray-900 font-bold text-sm"
+                                                numberOfLines={2}
+                                            >
+                                                {related.title}
+                                            </Text>
+
+                                            <Text className="text-gray-500 text-xs mt-1">
+                                                {relatedProfile?.company_name ||
+                                                    "Company"}
+                                            </Text>
+                                        </View>
+
+                                        <Ionicons
+                                            name="chevron-forward"
+                                            size={20}
+                                            color="#9ca3af"
+                                        />
+                                    </View>
+
+                                    <View className="flex-row flex-wrap mt-3">
+                                        <Text className="text-blue-700 bg-blue-50 px-3 py-1.5 rounded-lg text-xs mr-2">
+                                            {related.job_type || "Job"}
+                                        </Text>
+
+                                        <Text className="text-green-700 bg-green-50 px-3 py-1.5 rounded-lg text-xs">
+                                            {related.location || "Location"}
+                                        </Text>
+                                    </View>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </View>
+                )}
+            </ScrollView>
+
+            {/* APPLY MODAL */}
+            <ApplyJobModal
+                job={job}
+                isOpen={showApplyModal}
+                onClose={() => setShowApplyModal(false)}
+                onSuccess={() => {
+                    setShowApplyModal(false);
+                    fetchJob();
+                }}
+            />
+
+            {/* SHARE MODAL */}
+            <Modal
+                visible={showShareModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowShareModal(false)}
+            >
+                <View className="flex-1 bg-black/50 justify-end">
+                    <TouchableOpacity
+                        activeOpacity={1}
+                        onPress={() => setShowShareModal(false)}
+                        className="flex-1"
+                    />
+
+                    <View className="bg-white rounded-t-3xl px-5 pt-5 pb-9">
+                        <View className="flex-row items-center justify-between mb-5">
+                            <Text className="text-gray-900 text-lg font-bold">
+                                Share Job
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={() => setShowShareModal(false)}
+                                className="w-9 h-9 bg-gray-100 rounded-full items-center justify-center"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={21}
+                                    color="#374151"
+                                />
+                            </TouchableOpacity>
+                        </View>
+
+                        <Text className="text-gray-500 text-sm mb-4">
+                            Share this job opportunity with friends and family.
+                        </Text>
+
+                        <View className="bg-gray-50 border border-gray-200 rounded-xl p-3 flex-row items-center mb-4">
+                            <Ionicons
+                                name="link-outline"
+                                size={20}
+                                color="#6b7280"
+                            />
+
+                            <Text
+                                className="text-gray-600 text-xs flex-1 ml-2"
+                                numberOfLines={1}
+                            >
+                                {jobLink}
+                            </Text>
+                        </View>
+
+                        <TouchableOpacity
+                            onPress={handleCopyLink}
+                            className={`py-4 rounded-xl flex-row items-center justify-center mb-3 ${
+                                copied ? "bg-green-600" : "bg-blue-600"
+                            }`}
+                        >
+                            <Ionicons
+                                name={copied ? "checkmark-circle" : "copy-outline"}
+                                size={19}
+                                color="#ffffff"
+                            />
+
+                            <Text className="text-white font-bold ml-2">
+                                {copied ? "Link Copied!" : "Copy Job Link"}
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={handleShare}
+                            className="border border-gray-200 py-4 rounded-xl flex-row items-center justify-center"
+                        >
+                            <Ionicons
+                                name="share-social-outline"
+                                size={19}
+                                color="#374151"
+                            />
+
+                            <Text className="text-gray-800 font-bold ml-2">
+                                Share Using Other Apps
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+        </View>
+    );
 }

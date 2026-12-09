@@ -1,46 +1,36 @@
-import React, {
-    useEffect,
-    useState
-} from "react";
+
+import React, { useEffect, useState } from "react";
 
 import {
-    X,
-    BriefcaseBusiness,
-    MapPin,
-    Banknote,
-    Users,
-    CalendarDays,
-    Trash2,
-    Loader2,
-    AlertTriangle,
-    Clock,
-    Eye
-} from "lucide-react";
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Modal,
+    Alert,
+    RefreshControl,
+    StatusBar,
+} from "react-native";
 
-import { toast } from "react-toastify";
+import {
+    Ionicons,
+    MaterialCommunityIcons,
+} from "@expo/vector-icons";
 
 import api from "../Api/axios";
 
-
 export default function MyPostedJobs({
     isOpen,
-    onClose
+    onClose,
 }) {
-
     const [jobs, setJobs] = useState([]);
-
     const [loading, setLoading] = useState(false);
-
     const [deletingId, setDeletingId] = useState(null);
-
     const [deleteJob, setDeleteJob] = useState(null);
 
-
-
     const fetchMyPostedJobs = async () => {
-
         try {
-
             setLoading(true);
 
             const response = await api.get(
@@ -50,1007 +40,481 @@ export default function MyPostedJobs({
             setJobs(
                 response.data?.jobs?.data || []
             );
-
         } catch (error) {
-
             console.error(
                 "Fetch posted jobs error:",
                 error
             );
 
-            toast.error(
+            Alert.alert(
+                "Error",
                 error.response?.data?.message ||
-                "Unable to load your posted jobs."
+                    "Unable to load your posted jobs."
             );
-
         } finally {
-
             setLoading(false);
-
         }
-
     };
 
-
     useEffect(() => {
-
         if (isOpen) {
-
             fetchMyPostedJobs();
-
         }
-
     }, [isOpen]);
 
-
     const handleDelete = async () => {
-
         if (!deleteJob) return;
 
-
         try {
-
             setDeletingId(deleteJob.id);
-
 
             await api.delete(
                 `/api/my-posted-jobs/${deleteJob.id}`
             );
 
-
-            setJobs(prev =>
+            setJobs((prev) =>
                 prev.filter(
-                    job =>
-                        job.id !== deleteJob.id
+                    (job) => job.id !== deleteJob.id
                 )
             );
 
-
-            toast.success(
-                "Job deleted successfully."
-            );
-
-
             setDeleteJob(null);
 
+            Alert.alert(
+                "Success",
+                "Job deleted successfully."
+            );
         } catch (error) {
-
             console.error(
                 "Delete job error:",
                 error
             );
 
-            toast.error(
+            Alert.alert(
+                "Error",
                 error.response?.data?.message ||
-                "Unable to delete job."
+                    "Unable to delete job."
             );
-
         } finally {
-
             setDeletingId(null);
-
         }
-
     };
-    if (!isOpen) {
-
-        return null;
-
-    }
-
 
     const formatDate = (date) => {
-
         if (!date) return "N/A";
 
-        return new Date(date).toLocaleDateString(
+        const parsedDate = new Date(date);
+
+        if (Number.isNaN(parsedDate.getTime())) {
+            return "N/A";
+        }
+
+        return parsedDate.toLocaleDateString(
             "en-US",
             {
                 year: "numeric",
                 month: "short",
-                day: "numeric"
+                day: "numeric",
             }
         );
-
     };
 
-
     const formatPayment = (job) => {
-
         if (
             job.payment === null ||
             job.payment === undefined
         ) {
-
             return "Negotiable";
-
         }
 
         return `${job.currency || ""} ${Number(
             job.payment
-        ).toLocaleString()}`;
-
+        ).toLocaleString()}`.trim();
     };
 
+    const renderInfoCard = (
+        icon,
+        label,
+        value
+    ) => (
+        <View className="flex-1 min-w-[45%] rounded-xl bg-gray-100 dark:bg-gray-800/70 p-3">
+            <View className="flex-row items-center gap-2">
+                {icon}
+
+                <Text className="text-gray-500 dark:text-gray-400 text-xs">
+                    {label}
+                </Text>
+            </View>
+
+            <Text
+                className="text-gray-900 dark:text-white font-semibold mt-2"
+                numberOfLines={2}
+            >
+                {value}
+            </Text>
+        </View>
+    );
+
+    if (!isOpen) return null;
 
     return (
-
         <>
-
-            <div
-                className="
-                    fixed
-                    inset-0
-                    z-[100]
-                    flex
-                    items-center
-                    justify-center
-                    p-3
-                    sm:p-6
-                "
+            <Modal
+                visible={isOpen}
+                transparent
+                animationType="fade"
+                onRequestClose={onClose}
+                statusBarTranslucent
             >
-
-                {/* Overlay */}
-
-                <div
-                    className="
-                        absolute
-                        inset-0
-                        bg-black/60
-                    "
-                    onClick={onClose}
+                <StatusBar
+                    backgroundColor="#00000099"
+                    barStyle="light-content"
                 />
 
+                <View className="flex-1 bg-black/60 justify-center px-3 py-6">
+                    <View className="flex-1 max-h-[92%] rounded-3xl overflow-hidden bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
 
-                {/* Modal */}
+                        {/* Header */}
+                        <View className="flex-row items-center justify-between px-5 py-5 border-b border-gray-200 dark:border-gray-800">
+                            <View className="flex-row items-center flex-1 gap-3">
+                                <View className="w-11 h-11 rounded-2xl bg-blue-100 items-center justify-center">
+                                    <MaterialCommunityIcons
+                                        name="briefcase-outline"
+                                        size={24}
+                                        color="#2563eb"
+                                    />
+                                </View>
 
-                <div
-                    className="
-                        relative
-                        w-full
-                        max-w-5xl
-                        max-h-[90vh]
-                        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-                        rounded-3xl
-                        shadow-2xl
-                        bg-[var(--bg-color)]
-                        text-[var(--text-color)]
-                        border
-                    "
-                >
-                    <div
-                        className="
-                            flex
-                            items-center
-                            justify-between
-                            gap-4
-                            px-5
-                            sm:px-7
-                            py-5
-                            border-b
-                        "
-                    >
+                                <View className="flex-1">
+                                    <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                                        My Posted Jobs
+                                    </Text>
 
-                        <div className="flex items-center gap-3">
+                                    <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                        Manage the jobs you have posted
+                                    </Text>
+                                </View>
+                            </View>
 
-                            <div
-                                className="
-                                    w-11
-                                    h-11
-                                    rounded-2xl
-                                    bg-blue-100
-                                    text-blue-600
-                                    flex
-                                    items-center
-                                    justify-center
-                                "
+                            <TouchableOpacity
+                                onPress={onClose}
+                                className="w-10 h-10 rounded-xl items-center justify-center bg-gray-100 dark:bg-gray-800"
                             >
-
-                                <BriefcaseBusiness
-                                    size={22}
+                                <Ionicons
+                                    name="close"
+                                    size={23}
+                                    color="#9ca3af"
                                 />
+                            </TouchableOpacity>
+                        </View>
 
-                            </div>
-
-
-                            <div>
-
-                                <h2
-                                    className="
-                                        text-xl
-                                        sm:text-2xl
-                                        font-bold
-                                    "
-                                >
-
-                                    My Posted Jobs
-
-                                </h2>
-
-                                <p
-                                    className="
-                                        text-sm
-                                        
-                                        mt-0.5
-                                    "
-                                >
-
-                                    Manage the jobs you have posted
-
-                                </p>
-
-                            </div>
-
-                        </div>
-
-
-                        <button
-                            onClick={onClose}
-                            className="
-                                w-10
-                                h-10
-                                rounded-xl
-                                flex
-                                items-center
-                                justify-center
-                                hover:bg-gray-700
-                                transition
-                            "
+                        {/* Content */}
+                        <ScrollView
+                            className="flex-1"
+                            contentContainerStyle={{
+                                padding: 16,
+                                paddingBottom: 35,
+                            }}
+                            showsVerticalScrollIndicator={false}
+                            refreshControl={
+                                <RefreshControl
+                                    refreshing={loading}
+                                    onRefresh={fetchMyPostedJobs}
+                                />
+                            }
                         >
-
-                            <X size={21} />
-
-                        </button>
-
-                    </div>
-                    <div
-                        className="
-                            overflow-y-auto
-                            max-h-[calc(90vh-90px)]
-                            scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-                            p-4
-                            sm:p-6
-                        "
-                    >
-
-                        {/* Loading */}
-
-                        {loading && (
-
-                            <div className="space-y-4">
-
-                                {[1, 2, 3].map(
-                                    item => (
-
-                                        <div
+                            {/* Loading */}
+                            {loading && jobs.length === 0 && (
+                                <View className="gap-4">
+                                    {[1, 2, 3].map((item) => (
+                                        <View
                                             key={item}
-                                            className="
-                                                rounded-2xl
-                                                border
-                                                p-5
-                                                animate-pulse
-                                            "
+                                            className="rounded-2xl border border-gray-200 dark:border-gray-800 p-5"
                                         >
+                                            <View className="h-5 w-2/3 rounded bg-gray-200 dark:bg-gray-800" />
 
-                                            <div
-                                                className="
-                                                    h-5
-                                                    w-2/3
-                                                    rounded
-                                                    bg-gray-200
-                                                "
-                                            />
+                                            <View className="h-4 w-1/3 rounded bg-gray-200 dark:bg-gray-800 mt-4" />
 
-                                            <div
-                                                className="
-                                                    h-4
-                                                    w-1/3
-                                                    rounded
-                                                    bg-gray-200
-                                                    mt-4
-                                                "
-                                            />
-
-                                            <div
-                                                className="
-                                                    grid
-                                                    grid-cols-2
-                                                    sm:grid-cols-4
-                                                    gap-3
-                                                    mt-6
-                                                "
-                                            >
-
-                                                {[1,2,3,4].map(
-                                                    i => (
-
-                                                        <div
-                                                            key={i}
-                                                            className="
-                                                                h-12
-                                                                rounded-xl
-                                                                bg-gray-200
-                                                            "
-                                                        />
-
-                                                    )
-                                                )}
-
-                                            </div>
-
-                                        </div>
-
-                                    )
-                                )}
-
-                            </div>
-
-                        )}
-
-
-                        {/* Empty */}
-
-                        {!loading &&
-                            jobs.length === 0 && (
-
-                                <div
-                                    className="
-                                        py-16
-                                        text-center
-                                    "
-                                >
-
-                                    <div
-                                        className="
-                                            mx-auto
-                                            w-16
-                                            h-16
-                                            rounded-2xl
-                                            bg-gray-100
-                                            flex
-                                            items-center
-                                            justify-center
-                                            mb-5
-                                        "
-                                    >
-
-                                        <BriefcaseBusiness
-                                            size={28}
-                                            className="opacity-40"
-                                        />
-
-                                    </div>
-
-
-                                    <h3
-                                        className="
-                                            text-lg
-                                            font-bold
-                                        "
-                                    >
-
-                                        No Posted Jobs
-
-                                    </h3>
-
-
-                                    <p
-                                        className="
-                                            text-sm
-                                            
-                                            mt-2
-                                        "
-                                    >
-
-                                        You haven't posted any jobs yet.
-
-                                    </p>
-
-                                </div>
-
+                                            <View className="flex-row flex-wrap gap-3 mt-6">
+                                                {[1, 2, 3, 4].map((i) => (
+                                                    <View
+                                                        key={i}
+                                                        className="h-16 flex-1 min-w-[40%] rounded-xl bg-gray-200 dark:bg-gray-800"
+                                                    />
+                                                ))}
+                                            </View>
+                                        </View>
+                                    ))}
+                                </View>
                             )}
 
+                            {/* Empty */}
+                            {!loading && jobs.length === 0 && (
+                                <View className="py-16 items-center">
+                                    <View className="w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 items-center justify-center mb-5">
+                                        <MaterialCommunityIcons
+                                            name="briefcase-outline"
+                                            size={32}
+                                            color="#9ca3af"
+                                        />
+                                    </View>
 
-                        {/* Jobs */}
+                                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                        No Posted Jobs
+                                    </Text>
 
-                        {!loading &&
-                            jobs.length > 0 && (
+                                    <Text className="text-sm text-gray-500 dark:text-gray-400 mt-2 text-center">
+                                        You haven't posted any jobs yet.
+                                    </Text>
 
-                                <div className="space-y-4">
+                                    <TouchableOpacity
+                                        onPress={fetchMyPostedJobs}
+                                        className="mt-5 bg-blue-600 rounded-xl px-5 py-3"
+                                    >
+                                        <Text className="text-white font-semibold">
+                                            Refresh
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
 
-                                    {jobs.map(job => (
-
-                                        <div
+                            {/* Jobs */}
+                            {!loading && jobs.length > 0 && (
+                                <View className="gap-4">
+                                    {jobs.map((job) => (
+                                        <View
                                             key={job.id}
-                                            className="
-                                                rounded-2xl
-                                                border
-                                                p-4
-                                                sm:p-5
-                                                hover:shadow-md
-                                                transition
-                                            "
+                                            className="rounded-2xl border border-gray-200 dark:border-gray-800 p-4"
                                         >
-
                                             {/* Job heading */}
-
-                                            <div
-                                                className="
-                                                    flex
-                                                    flex-col
-                                                    sm:flex-row
-                                                    sm:items-start
-                                                    justify-between
-                                                    gap-4
-                                                "
-                                            >
-
-                                                <div
-                                                    className="
-                                                        min-w-0
-                                                    "
-                                                >
-
-                                                    <h3
-                                                        className="
-                                                            text-lg
-                                                            sm:text-xl
-                                                            font-bold
-                                                            break-words
-                                                        "
-                                                    >
-
+                                            <View className="flex-row items-start justify-between gap-3">
+                                                <View className="flex-1">
+                                                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
                                                         {job.title}
+                                                    </Text>
 
-                                                    </h3>
-
-
-                                                    <div
-                                                        className="
-                                                            flex
-                                                            flex-wrap
-                                                            items-center
-                                                            gap-2
-                                                            mt-2
-                                                        "
-                                                    >
-
+                                                    <View className="flex-row flex-wrap items-center gap-2 mt-3">
                                                         {job.category?.name && (
-
-                                                            <span
-                                                                className="
-                                                                    px-3
-                                                                    py-1
-                                                                    rounded-full
-                                                                    text-xs
-                                                                    font-medium
-                                                                    bg-blue-100
-                                                                    text-blue-700
-                                                                "
-                                                            >
-
-                                                                {job.category.name}
-
-                                                            </span>
-
+                                                            <View className="px-3 py-1 rounded-full bg-blue-100">
+                                                                <Text className="text-xs font-semibold text-blue-700">
+                                                                    {job.category.name}
+                                                                </Text>
+                                                            </View>
                                                         )}
 
-
-                                                        <span
-                                                            className="
-                                                                px-3
-                                                                py-1
-                                                                rounded-full
-                                                                text-xs
-                                                                border
-                                                            "
-                                                        >
-
-                                                            {job.job_type}
-
-                                                        </span>
-
-                                                    </div>
-
-                                                </div>
-
+                                                        {job.job_type && (
+                                                            <View className="px-3 py-1 rounded-full border border-gray-300 dark:border-gray-700">
+                                                                <Text className="text-xs text-gray-600 dark:text-gray-300">
+                                                                    {job.job_type}
+                                                                </Text>
+                                                            </View>
+                                                        )}
+                                                    </View>
+                                                </View>
 
                                                 {/* Delete */}
-
-                                                <button
-                                                    onClick={() =>
+                                                <TouchableOpacity
+                                                    onPress={() =>
                                                         setDeleteJob(job)
                                                     }
                                                     disabled={
-                                                        deletingId ===
-                                                        job.id
+                                                        deletingId === job.id
                                                     }
-                                                    className="
-                                                        shrink-0
-                                                        flex
-                                                        items-center
-                                                        justify-center
-                                                        gap-2
-                                                        px-4
-                                                        py-2.5
-                                                        rounded-xl
-                                                        bg-red-50
-                                                        text-red-600
-                                                        hover:bg-red-100
-                                                        transition
-                                                        disabled:opacity-50
-                                                    "
+                                                    className="flex-row items-center gap-2 bg-red-50 dark:bg-red-950/40 px-3 py-2.5 rounded-xl"
                                                 >
-
-                                                    {deletingId ===
-                                                    job.id ? (
-
-                                                        <Loader2
-                                                            size={17}
-                                                            className="
-                                                                animate-spin
-                                                            "
+                                                    {deletingId === job.id ? (
+                                                        <ActivityIndicator
+                                                            size="small"
+                                                            color="#dc2626"
                                                         />
-
                                                     ) : (
-
-                                                        <Trash2
+                                                        <Ionicons
+                                                            name="trash-outline"
                                                             size={17}
+                                                            color="#dc2626"
                                                         />
-
                                                     )}
 
-                                                    <span>
+                                                    <Text className="text-red-600 font-semibold text-sm">
                                                         Delete
-                                                    </span>
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
 
-                                                </button>
+                                            {/* Information */}
+                                            <View className="flex-row flex-wrap gap-3 mt-5">
+                                                {renderInfoCard(
+                                                    <Ionicons
+                                                        name="cash-outline"
+                                                        size={16}
+                                                        color="#6b7280"
+                                                    />,
+                                                    "Payment",
+                                                    formatPayment(job)
+                                                )}
 
-                                            </div>
+                                                {renderInfoCard(
+                                                    <Ionicons
+                                                        name="location-outline"
+                                                        size={16}
+                                                        color="#6b7280"
+                                                    />,
+                                                    "Location",
+                                                    job.location ||
+                                                        "Not specified"
+                                                )}
 
-
-                                            {/* Job information */}
-
-                                            <div
-                                                className="
-                                                    grid
-                                                    grid-cols-1
-                                                    sm:grid-cols-2
-                                                    lg:grid-cols-4
-                                                    gap-3
-                                                    mt-5
-                                                "
-                                            >
-
-                                                <div
-                                                    className="
-                                                        rounded-xl
-                                                        bg-gray-50
-                                                        dark:bg-gray-800/50
-                                                        p-3
-                                                    "
-                                                >
-
-                                                    <div
-                                                        className="
-                                                            flex
-                                                            items-center
-                                                            gap-2
-                                                            text-sm
-                                                            
-                                                        "
-                                                    >
-
-                                                        <Banknote
-                                                            size={16}
-                                                        />
-
-                                                        Payment
-
-                                                    </div>
-
-                                                    <p
-                                                        className="
-                                                            font-semibold
-                                                            mt-1
-                                                            break-words
-                                                        "
-                                                    >
-
-                                                        {formatPayment(job)}
-
-                                                    </p>
-
-                                                </div>
-
-
-                                                <div
-                                                    className="
-                                                        rounded-xl
-                                                        bg-gray-50
-                                                        dark:bg-gray-800/50
-                                                        p-3
-                                                    "
-                                                >
-
-                                                    <div
-                                                        className="
-                                                            flex
-                                                            items-center
-                                                            gap-2
-                                                            text-sm
-                                                            
-                                                        "
-                                                    >
-
-                                                        <MapPin
-                                                            size={16}
-                                                        />
-
-                                                        Location
-
-                                                    </div>
-
-                                                    <p
-                                                        className="
-                                                            font-semibold
-                                                            mt-1
-                                                            break-words
-                                                        "
-                                                    >
-
-                                                        {job.location ||
-                                                            "Not specified"}
-
-                                                    </p>
-
-                                                </div>
-
-
-                                                <div
-                                                    className="
-                                                        rounded-xl
-                                                        bg-gray-50
-                                                        dark:bg-gray-800/50
-                                                        p-3
-                                                    "
-                                                >
-
-                                                    <div
-                                                        className="
-                                                            flex
-                                                            items-center
-                                                            gap-2
-                                                            text-sm
-                                                            
-                                                        "
-                                                    >
-
-                                                        <Users
-                                                            size={16}
-                                                        />
-
-                                                        Applicants
-
-                                                    </div>
-
-                                                    <p
-                                                        className="
-                                                            font-semibold
-                                                            mt-1
-                                                        "
-                                                    >
-
-                                                        {job.applications_count ??
+                                                {renderInfoCard(
+                                                    <Ionicons
+                                                        name="people-outline"
+                                                        size={16}
+                                                        color="#6b7280"
+                                                    />,
+                                                    "Applicants",
+                                                    String(
+                                                        job.applications_count ??
                                                             job.application_count ??
-                                                            0}
+                                                            0
+                                                    )
+                                                )}
 
-                                                    </p>
-
-                                                </div>
-
-
-                                                <div
-                                                    className="
-                                                        rounded-xl
-                                                        bg-gray-50
-                                                        dark:bg-gray-800/50
-                                                        p-3
-                                                    "
-                                                >
-
-                                                    <div
-                                                        className="
-                                                            flex
-                                                            items-center
-                                                            gap-2
-                                                            text-sm
-                                                            
-                                                        "
-                                                    >
-
-                                                        <CalendarDays
-                                                            size={16}
-                                                        />
-
-                                                        Expires
-
-                                                    </div>
-
-                                                    <p
-                                                        className="
-                                                            font-semibold
-                                                            mt-1
-                                                        "
-                                                    >
-
-                                                        {formatDate(
-                                                            job.expire_date
-                                                        )}
-
-                                                    </p>
-
-                                                </div>
-
-                                            </div>
-
+                                                {renderInfoCard(
+                                                    <Ionicons
+                                                        name="calendar-outline"
+                                                        size={16}
+                                                        color="#6b7280"
+                                                    />,
+                                                    "Expires",
+                                                    formatDate(
+                                                        job.expire_date
+                                                    )
+                                                )}
+                                            </View>
 
                                             {/* Footer */}
-
-                                            <div
-                                                className="
-                                                    flex
-                                                    flex-wrap
-                                                    items-center
-                                                    gap-4
-                                                    mt-4
-                                                    pt-4
-                                                    border-t
-                                                    text-sm
-                                                    
-                                                "
-                                            >
-
-                                                <span
-                                                    className="
-                                                        flex
-                                                        items-center
-                                                        gap-1.5
-                                                    "
-                                                >
-
-                                                    <Clock
+                                            <View className="flex-row flex-wrap items-center gap-x-5 gap-y-2 mt-4 pt-4 border-t border-gray-200 dark:border-gray-800">
+                                                <View className="flex-row items-center gap-1.5">
+                                                    <Ionicons
+                                                        name="time-outline"
                                                         size={15}
+                                                        color="#9ca3af"
                                                     />
 
-                                                    Posted{" "}
+                                                    <Text className="text-xs text-gray-500 dark:text-gray-400">
+                                                        Posted{" "}
+                                                        {formatDate(
+                                                            job.created_at
+                                                        )}
+                                                    </Text>
+                                                </View>
 
-                                                    {formatDate(
-                                                        job.created_at
-                                                    )}
-
-                                                </span>
-
-
-                                                <span
-                                                    className="
-                                                        flex
-                                                        items-center
-                                                        gap-1.5
-                                                    "
-                                                >
-
-                                                    <Eye
+                                                <View className="flex-row items-center gap-1.5">
+                                                    <Ionicons
+                                                        name="eye-outline"
                                                         size={15}
+                                                        color="#9ca3af"
                                                     />
 
-                                                    {job.views || 0} views
-
-                                                </span>
-
-                                            </div>
-
-                                        </div>
-
+                                                    <Text className="text-xs text-gray-500 dark:text-gray-400">
+                                                        {job.views || 0} views
+                                                    </Text>
+                                                </View>
+                                            </View>
+                                        </View>
                                     ))}
-
-                                </div>
-
+                                </View>
                             )}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
 
-                    </div>
+            {/* Delete Confirmation Modal */}
+            <Modal
+                visible={!!deleteJob}
+                transparent
+                animationType="fade"
+                onRequestClose={() => {
+                    if (!deletingId) {
+                        setDeleteJob(null);
+                    }
+                }}
+                statusBarTranslucent
+            >
+                <View className="flex-1 bg-black/60 justify-center px-5">
+                    <View className="rounded-3xl p-6 bg-white dark:bg-gray-950 border border-gray-200 dark:border-gray-800">
 
-                </div>
-
-            </div>
-
-            {deleteJob && (
-
-                <div
-                    className="
-                        fixed
-                        inset-0
-                        z-[120]
-                        flex
-                        items-center
-                        justify-center
-                        p-4
-                    "
-                >
-
-                    <div
-                        className="
-                            absolute
-                            inset-0
-                            bg-black/60
-                        "
-                    />
-
-
-                    <div
-                        className="
-                            relative
-                            w-full
-                            max-w-md
-                            rounded-3xl
-                            p-6
-                            shadow-2xl
-                            bg-[var(--bg-color)]
-                            text-[var(--text-color)]
-                            border
-                        "
-                    >
-
-                        <div
-                            className="
-                                w-12
-                                h-12
-                                rounded-2xl
-                                bg-red-100
-                                text-red-600
-                                flex
-                                items-center
-                                justify-center
-                                mb-5
-                            "
-                        >
-
-                            <AlertTriangle
-                                size={24}
+                        <View className="w-12 h-12 rounded-2xl bg-red-100 items-center justify-center mb-5">
+                            <Ionicons
+                                name="warning-outline"
+                                size={25}
+                                color="#dc2626"
                             />
+                        </View>
 
-                        </div>
-
-
-                        <h3
-                            className="
-                                text-xl
-                                font-bold
-                            "
-                        >
-
+                        <Text className="text-xl font-bold text-gray-900 dark:text-white">
                             Delete this job?
+                        </Text>
 
-                        </h3>
-
-
-                        <p
-                            className="
-                                mt-2
-                                text-sm
-                                leading-6
-                            "
-                        >
-
+                        <Text className="mt-3 text-sm leading-6 text-gray-600 dark:text-gray-400">
                             Are you sure you want to delete{" "}
-
-                            <strong>
-                                {deleteJob.title}
-                            </strong>
+                            <Text className="font-bold text-gray-900 dark:text-white">
+                                {deleteJob?.title}
+                            </Text>
                             ?
+                            {"\n\n"}
+                            Applicants will still be able to see their application history, but the job will no longer be available.
+                        </Text>
 
-                            Applicants will still be able
-                            to see their application history,
-                            but the job will no longer be
-                            available.
-
-                        </p>
-
-
-                        <div
-                            className="
-                                flex
-                                gap-3
-                                mt-7
-                            "
-                        >
-
-                            <button
-                                onClick={() =>
+                        <View className="flex-row gap-3 mt-7">
+                            <TouchableOpacity
+                                onPress={() =>
                                     setDeleteJob(null)
                                 }
-                                className="
-                                    flex-1
-                                    border
-                                    rounded-xl
-                                    py-3
-                                    font-semibold
-                                    hover:bg-gray-100
-                                    dark:hover:bg-gray-800
-                                    transition
-                                "
+                                disabled={!!deletingId}
+                                className="flex-1 border border-gray-300 dark:border-gray-700 rounded-xl py-3 items-center"
                             >
+                                <Text className="font-semibold text-gray-700 dark:text-gray-200">
+                                    Cancel
+                                </Text>
+                            </TouchableOpacity>
 
-                                Cancel
-
-                            </button>
-
-
-                            <button
-                                onClick={handleDelete}
+                            <TouchableOpacity
+                                onPress={handleDelete}
                                 disabled={
-                                    deletingId ===
-                                    deleteJob.id
+                                    deletingId === deleteJob?.id
                                 }
-                                className="
-                                    flex-1
-                                    bg-red-600
-                                    hover:bg-red-700
-                                    text-white
-                                    rounded-xl
-                                    py-3
-                                    font-semibold
-                                    flex
-                                    items-center
-                                    justify-center
-                                    gap-2
-                                    transition
-                                    disabled:
-                                "
+                                className="flex-1 bg-red-600 rounded-xl py-3 flex-row items-center justify-center gap-2"
                             >
-
-                                {deletingId ===
-                                deleteJob.id ? (
-
+                                {deletingId === deleteJob?.id ? (
                                     <>
-
-                                        <Loader2
-                                            size={18}
-                                            className="
-                                                animate-spin
-                                            "
+                                        <ActivityIndicator
+                                            size="small"
+                                            color="#ffffff"
                                         />
 
-                                        Deleting
-
+                                        <Text className="text-white font-semibold">
+                                            Deleting
+                                        </Text>
                                     </>
-
                                 ) : (
-
                                     <>
-
-                                        <Trash2
+                                        <Ionicons
+                                            name="trash-outline"
                                             size={18}
+                                            color="#ffffff"
                                         />
 
-                                        Delete Job
-
+                                        <Text className="text-white font-semibold">
+                                            Delete Job
+                                        </Text>
                                     </>
-
                                 )}
-
-                            </button>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-            )}
-
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
         </>
-
     );
-
 }

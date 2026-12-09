@@ -1,413 +1,418 @@
+
+import React from "react";
+
 import {
-    User,
-    Award,
-    GraduationCap,
-    Briefcase,
-    X,
-    Pencil,
-    Book,
-    BriefcaseBusiness,
-} from "lucide-react";
+    View,
+    Text,
+    Modal,
+    ScrollView,
+    TouchableOpacity,
+    Linking,
+    StatusBar,
+} from "react-native";
+
+import {
+    Ionicons,
+    MaterialCommunityIcons,
+} from "@expo/vector-icons";
 
 
-export default function
-JobFinderProfileModal({
+const API_URL = "http://127.0.0.1:8000";
 
+
+export default function JobFinderProfileModal({
     show,
     profile,
     onClose,
-    setShowEdit
-
+    setShowEdit,
 }) {
 
-    const cv = profile?.cv
-    ? `http://127.0.0.1:8000/storage/${profile.cv}`
-    : null;
+    if (!profile) return null;
 
-    if (!show) return null;
+
+    // CV URL
+    const cv = profile?.cv
+        ? `${API_URL}/storage/${profile.cv}`
+        : null;
+
+
+    // Open CV
+    const handleViewCV = async () => {
+
+        if (!cv) return;
+
+        try {
+            await Linking.openURL(cv);
+        } catch (error) {
+            console.log("Unable to open CV:", error);
+        }
+
+    };
+
+
+    // Open portfolio
+    const handlePortfolio = async () => {
+
+        if (!profile?.portfolio) return;
+
+        const url = profile.portfolio.startsWith("http")
+            ? profile.portfolio
+            : `https://${profile.portfolio}`;
+
+        try {
+            await Linking.openURL(url);
+        } catch (error) {
+            console.log("Unable to open portfolio:", error);
+        }
+
+    };
+
+
+    // Edit profile
+    const handleEdit = () => {
+        onClose();
+        setShowEdit(true);
+    };
+
+
+    // Reusable information card
+    const InfoCard = ({
+        icon,
+        title,
+        children,
+    }) => (
+
+        <View className="border border-gray-200 rounded-2xl p-5 bg-white mb-4">
+
+            <View className="w-11 h-11 bg-blue-50 rounded-xl items-center justify-center">
+
+                <MaterialCommunityIcons
+                    name={icon}
+                    size={23}
+                    color="#2563eb"
+                />
+
+            </View>
+
+            <Text className="text-gray-800 font-bold text-sm mt-4 mb-2">
+                {title}
+            </Text>
+
+            {children}
+
+        </View>
+
+    );
 
 
     return (
 
-        <div
-            className="
-            fixed
-            inset-0
-            z-40
-            flex
-            items-center
-            justify-center
-            bg-black/60
-            p-4
-            "
+        <Modal
+            visible={show}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={onClose}
         >
 
-            <div
-                className="
-                bg-[var(--bg-color)] text-[var(--text-color)]
-                rounded-3xl
-                max-w-4xl
-                w-full
-                max-h-[90vh]
-                overflow-y-auto 
-                shadow-xl scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-                py-8
-                "
-            >
+            <StatusBar
+                backgroundColor="rgba(0,0,0,0.6)"
+                barStyle="light-content"
+            />
 
-                {/* Header */}
+            <View className="flex-1 bg-black/60 justify-center px-3 py-8">
 
-                <div
-                    className="
-                    bg-gradient-to-r
-                    from-blue-600
-                    to-cyan-500
-                    relative
-                    "
-                >
-                    
-                                            
-                    <button
-                        onClick={onClose}
-                        className="
-                        absolute
-                        top-5
-                        right-5
-                        rounded-full
-                        p-2
-                        "
+                {/* MODAL CONTAINER */}
+                <View className="bg-white rounded-3xl overflow-hidden flex-1 max-h-full">
+
+                    {/* HEADER */}
+                    <View className="bg-blue-600 px-5 pt-5 pb-7">
+
+                        <View className="flex-row items-center justify-between">
+
+                            <View>
+
+                                <Text className="text-white text-lg font-bold">
+                                    Job Finder Profile
+                                </Text>
+
+                                <Text className="text-blue-100 text-xs mt-1">
+                                    Professional information
+                                </Text>
+
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={onClose}
+                                activeOpacity={0.7}
+                                className="w-10 h-10 rounded-full bg-white/20 items-center justify-center"
+                            >
+
+                                <Ionicons
+                                    name="close"
+                                    size={23}
+                                    color="#ffffff"
+                                />
+
+                            </TouchableOpacity>
+
+                        </View>
+
+                    </View>
+
+
+                    {/* CONTENT */}
+                    <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{
+                            paddingHorizontal: 18,
+                            paddingTop: 20,
+                            paddingBottom: 35,
+                        }}
                     >
-                       
-                        <X size={22} />
 
-                    </button>
+                        {/* PROFILE IDENTITY */}
+                        <View className="flex-row items-center flex-wrap">
 
-                </div>
+                            {/* AVATAR */}
+                            <View className="w-20 h-20 rounded-full bg-green-600 items-center justify-center mr-4">
 
-                <div
-                    className="
-                    px-8
-                    pb-8
-                    mt-6
-                    "
-                >
+                                <Text className="text-white text-3xl font-bold">
+                                    {profile?.full_name
+                                        ?.charAt(0)
+                                        ?.toUpperCase() || "U"}
+                                </Text>
 
-                    {/* Avatar */}
-
-                   <div className="flex gap-3 flex-wrap">
-                        <div
-                            className="
-                            w-24
-                            h-24
-                            rounded-full
-                            bg-green-600
-                            text-white
-                            flex
-                            items-center
-                            justify-center
-                            text-4xl
-                            font-bold
-                            "
-                        >
-
-                            {profile?.full_name
-                                ?.charAt(0)
-                                ?.toUpperCase()}
-
-                    </div>
+                            </View>
 
 
-                    <div className="mt-6">
+                            {/* NAME */}
+                            <View className="flex-1 min-w-0 mt-2">
 
-                        <h1
-                            className="
-                            sm:text-3xl text-xl
-                             font-bold
-                            "
-                        >
-                            {profile?.full_name}
-                        </h1>
+                                <Text className="text-gray-900 text-xl font-bold">
+                                    {profile?.full_name || "User"}
+                                </Text>
+
+                                <Text className="text-gray-500 text-sm mt-1 mb-3">
+                                    Job Finder Profile
+                                </Text>
+
+                                <TouchableOpacity
+                                    onPress={handleEdit}
+                                    activeOpacity={0.8}
+                                    className="bg-blue-600 px-4 py-3 rounded-xl flex-row items-center self-start"
+                                >
+
+                                    <Ionicons
+                                        name="create-outline"
+                                        size={18}
+                                        color="#ffffff"
+                                    />
+
+                                    <Text className="text-white font-bold text-xs ml-2">
+                                        Edit Profile
+                                    </Text>
+
+                                </TouchableOpacity>
+
+                            </View>
+
+                        </View>
 
 
-                        <p className="text-sm mb-5">
+                        {/* INFORMATION CARDS */}
+                        <View className="mt-8">
 
-                            Job Finder Profile
+                            {/* JOB CATEGORY */}
+                            <InfoCard
+                                icon="briefcase"
+                                title="Job Category"
+                            >
 
-                        </p>
-                    <button
-                                                onClick={() =>{
-                                                    onClose();
-                                                    setShowEdit(
-                                                        true
-                                                    );}
-                                                }
-                                                className="
-                                                bg-blue-600
-                                                text-white
-                                                px-5
-                                                py-3
-                                                rounded-xl
-                                                flex
-                                                items-center
-                                                gap-2
-                                                "
+                                <Text className="text-gray-700 font-medium text-sm">
+                                    {profile?.category?.name || "Not specified"}
+                                </Text>
+
+                            </InfoCard>
+
+
+                            {/* CV PREVIEW */}
+                            <InfoCard
+                                icon="file-pdf-box"
+                                title="CV Preview"
+                            >
+
+                                {cv ? (
+
+                                    <TouchableOpacity
+                                        onPress={handleViewCV}
+                                        activeOpacity={0.8}
+                                        className="bg-blue-600 rounded-xl py-3 px-4 flex-row items-center justify-center self-start"
+                                    >
+
+                                        <Ionicons
+                                            name="document-text-outline"
+                                            size={19}
+                                            color="#ffffff"
+                                        />
+
+                                        <Text className="text-white text-sm font-bold ml-2">
+                                            View CV
+                                        </Text>
+
+                                        <Ionicons
+                                            name="open-outline"
+                                            size={16}
+                                            color="#ffffff"
+                                            style={{ marginLeft: 8 }}
+                                        />
+
+                                    </TouchableOpacity>
+
+                                ) : (
+
+                                    <Text className="text-gray-400 text-sm">
+                                        No CV uploaded
+                                    </Text>
+
+                                )}
+
+                            </InfoCard>
+
+
+                            {/* QUALIFICATIONS */}
+                            <InfoCard
+                                icon="school"
+                                title="Qualifications"
+                            >
+
+                                <Text className="text-gray-600 text-sm leading-6">
+                                    {profile?.qualifications || "Not specified"}
+                                </Text>
+
+                            </InfoCard>
+
+
+                            {/* PORTFOLIO */}
+                            <InfoCard
+                                icon="briefcase-outline"
+                                title="Portfolio"
+                            >
+
+                                {profile?.portfolio ? (
+
+                                    <TouchableOpacity
+                                        onPress={handlePortfolio}
+                                        activeOpacity={0.7}
+                                        className="flex-row items-center"
+                                    >
+
+                                        <Text className="text-blue-600 text-sm flex-1">
+                                            {profile.portfolio}
+                                        </Text>
+
+                                        <Ionicons
+                                            name="open-outline"
+                                            size={17}
+                                            color="#2563eb"
+                                        />
+
+                                    </TouchableOpacity>
+
+                                ) : (
+
+                                    <Text className="text-gray-400 text-sm">
+                                        No portfolio provided
+                                    </Text>
+
+                                )}
+
+                            </InfoCard>
+
+
+                            {/* CERTIFICATIONS */}
+                            <InfoCard
+                                icon="certificate"
+                                title="Certifications"
+                            >
+
+                                <Text className="text-gray-600 text-sm leading-6">
+                                    {profile?.certification || "Not specified"}
+                                </Text>
+
+                            </InfoCard>
+
+
+                            {/* SKILLS */}
+                            <InfoCard
+                                icon="star-circle"
+                                title="Skills"
+                            >
+
+                                {profile?.skills?.length > 0 ? (
+
+                                    <View className="flex-row flex-wrap mt-2">
+
+                                        {profile.skills.map((skill, index) => (
+
+                                            <View
+                                                key={`${skill}-${index}`}
+                                                className="bg-blue-100 rounded-full px-4 py-2 mr-2 mb-2"
                                             >
-                    
-                                                <Pencil size={18} />
-                    
-                                                Edit Profile
-                    
-                                            </button>
-                       
 
-                    </div>
-                    </div>
+                                                <Text className="text-blue-700 text-xs font-semibold">
+                                                    {skill}
+                                                </Text>
 
-{/* */}
+                                            </View>
 
-                    <div
-                        className="
-                        grid
-                        md:grid-cols-2
-                        gap-6
-                        mt-10
-                        "
-                    >
+                                        ))}
 
-                        
-                    <div
-                        className="
-                        border
-                        rounded-xl
-                        p-5
-                        "
-                    >
-                        <BriefcaseBusiness />
+                                    </View>
 
-                        <h3
-                            className="
-                            font-semibold
-                            mt-3
-                            text-sm
-                            mb-2
-                            "
-                        >
-                            Job Category
-                        </h3>
+                                ) : (
 
-                        <p className="font-medium">
-                            {profile?.category?.name || "Not specified"}
-                        </p>
-                    </div>
+                                    <Text className="text-gray-400 text-sm">
+                                        No skills added
+                                    </Text>
 
-                        <div
-                            className="
-                            border
-                            rounded-xl
-                            p-5
-                            "
-                        >
+                                )}
 
-                            <Book />
+                            </InfoCard>
 
-                            <h3
-                                className="
-                                font-semibold
-                                mt-3 text-sm mb-6
-                                "
-                            >
-                                CV Preview
-                            </h3>
-
-                            {
-                            cv && (
-
-                                <a
-                                    href={cv}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="
-                                    bg-blue-600
-                                    mt-8
-                                    cursor-pointer
-                                    text-white
-                                    font-bold
-                                    text-sm
-                                    px-3
-                                    py-3
-                                    rounded-lg
-                                    hover:bg-blue-700 
-                                    "
-                                >
-                                    View CV
-                                </a>
-
-                            )
-                        }
-
-                        </div>
-
-                        {/* Qualification */}
-
-                        <div
-                            className="
-                            border
-                            rounded-xl
-                            p-5
-                            "
-                        >
-
-                            <GraduationCap />
-
-                            <h3
-                                className="
-                                font-semibold
-                                mt-3 text-sm mb-2
-                                "
-                            >
-                                Qualifications
-                            </h3>
-
-                            <p>
-                                {
-                                    profile?.qualifications
-                                }
-                            </p>
-
-                        </div>
+                        </View>
 
 
-                        {/* Portfolio */}
+                        {/* FOOTER */}
+                        <View className="bg-blue-50 rounded-2xl p-4 flex-row items-start">
 
-                        <div
-                            className="
-                            border
-                            rounded-xl
-                            p-5
-                            "
-                        >
+                            <Ionicons
+                                name="information-circle-outline"
+                                size={22}
+                                color="#2563eb"
+                            />
 
-                            <Briefcase />
+                            <View className="flex-1 ml-3">
 
-                            <h3
-                                className="
-                                font-semibold
-                                mt-3 text-sm mb-2
-                                "
-                            >
-                                Portfolio
-                            </h3>
+                                <Text className="text-blue-900 font-bold text-sm">
+                                    Professional Profile
+                                </Text>
 
+                                <Text className="text-blue-700 text-xs leading-5 mt-1">
+                                    Keep your qualifications, skills and portfolio updated to help employers discover your professional experience.
+                                </Text>
 
-                            <a
-                                href={
-                                    profile?.portfolio
-                                }
-                                target="_blank"
-                                rel="noreferrer"
-                                className="
-                                text-blue-600
-                                break-all text-sm
-                                "
-                            >
+                            </View>
 
-                                {
-                                    profile?.portfolio
-                                }
+                        </View>
 
-                            </a>
+                    </ScrollView>
 
-                        </div>
+                </View>
 
+            </View>
 
-
-                        {/* Certification */}
-
-                        <div
-                            className="
-                            border
-                            rounded-xl
-                            p-5 text-sm mb-2
-                            "
-                        >
-
-                            <Award />
-
-                            <h3
-                                className="
-                                font-semibold
-                                mt-3 text-sm mb-2
-                                "
-                            >
-                                Certifications
-                            </h3>
-
-
-                            <p>
-                                {
-                                    profile?.certification
-                                }
-                            </p>
-
-                        </div>
-
-
-
-                        {/* Skills */}
-
-                        <div
-                            className="
-                            border
-                            rounded-xl
-                            p-5
-                            "
-                        >
-
-                            <h3
-                                className="
-                                font-semibold text-sm mb-2
-                                "
-                            >
-                                Skills
-                            </h3>
-
-
-                            <div
-                                className="
-                                flex
-                                flex-wrap
-                                gap-2
-                                mt-4
-                                "
-                            >
-
-                                {profile?.skills?.map((skill) => (
-                                <span
-                                    key={skill}
-                                    className="
-                                        bg-blue-100
-                                        text-blue-700
-                                        rounded-full
-                                        px-4
-                                        py-1
-                                        text-sm
-                                    "
-                                >
-                                    {skill}
-                                </span>
-                            ))}
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
+        </Modal>
 
     );
 

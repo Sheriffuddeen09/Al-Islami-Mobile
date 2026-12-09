@@ -1,29 +1,32 @@
-import React, {
-    useEffect,
-    useState
-} from "react";
+
+import React, { useEffect, useState } from "react";
 
 import {
-    CalendarDays,
-    Clock,
-    MapPin,
-    BriefcaseBusiness,
-    Loader2,
-    CheckCircle2
-} from "lucide-react";
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Linking,
+    StatusBar,
+} from "react-native";
 
 import {
-    useParams
-} from "react-router-dom";
+    Ionicons,
+    MaterialCommunityIcons,
+} from "@expo/vector-icons";
+
+import { useRoute } from "@react-navigation/native";
 
 import api from "../Api/axios";
 
 
 export default function JobInterview() {
 
-    const {
-        token
-    } = useParams();
+    const route = useRoute();
+
+    const token =
+        route.params?.token;
 
 
     const [interview, setInterview] =
@@ -39,10 +42,11 @@ export default function JobInterview() {
 
             try {
 
-                const response =
-                    await api.get(
-                        `/api/job-interviews/${token}`
-                    );
+                setLoading(true);
+
+                const response = await api.get(
+                    `/api/job-interviews/${token}`
+                );
 
                 setInterview(
                     response.data.interview
@@ -51,8 +55,11 @@ export default function JobInterview() {
             } catch (error) {
 
                 console.error(
+                    "Failed to fetch interview:",
                     error
                 );
+
+                setInterview(null);
 
             } finally {
 
@@ -63,90 +70,122 @@ export default function JobInterview() {
         };
 
 
-        fetchInterview();
+        if (token) {
+            fetchInterview();
+        } else {
+            setLoading(false);
+        }
 
     }, [token]);
 
 
+    // Join Google Meet
+    const handleJoinMeeting = async () => {
+
+        if (!interview?.call_link) return;
+
+        const meetingUrl =
+            interview.call_link.startsWith("http")
+                ? interview.call_link
+                : `https://${interview.call_link}`;
+
+        try {
+
+            await Linking.openURL(meetingUrl);
+
+        } catch (error) {
+
+            console.error(
+                "Unable to open meeting link:",
+                error
+            );
+
+        }
+
+    };
+
+
+    // Format interview date
+    const formatInterviewDate = (date) => {
+
+        if (!date) return "Not specified";
+
+        const parsedDate = new Date(date);
+
+        if (Number.isNaN(parsedDate.getTime())) {
+            return "Not specified";
+        }
+
+        return parsedDate.toLocaleDateString(
+            undefined,
+            {
+                weekday: "long",
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+            }
+        );
+
+    };
+
+
+    // Loading screen
     if (loading) {
 
         return (
 
-            <div
-                className="
-                    min-h-screen
-                    flex
-                    items-center
-                    justify-center
-                "
-            >
+            <View className="flex-1 bg-gray-50 items-center justify-center">
 
-                <Loader2
-                    size={40}
-                    className="
-                        animate-spin
-                        text-blue-600
-                    "
+                <StatusBar barStyle="dark-content" />
+
+                <ActivityIndicator
+                    size="large"
+                    color="#2563eb"
                 />
 
-            </div>
+                <Text className="text-gray-500 text-sm mt-4">
+                    Loading interview details...
+                </Text>
+
+            </View>
 
         );
 
     }
 
 
+    // Interview not found
     if (!interview) {
 
         return (
 
-            <div
-                className="
-                    min-h-screen
-                    flex
-                    items-center
-                    justify-center
-                    px-4
-                "
-            >
+            <View className="flex-1 bg-gray-50 items-center justify-center px-5">
 
-                <div
-                    className="
-                        text-center
-                        bg-white
-                        border
-                        rounded-3xl
-                        p-10
-                        max-w-md
-                    "
-                >
+                <StatusBar barStyle="dark-content" />
 
-                    <h1
-                        className="
-                            text-2xl
-                            font-bold
-                        "
-                    >
+                <View className="bg-white border border-gray-200 rounded-3xl p-8 w-full max-w-md items-center">
 
+                    <View className="w-16 h-16 bg-red-50 rounded-full items-center justify-center">
+
+                        <Ionicons
+                            name="alert-circle-outline"
+                            size={38}
+                            color="#dc2626"
+                        />
+
+                    </View>
+
+                    <Text className="text-gray-900 text-2xl font-bold text-center mt-5">
                         Interview Not Found
+                    </Text>
 
-                    </h1>
+                    <Text className="text-gray-500 text-sm text-center leading-6 mt-2">
+                        This interview link may be invalid or no longer available.
+                    </Text>
 
-                    <p
-                        className="
-                            text-gray-500
-                            mt-2
-                        "
-                    >
+                </View>
 
-                        This interview link may be
-                        invalid or no longer available.
-
-                    </p>
-
-                </div>
-
-            </div>
+            </View>
 
         );
 
@@ -160,422 +199,281 @@ export default function JobInterview() {
         application?.job;
 
 
+    const applicantName = [
+        application?.user?.first_name,
+        application?.user?.last_name,
+    ]
+        .filter(Boolean)
+        .join(" ") || "Not specified";
+
+
     return (
 
-        <div
-            className="
-                min-h-screen
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-                px-4
-                py-16 sm:py-24
-            "
-        >
+        <View className="flex-1 bg-gray-50">
 
-            <div
-                className="
-                    max-w-2xl
-                    mx-auto
-                "
+            <StatusBar
+                barStyle="light-content"
+                backgroundColor="#16a34a"
+            />
+
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                    paddingHorizontal: 16,
+                    paddingTop: 35,
+                    paddingBottom: 45,
+                }}
             >
 
-                <div
-                    className="
-                        rounded-3xl
-                        border
-                        shadow-sm
-                        overflow-hidden
-                    "
-                >
+                <View className="w-full max-w-2xl self-center">
 
-                    <div
-                        className="
-                            bg-green-600
-                            text-white
-                            p-8
-                            text-center
-                        "
-                    >
+                    {/* MAIN CARD */}
+                    <View className="bg-white rounded-3xl border border-gray-200 overflow-hidden">
 
-                        <CheckCircle2
-                            size={55}
-                            className="
-                                mx-auto
-                            "
-                        />
+                        {/* SUCCESS HEADER */}
+                        <View className="bg-green-600 px-6 py-9 items-center">
 
-                        <h1
-                            className="
-                                text-2xl
-                                font-bold
-                                mt-4
-                            "
-                        >
+                            <View className="w-20 h-20 rounded-full bg-white/20 items-center justify-center">
 
-                            Interview Scheduled
-
-                        </h1>
-
-                        <p
-                            className="
-                                text-green-100
-                                mt-2
-                            "
-                        >
-
-                            Your application has been
-                            accepted.
-
-                        </p>
-
-                    </div>
-
-
-                    <div
-                        className="
-                            p-6
-                            sm:p-8
-                            space-y-6
-                        "
-                    >
-
-                        <div>
-
-                            <p
-                                className="
-                                    text-sm
-                                "
-                            >
-
-                                Applicant
-
-                            </p>
-
-                            <h2
-                                className="
-                                    text-xl
-                                    font-bold
-                                "
-                            >
-
-                                {
-                                    application?.user?.first_name
-                                }
-
-                                {" "}
-
-                                {
-                                    application?.user?.last_name
-                                }
-
-                            </h2>
-
-                        </div>
-
-
-                        <div
-                            className="
-                                rounded-2xl
-                                border-blue-500 border
-                                p-5
-                            "
-                        >
-
-                            <div
-                                className="
-                                    flex
-                                    items-center
-                                    gap-3
-                                "
-                            >
-
-                                <BriefcaseBusiness
-                                    size={20}
-                                    className="
-                                        text-blue-600
-                                    "
+                                <Ionicons
+                                    name="checkmark-circle"
+                                    size={58}
+                                    color="#ffffff"
                                 />
 
-                                <div>
+                            </View>
 
-                                    <p
-                                        className="
-                                            text-xs
-                                        "
-                                    >
+                            <Text className="text-white text-2xl font-bold mt-4 text-center">
+                                Interview Scheduled
+                            </Text>
 
-                                        Position
+                            <Text className="text-green-100 text-sm mt-2 text-center">
+                                Your application has been accepted.
+                            </Text>
 
-                                    </p>
-
-                                    <p
-                                        className="
-                                            font-bold
-                                        "
-                                    >
-
-                                        {
-                                            job?.title
-                                        }
-
-                                    </p>
-
-                                </div>
-
-                            </div>
+                        </View>
 
 
-                            <div
-                                className="
-                                    flex
-                                    items-center
-                                    gap-3
-                                    mt-5
-                                "
-                            >
+                        {/* DETAILS */}
+                        <View className="p-5">
 
-                                <MapPin
-                                    size={20}
-                                    className="
-                                        text-blue-600
-                                    "
-                                />
+                            {/* APPLICANT */}
+                            <View className="mb-6">
 
-                                <div>
+                                <Text className="text-gray-500 text-sm">
+                                    Applicant
+                                </Text>
 
-                                    <p
-                                        className="
-                                            text-xs
-                                        "
-                                    >
+                                <Text className="text-gray-900 text-xl font-bold mt-1">
+                                    {applicantName}
+                                </Text>
 
-                                        Location
-
-                                    </p>
-
-                                    <p
-                                        className="
-                                            font-semibold
-                                        "
-                                    >
-
-                                        {
-                                            job?.location
-                                            || "Remote"
-                                        }
-
-                                    </p>
-
-                                </div>
-
-                            </div>
-
-                        </div>
+                            </View>
 
 
-                        <div
-                            className="
-                                grid
-                                sm:grid-cols-2
-                                gap-4
-                            "
-                        >
+                            {/* JOB DETAILS */}
+                            <View className="border border-blue-500 rounded-2xl p-5 mb-5">
 
-                            <div
-                                className="
-                                    bordr border-blue-500
-                                    rounded-2xl
-                                    p-5
-                                "
-                            >
+                                {/* POSITION */}
+                                <View className="flex-row items-center">
 
-                                <CalendarDays
-                                    className="
-                                        text-blue-600
-                                    "
-                                />
+                                    <View className="w-11 h-11 bg-blue-50 rounded-xl items-center justify-center">
 
-                                <p
-                                    className="
-                                        text-xs
-                                        mt-3
-                                    "
-                                >
+                                        <MaterialCommunityIcons
+                                            name="briefcase-outline"
+                                            size={23}
+                                            color="#2563eb"
+                                        />
 
-                                    Interview Date
+                                    </View>
 
-                                </p>
+                                    <View className="flex-1 ml-3">
 
-                                <p
-                                    className="
-                                        font-bold
-                                        mt-1
-                                    "
-                                >
+                                        <Text className="text-gray-500 text-xs">
+                                            Position
+                                        </Text>
 
-                                    {
-                                        new Date(
+                                        <Text className="text-gray-900 font-bold text-sm mt-1">
+                                            {job?.title || "Not specified"}
+                                        </Text>
+
+                                    </View>
+
+                                </View>
+
+
+                                {/* LOCATION */}
+                                <View className="flex-row items-center mt-5">
+
+                                    <View className="w-11 h-11 bg-blue-50 rounded-xl items-center justify-center">
+
+                                        <Ionicons
+                                            name="location-outline"
+                                            size={23}
+                                            color="#2563eb"
+                                        />
+
+                                    </View>
+
+                                    <View className="flex-1 ml-3">
+
+                                        <Text className="text-gray-500 text-xs">
+                                            Location
+                                        </Text>
+
+                                        <Text className="text-gray-900 font-semibold text-sm mt-1">
+                                            {job?.location || "Remote"}
+                                        </Text>
+
+                                    </View>
+
+                                </View>
+
+                            </View>
+
+
+                            {/* DATE AND TIME */}
+                            <View className="flex-row mb-5">
+
+                                {/* INTERVIEW DATE */}
+                                <View className="flex-1 border border-blue-500 rounded-2xl p-4 mr-2">
+
+                                    <Ionicons
+                                        name="calendar-outline"
+                                        size={24}
+                                        color="#2563eb"
+                                    />
+
+                                    <Text className="text-gray-500 text-xs mt-3">
+                                        Interview Date
+                                    </Text>
+
+                                    <Text className="text-gray-900 font-bold text-sm mt-1">
+                                        {formatInterviewDate(
                                             interview.interview_date
-                                        ).toLocaleDateString(
-                                            undefined,
-                                            {
-                                                weekday:
-                                                    "long",
+                                        )}
+                                    </Text>
 
-                                                year:
-                                                    "numeric",
-
-                                                month:
-                                                    "long",
-
-                                                day:
-                                                    "numeric"
-                                            }
-                                        )
-                                    }
-
-                                </p>
-
-                            </div>
+                                </View>
 
 
-                            <div
-                                className="
-                                    border border-blue-500
-                                    rounded-2xl
-                                    p-5
-                                "
-                            >
+                                {/* INTERVIEW TIME */}
+                                <View className="flex-1 border border-blue-500 rounded-2xl p-4 ml-2">
 
-                                <Clock
-                                    className="
-                                        text-purple-600
-                                    "
-                                />
+                                    <Ionicons
+                                        name="time-outline"
+                                        size={24}
+                                        color="#9333ea"
+                                    />
 
-                                <p
-                                    className="
-                                        text-xs
-                                        mt-3
-                                    "
+                                    <Text className="text-gray-500 text-xs mt-3">
+                                        Interview Time
+                                    </Text>
+
+                                    <Text className="text-gray-900 font-bold text-sm mt-1">
+                                        {interview.interview_time || "Not specified"}
+                                    </Text>
+
+                                </View>
+
+                            </View>
+
+
+                            {/* INTERVIEW NOTES */}
+                            {interview.notes ? (
+
+                                <View className="border border-blue-500 rounded-2xl p-5 mb-5">
+
+                                    <View className="flex-row items-center">
+
+                                        <Ionicons
+                                            name="document-text-outline"
+                                            size={21}
+                                            color="#2563eb"
+                                        />
+
+                                        <Text className="text-gray-900 text-sm font-bold ml-2">
+                                            Interview Notes
+                                        </Text>
+
+                                    </View>
+
+                                    <Text className="text-gray-600 text-sm leading-6 mt-3">
+                                        {interview.notes}
+                                    </Text>
+
+                                </View>
+
+                            ) : null}
+
+
+                            {/* EXPIRED OR JOIN MEETING */}
+                            {interview.is_expired ? (
+
+                                <View className="w-full bg-gray-400 rounded-xl py-4 flex-row items-center justify-center">
+
+                                    <Ionicons
+                                        name="lock-closed-outline"
+                                        size={20}
+                                        color="#ffffff"
+                                    />
+
+                                    <Text className="text-white font-bold text-sm ml-2">
+                                        Interview Link Expired
+                                    </Text>
+
+                                </View>
+
+                            ) : (
+
+                                <TouchableOpacity
+                                    onPress={handleJoinMeeting}
+                                    activeOpacity={0.8}
+                                    disabled={!interview.call_link}
+                                    className={`w-full rounded-xl py-4 flex-row items-center justify-center ${
+                                        interview.call_link
+                                            ? "bg-green-600"
+                                            : "bg-gray-400"
+                                    }`}
                                 >
 
-                                    Interview Time
+                                    <Ionicons
+                                        name="videocam-outline"
+                                        size={22}
+                                        color="#ffffff"
+                                    />
 
-                                </p>
+                                    <Text className="text-white font-bold text-sm ml-2">
+                                        Join Google Meet
+                                    </Text>
 
-                                <p
-                                    className="
-                                        font-bold
-                                        mt-1
-                                    "
-                                >
+                                    <Ionicons
+                                        name="open-outline"
+                                        size={17}
+                                        color="#ffffff"
+                                        style={{ marginLeft: 8 }}
+                                    />
 
-                                    {
-                                        interview.interview_time
-                                    }
+                                </TouchableOpacity>
 
-                                </p>
+                            )}
 
-                            </div>
+                        </View>
 
-                        </div>
-
-
-                        {interview.notes && (
-
-                            <div
-                                className="
-                                    border border-blue-500
-                                    rounded-2xl
-                                    p-5
-                                "
-                            >
-
-                                <p
-                                    className="
-                                        text-sm
-                                        font-bold
-                                    "
-                                >
-
-                                    Interview Notes
-
-                                </p>
-
-                                <p
-                                    className="
-                                        whitespace-pre-line
-                                        mt-2
-                                    "
-                                >
-
-                                    {
-                                        interview.notes
-                                    }
-
-                                </p>
-
-                            </div>
-
-                        )}
+                    </View>
 
 
-                      {interview.is_expired ? (
+                    {/* FOOTER */}
+                    <Text className="text-gray-400 text-xs text-center mt-5">
+                        Good luck with your interview!
+                    </Text>
 
-                    <div
-                        className="
-                            w-full
-                            bg-gray-400
-                            text-white
-                            rounded-xl
-                            py-4
-                            font-bold
-                            text-center
-                            cursor-not-allowed
-                        "
-                    >
+                </View>
 
-                        Interview Link Expired
+            </ScrollView>
 
-                    </div>
-
-                ) : (
-
-                    <a
-                        href={
-                            interview.call_link?.startsWith("http")
-                                ? interview.call_link
-                                : `https://${interview.call_link}`
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="
-                            block
-                            w-full
-                            text-center
-                            bg-green-600
-                            hover:bg-green-700
-                            text-white
-                            rounded-xl
-                            py-4
-                            font-bold
-                            transition
-                        "
-                    >
-
-                        Join Google Meet
-
-                    </a>
-
-                )}
-                    </div>
-
-                </div>
-
-            </div>
-
-        </div>
+        </View>
 
     );
+
 }

@@ -1,9 +1,18 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState, useCallback } from "react";
+
 import {
-    User,
-    Pencil,
-    Eye,
-} from "lucide-react";
+    View,
+    Text,
+    TouchableOpacity,
+    ActivityIndicator,
+    ScrollView,
+    RefreshControl,
+} from "react-native";
+
+import {
+    Ionicons,
+} from "@expo/vector-icons";
 
 import api from "../Api/axios";
 
@@ -16,271 +25,312 @@ export default function JobFinderProfile() {
 
     const [profile, setProfile] = useState(null);
 
-    const [loading, setLoading] =
-        useState(true);
+    const [loading, setLoading] = useState(true);
 
-    const [showEdit, setShowEdit] =
-        useState(false);
+    const [refreshing, setRefreshing] = useState(false);
 
-    const [showProfile, setShowProfile] =
-        useState(false);
+    const [showEdit, setShowEdit] = useState(false);
 
-
-    useEffect(() => {
-
-        fetchProfile();
-
-    }, []);
+    const [showProfile, setShowProfile] = useState(false);
 
 
+    // --------------------------------------------------
+    // FETCH PROFILE
+    // --------------------------------------------------
 
-    const fetchProfile = async () => {
+    const fetchProfile = useCallback(async (isRefresh = false) => {
 
         try {
 
-            const res = await api.get(
-                "/api/job-profile"
-            );
+            if (isRefresh) {
+                setRefreshing(true);
+            } else {
+                setLoading(true);
+            }
+
+            const res = await api.get("/api/job-profile");
 
             setProfile(res.data);
 
         } catch (error) {
 
-            console.log(error);
+            console.log(
+                "Fetch job finder profile error:",
+                error.response?.data || error.message
+            );
 
         } finally {
 
             setLoading(false);
+            setRefreshing(false);
 
         }
 
-    };
+    }, []);
 
+
+    // --------------------------------------------------
+    // INITIAL FETCH
+    // --------------------------------------------------
+
+    useEffect(() => {
+
+        fetchProfile();
+
+    }, [fetchProfile]);
+
+
+    // --------------------------------------------------
+    // LOADING SKELETON
+    // --------------------------------------------------
 
     if (loading) {
 
-           return (
-            <div className="grid md:grid-cols-2 gap-2 pt-24 sm:px-4 px-2">
+        return (
 
-    {[...Array(6)].map((_, index) => (
+            <ScrollView
+                className="flex-1 bg-gray-50"
+                contentContainerStyle={{
+                    paddingHorizontal: 12,
+                    paddingTop: 60,
+                    paddingBottom: 30,
+                }}
+            >
 
-        <div
-            key={index}
-            className="
-            bg-white
-            border
-            rounded-2xl
-            p-6
-            shadow-md
-            animate-pulse
-            "
-        >
+                {[1, 2, 3, 4, 5, 6].map((item) => (
 
-            <div className="h-6 w-10 bg-gray-200 rounded mb-4" />
+                    <View
+                        key={item}
+                        className="bg-white border border-gray-100 rounded-2xl p-6 mb-3"
+                    >
 
-            <div className="h-5 w-40 bg-gray-200 rounded mb-3" />
+                        <View className="w-10 h-6 bg-gray-200 rounded mb-4" />
 
-            <div className="h-4 w-full bg-gray-200 rounded mb-2" />
+                        <View className="w-40 h-5 bg-gray-200 rounded mb-3" />
 
-            <div className="h-4 w-3/4 bg-gray-200 rounded" />
+                        <View className="w-full h-4 bg-gray-200 rounded mb-2" />
 
-        </div>
+                        <View className="w-3/4 h-4 bg-gray-200 rounded" />
 
-    ))}
+                    </View>
 
-</div>
+                ))}
+
+                <View className="items-center mt-4">
+
+                    <ActivityIndicator
+                        size="small"
+                        color="#16a34a"
+                    />
+
+                    <Text className="text-gray-400 text-xs mt-2">
+                        Loading your profile...
+                    </Text>
+
+                </View>
+
+            </ScrollView>
+
         );
 
     }
 
-    
+
+    // --------------------------------------------------
+    // PROFILE NOT FOUND
+    // --------------------------------------------------
+
+    if (!profile) {
+
+        return (
+
+            <View className="flex-1 bg-gray-50 items-center justify-center px-6">
+
+                <View className="w-20 h-20 rounded-full bg-green-50 items-center justify-center mb-4">
+
+                    <Ionicons
+                        name="person-outline"
+                        size={38}
+                        color="#16a34a"
+                    />
+
+                </View>
+
+                <Text className="text-gray-900 text-xl font-bold mb-2">
+                    Profile Not Found
+                </Text>
+
+                <Text className="text-gray-500 text-sm text-center mb-6">
+                    We could not load your job finder profile. Please try again.
+                </Text>
+
+                <TouchableOpacity
+                    onPress={fetchProfile}
+                    activeOpacity={0.8}
+                    className="bg-green-600 px-7 py-3 rounded-xl flex-row items-center"
+                >
+
+                    <Ionicons
+                        name="refresh"
+                        size={18}
+                        color="#ffffff"
+                    />
+
+                    <Text className="text-white font-bold ml-2">
+                        Try Again
+                    </Text>
+
+                </TouchableOpacity>
+
+            </View>
+
+        );
+
+    }
+
+
+    // --------------------------------------------------
+    // MAIN
+    // --------------------------------------------------
 
     return (
 
-        <div className="max-w-7xl mx-auto sm:p-6 p-3">
+        <View className="flex-1 bg-gray-50">
 
-            <div
-                className="
-                bg-[var(--bg-color)] text-[var(--text-color)]
-                rounded-3xl
-                shadow-xl
-                border
-                mt-16
-                p-6
-                "
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => fetchProfile(true)}
+                        colors={["#16a34a"]}
+                    />
+                }
+                contentContainerStyle={{
+                    paddingHorizontal: 12,
+                    paddingTop: 20,
+                    paddingBottom: 35,
+                }}
             >
 
-                <div
-                    className="
-                    flex
-                    flex-col
-                    lg:flex-row
-                    items-center
-                    justify-between
-                    gap-5
-                    "
-                >
+                {/* PROFILE CARD */}
+                <View className="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 mt-6">
 
-                    {/* Left */}
+                    <View className="flex-col">
 
-                    <div
-                        className="
-                        flex
-                        items-center
-                        gap-5
-                        "
-                    >
-                        <div className="flex gap-3 flex-wrap">
-                        <div
-                            className="
-                            w-24
-                            h-24
-                            rounded-full
-                            bg-green-600
-                            text-white
-                            flex
-                            items-center
-                            justify-center
-                            text-4xl
-                            font-bold
-                            "
-                        >
+                        {/* PROFILE INFORMATION */}
+                        <View className="flex-row items-center">
 
-                            {profile?.full_name
-                                ?.charAt(0)
-                                ?.toUpperCase()}
+                            {/* AVATAR */}
+                            <View className="w-20 h-20 rounded-full bg-green-600 items-center justify-center mr-4">
 
-                        </div>
+                                <Text className="text-white text-3xl font-bold">
+                                    {profile?.full_name
+                                        ?.charAt(0)
+                                        ?.toUpperCase() || "U"}
+                                </Text>
+
+                            </View>
 
 
-                        <div>
+                            {/* NAME AND DETAILS */}
+                            <View className="flex-1">
 
-                            <h1
-                                className="
-                                text-2xl
-                                font-bold
-                                "
-                            >
-                                Assalamu Alaykum,
-                            </h1>
+                                <Text className="text-gray-900 text-lg font-bold">
+                                    Assalamu Alaykum,
+                                </Text>
 
-
-                            <h2
-                                className="
-                                text-xl
-                                font-semibold
-                                "
-                            >
-                                {profile?.full_name}
-                            </h2>
-
-
-                            <div className="flex flex-wrap gap-2 mt-2">
-                            <span
-                                className="
-                                inline-block
-                                bg-green-100
-                                text-green-700
-                                px-3
-                                py-1
-                                rounded-full
-                                text-sm
-                                "
-                            >
-                                Job {profile?.type}
-                            </span>
-
-                            {profile?.category?.name && (
-                                <span
-                                    className="
-                                    inline-block
-                                    bg-blue-100
-                                    text-blue-700
-                                    px-3
-                                    py-1
-                                    rounded-full
-                                    text-sm
-                                    "
+                                <Text
+                                    className="text-gray-800 text-base font-semibold mt-1"
+                                    numberOfLines={2}
                                 >
-                                    {profile.category.name}
-                                </span>
-                            )}
-                        </div>
-
-                        </div>
-                        </div>
-                    </div>
+                                    {profile?.full_name}
+                                </Text>
 
 
-                    {/* Right */}
+                                {/* BADGES */}
+                                <View className="flex-row flex-wrap mt-3">
 
-                    <div
-                        className="
-                        flex
-                        gap-3
-                        "
-                    >
+                                    <View className="bg-green-100 px-3 py-1.5 rounded-full mr-2 mb-2">
 
-                        <button
-                            onClick={() =>
-                                setShowProfile(
-                                    true
-                                )
-                            }
-                            className="
-                            bg-green-600
-                            text-white
-                            px-5
-                            py-3
-                            rounded-xl
-                            flex
-                            items-center
-                            gap-2
-                            "
+                                        <Text className="text-green-700 text-xs font-semibold">
+                                            Job {profile?.type}
+                                        </Text>
+
+                                    </View>
+
+
+                                    {profile?.category?.name && (
+
+                                        <View className="bg-blue-100 px-3 py-1.5 rounded-full mb-2">
+
+                                            <Text className="text-blue-700 text-xs font-semibold">
+                                                {profile.category.name}
+                                            </Text>
+
+                                        </View>
+
+                                    )}
+
+                                </View>
+
+                            </View>
+
+                        </View>
+
+
+                        {/* VIEW PROFILE BUTTON */}
+                        <TouchableOpacity
+                            onPress={() => setShowProfile(true)}
+                            activeOpacity={0.85}
+                            className="bg-green-600 py-4 rounded-xl flex-row items-center justify-center mt-6"
                         >
 
-                            <Eye size={18} />
+                            <Ionicons
+                                name="eye-outline"
+                                size={20}
+                                color="#ffffff"
+                            />
 
-                            View Profile
+                            <Text className="text-white font-bold ml-2">
+                                View Profile
+                            </Text>
 
-                        </button>
+                        </TouchableOpacity>
+
+                    </View>
+
+                </View>
 
 
+                {/* JOB APPLICATIONS */}
+                <View className="mt-5">
 
-                    </div>
+                    <FinderJobApplications />
 
-                </div>
+                </View>
 
-                
+            </ScrollView>
 
-            </div>
 
-              <FinderJobApplications />
-              
+            {/* VIEW PROFILE MODAL */}
             <JobFinderProfileModal
-
                 show={showProfile}
                 profile={profile}
-                onClose={() =>
-                    setShowProfile(false)
-                }
+                onClose={() => setShowProfile(false)}
                 setShowEdit={setShowEdit}
-
             />
 
 
+            {/* EDIT PROFILE MODAL */}
             <EditJobFinderModal
-
                 show={showEdit}
                 profile={profile}
                 refresh={fetchProfile}
-                onClose={() =>
-                    setShowEdit(false)
-                }
-
+                onClose={() => setShowEdit(false)}
             />
 
-        </div>
+        </View>
 
     );
 

@@ -1,1613 +1,868 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
+
 import {
-    X,
-    Briefcase,
-    PlusCircle,
-    FileText,
-    Building2,
-    ClipboardList,
-    MapPin,
-    DollarSign,
-    Calendar,
-    Users,
-    Award,
-    CheckCircle2,
-    Wallet,
-    ToggleLeft,
-    ToggleRight,
-    Search,
-    XCircle,
-    Sparkles,
-    Clock,
-    Building,
-    Laptop
-} from "lucide-react";
+  Modal,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Switch,
+  Platform,
+} from "react-native";
+
+import DateTimePicker from "@react-native-community/datetimepicker";
+
+import {
+  X,
+  Briefcase,
+  PlusCircle,
+  FileText,
+  Building2,
+  ClipboardList,
+  MapPin,
+  Calendar,
+  Users,
+  Award,
+  CheckCircle2,
+  Wallet,
+  ToggleLeft,
+  ToggleRight,
+  Clock,
+  Building,
+  Laptop,
+} from "lucide-react-native";
+
 import api from "../Api/axios";
-
-
-export default function CreateJobModal({
-
-    open,
-    onClose,
-
-}) {
-
-    const [loadingCategories, setLoadingCategories] = useState(false);
-
-    const [categories, setCategories] = useState([]);
-
-    const [errors, setErrors] = useState({});
-
-    const [saving, setSaving] = useState(false);
-
-   
-
-            const jobTypes = [
-            {
-                value: "remote",
-                title: "Remote",
-                icon: Laptop,
-                description: "Employees work remotely"
-            },
-            {
-                value: "on-site",
-                title: "On-site",
-                icon: Building,
-                description: "Employees work from your office"
-            },
-            {
-                value: "part-time",
-                title: "Part Time",
-                icon: Clock,
-                description: "Flexible working hours"
-            }
-        ];
-
-        const currencies = [
-            "NGN",
-            "USD",
-            "EUR",
-        ];
-
-
-    const [form, setForm] = useState({
-
-        job_category_id: "",
-        new_category: "",
-        title: "",
-        description: "",
-        about_us: "",
-        what_you_do: "",
-        location: "",
-        job_type: "remote",
-
-        currency: "NGN",
-
-        payment: "",
-
-        employee_needed: 1,
-
-        additional_compensation: "",
-
-        enable_qualification: false,
-
-        qualification: "",
-
-
-        enable_experience: false,
-
-        experience: "",
-
-        enable_year_experience: false,
-
-        year_experience: "",
-
-        payment_required: false,
-
-        expire_date: "",
-
-        application_website: "",
-
-        apply_on_website: false
-
-    });
-
-
-    useEffect(()=>{
-
-        if(!open) return;
-
-        fetchCategories();
-
-    },[open]);
-
-
-
-
-
-const resetForm = () => {
-
-    setErrors({});
-
-    setForm({
-
-        job_category_id: "",
-
-        new_category: "",
-
-        title: "",
-
-        description: "",
-
-        about_us: "",
-
-        what_you_do: "",
-
-        location: "",
-
-        job_type: "remote",
-
-        currency: "NGN",
-
-        payment: "",
-
-        employee_needed: 1,
-
-        additional_compensation: "",
-
-        enable_qualification: false,
-
-        qualification: "",
-
-        enable_experience: false,
-
-        experience: "",
-
-        enable_year_experience: false,
-
-        year_experience: "",
-        
-        application_website: "",
-
-        payment_required: false,
-
-        apply_on_website: false,
-
-        expire_date: "",
-
-
-    });
-
+import Toast from "react-native-toast-message";
+
+const initialForm = {
+  job_category_id: "",
+  new_category: "",
+  title: "",
+  description: "",
+  about_us: "",
+  what_you_do: "",
+  location: "",
+  job_type: "remote",
+  currency: "NGN",
+  payment: "",
+  employee_needed: "1",
+  additional_compensation: "",
+  enable_qualification: false,
+  qualification: "",
+  enable_experience: false,
+  experience: "",
+  enable_year_experience: false,
+  year_experience: "",
+  payment_required: false,
+  expire_date: "",
+  application_website: "",
+  apply_on_website: false,
 };
 
-const handleSubmit = async (e) => {
+const jobTypes = [
+  {
+    value: "remote",
+    title: "Remote",
+    icon: Laptop,
+    description: "Employees work remotely",
+  },
+  {
+    value: "on-site",
+    title: "On-site",
+    icon: Building,
+    description: "Employees work from your office",
+  },
+  {
+    value: "part-time",
+    title: "Part Time",
+    icon: Clock,
+    description: "Flexible working hours",
+  },
+];
 
-    e.preventDefault();
+const currencies = ["NGN", "USD", "EUR"];
 
-    
+export default function CreateJobModal({ open, onClose }) {
+  const [loadingCategories, setLoadingCategories] = useState(false);
+  const [categories, setCategories] = useState([]);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [form, setForm] = useState({ ...initialForm });
+  const [showDatePicker, setShowDatePicker] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+
+    fetchCategories();
+  }, [open]);
+
+  const fetchCategories = async () => {
     try {
+      setLoadingCategories(true);
 
-        setSaving(true);
+      const res = await api.get("/api/job-categories");
 
-        setErrors({});
-
-
-        const data = new FormData();
-
-        Object.entries(form).forEach(([key, value]) => {
-            console.log(key, value);
-            data.append(key, value ?? "");
-        });
-
-        const res = await api.post(
-            "/api/jobs",
-            data
-        );
-
-        resetForm();
-            
-        onClose();
-        
+      setCategories(res.data.categories || []);
     } catch (error) {
+      console.log("Fetch categories error:", error);
 
-        if (error.response?.status === 422) {
-
-            setErrors(error.response.data.errors);
-
-        }
-
+      Toast.show({
+        type: "error",
+        text1: "Unable to load job categories",
+      });
     } finally {
-
-        setSaving(false);
-
+      setLoadingCategories(false);
     }
+  };
 
-};
+  const resetForm = () => {
+    setErrors({});
+    setForm({ ...initialForm });
+    setShowDatePicker(false);
+  };
 
-// prev
-    const fetchCategories = async () => {
+  const handleClose = () => {
+    if (saving) return;
 
-        try {
+    resetForm();
+    onClose?.();
+  };
 
-            setLoadingCategories(true);
+  const handleChange = (name, value) => {
+    setForm((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
 
-            const res = await api.get("/api/job-categories");
+    setErrors((prev) => ({
+      ...prev,
+      [name]: "",
+    }));
+  };
 
-            setCategories(res.data.categories);
+  const handleToggle = (name) => {
+    setForm((prev) => ({
+      ...prev,
+      [name]: !prev[name],
+    }));
+  };
 
-        }
+  const handleSubmit = async () => {
+    try {
+      setSaving(true);
+      setErrors({});
 
-        catch (err) {
+      const data = new FormData();
 
-            console.log(err);
+      Object.entries(form).forEach(([key, value]) => {
+        data.append(
+          key,
+          typeof value === "boolean" ? (value ? "1" : "0") : value ?? ""
+        );
+      });
 
-        }
+      const res = await api.post("/api/jobs", data);
 
-        finally {
+      Toast.show({
+        type: "success",
+        text1: "Job created successfully",
+        text2:
+          res.data?.message ||
+          "Your job post will be reviewed by the platform.",
+      });
 
-            setLoadingCategories(false);
+      resetForm();
+      onClose?.();
+    } catch (error) {
+      console.error("Create job error:", error);
 
-        }
+      if (error.response?.status === 422) {
+        const backendErrors = error.response.data.errors || {};
 
-    };
+        setErrors(backendErrors);
 
+        Toast.show({
+          type: "error",
+          text1: "Please check your form",
+          text2: error.response.data.message || "Some fields need attention.",
+        });
+      } else {
+        Toast.show({
+          type: "error",
+          text1: "Unable to create job",
+          text2:
+            error.response?.data?.message ||
+            "Please try again.",
+        });
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
 
+  const getError = (name) => {
+    const error = errors[name];
 
+    return Array.isArray(error) ? error[0] : error;
+  };
 
-const ToggleCard = ({
+  const FieldError = ({ name }) => {
+    const message = getError(name);
+
+    if (!message) return null;
+
+    return (
+      <Text className="text-red-500 text-xs mt-1">
+        {message}
+      </Text>
+    );
+  };
+
+  const Label = ({ children }) => (
+    <Text className="font-semibold text-gray-800 mb-2">
+      {children}
+    </Text>
+  );
+
+  const Input = ({
+    name,
+    placeholder,
+    icon: Icon,
+    multiline = false,
+    keyboardType = "default",
+    maxLength,
+  }) => (
+    <View>
+      <View className="relative justify-center">
+        {Icon && (
+          <View className="absolute left-4 top-3.5 z-10">
+            <Icon size={18} color="#6b7280" />
+          </View>
+        )}
+
+        <TextInput
+          value={String(form[name] ?? "")}
+          onChangeText={(value) => handleChange(name, value)}
+          placeholder={placeholder}
+          placeholderTextColor="#9ca3af"
+          multiline={multiline}
+          maxLength={maxLength}
+          keyboardType={keyboardType}
+          textAlignVertical={multiline ? "top" : "center"}
+          className={`w-full border rounded-xl px-4 py-3 text-gray-900 ${
+            Icon ? "pl-11" : ""
+          } ${multiline ? "min-h-28" : ""} ${
+            errors[name] ? "border-red-500" : "border-gray-300"
+          }`}
+        />
+      </View>
+
+      {multiline && (
+        <Text
+          className={`text-xs text-right mt-1 ${
+            (form[name] || "").length > 5000
+              ? "text-red-500"
+              : "text-gray-400"
+          }`}
+        >
+          {(form[name] || "").length}/5000
+        </Text>
+      )}
+
+      <FieldError name={name} />
+    </View>
+  );
+
+  const ToggleCard = ({
     title,
     description,
     checked,
     onChange,
-    icon: Icon
-}) => {
+    icon: Icon,
+  }) => (
+    <View className="border border-gray-200 rounded-2xl p-4 flex-row items-center justify-between">
+      <View className="flex-row items-center flex-1 mr-3">
+        <View className="bg-blue-50 rounded-xl p-3">
+          <Icon size={23} color="#2563eb" />
+        </View>
 
-    return (
+        <View className="flex-1 ml-3">
+          <Text className="font-semibold text-gray-900">
+            {title}
+          </Text>
 
-        <div className="border rounded-2xl p-5 flex justify-between  items-center">
+          <Text className="text-gray-500 text-sm mt-1">
+            {description}
+          </Text>
+        </View>
+      </View>
 
-            <div className="flex gap-4 flex-wrap">
+      <Pressable onPress={onChange} hitSlop={8}>
+        {checked ? (
+          <ToggleRight size={40} color="#16a34a" />
+        ) : (
+          <ToggleLeft size={40} color="#9ca3af" />
+        )}
+      </Pressable>
+    </View>
+  );
 
-                <div className="bg-blue-50 rounded-xl p-3">
+  const selectDate = (event, selectedDate) => {
+    setShowDatePicker(false);
 
-                    <Icon
-                        className="text-blue-600"
-                        size={24}
-                    />
+    if (event.type === "dismissed" || !selectedDate) return;
 
-                </div>
+    const year = selectedDate.getFullYear();
+    const month = String(selectedDate.getMonth() + 1).padStart(2, "0");
+    const day = String(selectedDate.getDate()).padStart(2, "0");
 
-                <div>
+    handleChange("expire_date", `${year}-${month}-${day}`);
+  };
 
-                    <h4 className="font-semibold">
+  if (!open) return null;
 
-                        {title}
+  return (
+    <Modal
+      visible={open}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={handleClose}
+    >
+      <View className="flex-1 bg-black/60 justify-center px-2 py-4">
+        <View className="bg-white rounded-3xl overflow-hidden flex-1 max-h-[95%]">
 
-                    </h4>
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between px-5 py-5 border-b border-gray-200">
+            <View className="flex-row items-center flex-1">
+              <View className="bg-blue-100 p-3 rounded-xl">
+                <Briefcase size={24} color="#2563eb" />
+              </View>
 
-                    <p className="text-sm ">
+              <View className="ml-3 flex-1">
+                <Text className="font-bold text-xl text-gray-900">
+                  Create Job Post
+                </Text>
 
-                        {description}
+                <Text className="text-sm text-gray-500">
+                  Fill in your job details.
+                </Text>
+              </View>
+            </View>
 
-                    </p>
-
-                </div>
-
-            </div>
-
-            <button
-                type="button"
-                onClick={onChange}
+            <Pressable
+              disabled={saving}
+              onPress={handleClose}
+              className="p-2"
             >
-                {
+              <X size={23} color="#374151" />
+            </Pressable>
+          </View>
 
-                    checked ?
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ padding: 20, paddingBottom: 35 }}
+          >
+            <View className="gap-6">
 
-                        <ToggleRight
-                            size={42}
-                            className="text-green-600"
-                        />
+              {/* CATEGORY */}
+              <View>
+                <Label>Job Category</Label>
 
-                        :
+                {loadingCategories ? (
+                  <View className="h-12 rounded-xl bg-gray-100 items-center justify-center">
+                    <ActivityIndicator color="#2563eb" />
+                  </View>
+                ) : (
+                  <View className="border border-gray-300 rounded-xl overflow-hidden">
+                    <View className="px-3">
+                      <Text className="text-xs text-gray-400 mt-2">
+                        Select a category
+                      </Text>
 
-                        <ToggleLeft
-                            size={42}
-                            className=""
-                        />
+                      {categories.map((category) => (
+                        <Pressable
+                          key={category.id}
+                          onPress={() =>
+                            handleChange(
+                              "job_category_id",
+                              String(category.id)
+                            )
+                          }
+                          className="py-3 border-b border-gray-100 flex-row items-center justify-between"
+                        >
+                          <Text className="text-gray-800">
+                            {category.name}
+                          </Text>
 
-                }
-            </button>
-
-        </div>
-
-    );
-
-};
-
-
-
-
-    const handleChange = (e) => {
-
-    const { name, value, type, checked } = e.target;
-
-    setForm(prev => ({
-
-        ...prev,
-
-        [name]: type === "checkbox" ? checked : value
-
-    }));
-
-};
-
-
-const characterCount = (value = "", max = 5000) => {
-
-    const text = value || "";
-
-    return (
-
-        <div className="flex justify-end mt-1">
-
-            <span
-                className={`text-xs ${
-                    text.length > max
-                        ? "text-red-500"
-                        : "text-gray-400"
-                }`}
-            >
-                {text.length}/{max}
-            </span>
-
-        </div>
-
-    );
-
-};
-
-
-
-
-
-    if (!open) return null;
-
-
-
-
-
-    return (
-
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center sm:p-4 p-2">
-
-            
-            <form
-
-            onSubmit={handleSubmit}
-
-            className="bg-[var(--bg-color)] text-[var(--text-color)]  
-            w-full sm:max-w-2xl rounded-3xl shadow-2xl overflow-hidden max-h-[95vh] overflow-y-auto
-            scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin animate-fadeIn">
-
-                {/* HEADER */}
-
-                <div className="flex items-center justify-between sm:px-6 px-2 py-5 border-b">
-
-                    <div className="flex items-center gap-3">
-
-                        <div className="bg-blue-100 p-3 rounded-xl">
-
-                            <Briefcase
-                                className="text-blue-600"
-                                size={24}
+                          {String(form.job_category_id) ===
+                            String(category.id) && (
+                            <CheckCircle2
+                              size={18}
+                              color="#2563eb"
                             />
-
-                        </div>
-
-                        <div>
-
-                            <h2 className="font-bold sm:text-2xl text-xl">
-
-                                Create Job Post
-
-                            </h2>
-
-                            <p className="text-sm">
-
-                                Fill in your job details.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-
-
-                   <button
-
-                        type="button"
-
-                        disabled={saving}
-
-                        onClick={onClose}
-
-                    >
-
-                        <X />
-
-                    </button>
-                </div>
-
-
-
-
-
-                {/* BODY */}
-
-                <div className="p-6 space-y-6">
-
-
-                    {/* Category */}
-
-                    <div>
-
-                        <label className="font-semibold mb-2 block">
-
-                            Job Category
-
-                        </label>
-
-                        {
-
-                            loadingCategories ?
-
-                                (
-
-                                    <div className="animate-pulse">
-
-                                        <div className="h-12 rounded-lg bg-gray-200"></div>
-
-                                    </div>
-
-                                )
-
-                                :
-
-                                (
-
-                                    <select
-
-                                        name="job_category_id"
-
-                                        value={form.job_category_id}
-
-                                        onChange={handleChange}
-
-                                        className="w-full border text-black rounded-xl px-4 py-3 focus:ring-2 focus:ring-blue-500"
-
-                                    >
-
-                                        <option value="">
-
-                                            Select Category
-
-                                        </option>
-
-                                        {
-
-                                            categories.map(category => (
-
-                                                <option
-
-                                                    key={category.id}
-
-                                                    value={category.id}
-
-                                                >
-
-                                                    {category.name}
-
-                                                </option>
-
-                                            ))
-
-                                        }
-
-                                        <option value="other">
-
-                                            Other
-
-                                        </option>
-
-                                    </select>
-
-                                )
-
+                          )}
+                        </Pressable>
+                      ))}
+
+                      <Pressable
+                        onPress={() =>
+                          handleChange("job_category_id", "other")
                         }
-
-                    </div>
-
-
-
-
-
-                    {/* OTHER CATEGORY */}
-
-                    {
-
-                        form.job_category_id === "other"
-
-                        &&
-
-                        (
-
-                            <div>
-
-                                <label className="font-semibold mb-2 block">
-
-                                    New Category
-
-                                </label>
-
-                                <div className="relative">
-
-                                    <PlusCircle
-
-                                        size={18}
-
-                                        className="absolute text-black left-4 top-4"
-
-                                    />
-
-                                    <input
-
-                                        type="text"
-
-                                        name="new_category"
-
-                                        value={form.new_category}
-
-                                        onChange={handleChange}
-
-                                        placeholder="Example: Robotics Engineering"
-
-                                        className="pl-11 w-full border text-black rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500"
-
-                                    />
-
-                                </div>
-
-                            </div>
-
-                        )
-
-                    }
-
-
-
-                    <div className="grid lg:grid-cols-2 gap-6">
-
-                        {/* Job Title */}
-
-                        <div className="lg:col-span-2">
-
-                            <label className="font-semibold mb-2 block">
-
-                                Job Title
-
-                            </label>
-
-                            <div className="relative">
-
-                                <Briefcase
-                                    size={18}
-                                    className="absolute text-black left-4 top-4 "
-                                />
-
-                                <input
-
-                                    type="text"
-
-                            name="title"
-
-                            value={form.title}
-
-                            onChange={handleChange}
-
-                            placeholder="Laravel Backend Developer"
-
-                            className={`
-
-                                w-full
-
-                                pl-11
-
-                                pr-4
-
-                                py-3
-
-                                rounded-xl
-
-                                border
-                                text-black
-                                focus:ring-2
-
-                                focus:ring-blue-500
-
-
-                                ${errors.title ? "border-red-500" : ""}
-
-                            `}
-
-                        />
-
-                    </div>
-
-                </div>
-
-
-                
-                <div>
-
-                    <label className="font-semibold mb-2 block">
-
-                        About Us
-
-                    </label>
-
-                    <div className="relative">
-
-                        <Building2
-
+                        className="py-3 flex-row items-center justify-between"
+                      >
+                        <Text className="text-blue-600 font-semibold">
+                          Other / Create New Category
+                        </Text>
+
+                        {form.job_category_id === "other" && (
+                          <CheckCircle2
                             size={18}
+                            color="#2563eb"
+                          />
+                        )}
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
 
-                            className="absolute text-black left-4 top-4 "
+                <FieldError name="job_category_id" />
+              </View>
 
-                        />
+              {form.job_category_id === "other" && (
+                <View>
+                  <Label>New Category</Label>
 
-                        <textarea
+                  <Input
+                    name="new_category"
+                    icon={PlusCircle}
+                    placeholder="Example: Robotics Engineering"
+                  />
+                </View>
+              )}
 
-                            rows={7}
+              {/* JOB TITLE */}
+              <View>
+                <Label>Job Title</Label>
 
-                            name="about_us"
+                <Input
+                  name="title"
+                  icon={Briefcase}
+                  placeholder="Laravel Backend Developer"
+                />
+              </View>
 
-                            value={form.about_us}
+              {/* ABOUT US */}
+              <View>
+                <Label>About Us</Label>
 
-                            onChange={handleChange}
+                <Input
+                  name="about_us"
+                  icon={Building2}
+                  multiline
+                  placeholder="Tell applicants about your company"
+                />
+              </View>
 
-                            placeholder="Tell applicants about your company"
+              {/* DESCRIPTION */}
+              <View>
+                <Label>Job Description</Label>
 
-                            className={`
+                <Input
+                  name="description"
+                  icon={FileText}
+                  multiline
+                  placeholder="Describe the position"
+                />
+              </View>
 
-                                scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-                                w-full
+              {/* WHAT YOU WILL DO */}
+              <View>
+                <Label>What You Will Do</Label>
 
-                                pl-11
+                <Input
+                  name="what_you_do"
+                  icon={ClipboardList}
+                  multiline
+                  placeholder={"• Build APIs\n• Maintain Laravel backend\n• Collaborate with frontend developers\n• Write tests\n• Review pull requests"}
+                />
+              </View>
 
-                                pr-4
+              {/* EMPLOYMENT DETAILS */}
+              <View className="border border-gray-200 rounded-2xl p-4 gap-5">
+                <Text className="text-xl font-bold text-gray-900">
+                  Employment Details
+                </Text>
 
-                                py-3
+                <View>
+                  <Label>Job Type</Label>
 
-                                rounded-xl
+                  <View className="gap-3">
+                    {jobTypes.map((type) => {
+                      const Icon = type.icon;
+                      const selected = form.job_type === type.value;
 
-                                border
+                      return (
+                        <Pressable
+                          key={type.value}
+                          onPress={() =>
+                            handleChange("job_type", type.value)
+                          }
+                          className={`border rounded-xl p-4 flex-row items-center ${
+                            selected
+                              ? "border-blue-600 bg-blue-50"
+                              : "border-gray-200"
+                          }`}
+                        >
+                          <Icon size={27} color="#2563eb" />
 
-                                resize-none
+                          <View className="flex-1 ml-3">
+                            <Text className="font-semibold text-gray-900">
+                              {type.title}
+                            </Text>
 
-                                focus:ring-2
+                            <Text className="text-gray-500 text-sm mt-1">
+                              {type.description}
+                            </Text>
+                          </View>
 
-                                focus:ring-blue-500
-                                text-black
-
-                                ${errors.about_us ? "border-red-500" : ""}
-
-                            `}
-
-                        />
-
-                    </div>
-
-                    {characterCount(form.about_us)}
-
-                </div>
-
-
-                    <div>
-
-                        <label className="font-semibold mb-2 block">
-
-                            Job Description
-
-                        </label>
-
-                        <div className="relative">
-
-                            <FileText
-
-                                size={18}
-
-                                className="absolute text-black left-4 top-4 "
-
+                          {selected && (
+                            <CheckCircle2
+                              size={20}
+                              color="#2563eb"
                             />
-
-                            <textarea
-
-                                rows={7}
-
-                                name="description"
-
-                                value={form.description}
-
-                                onChange={handleChange}
-
-                                placeholder="Describe the position"
-
-                                className={`
-
-                                    w-full
-
-                                    pl-11
-
-                                    pr-4
-
-                                    py-3
-                                     scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                                    rounded-xl
-
-                                    border
-
-                                    resize-none
-
-                                    focus:ring-2
-
-                                    focus:ring-blue-500
-
-                                    text-black
-
-                                    ${errors.description ? "border-red-500" : ""}
-
-                                `}
-
-                            />
-
-                        </div>
-
-                        {characterCount(form.description)}
-
-                    </div>
-
-
-
-                    <div className="lg:col-span-2">
-
-                        <label className="font-semibold mb-2 block">
-
-                            What You Will Do
-
-                        </label>
-
-                        <div className="relative">
-
-                            <ClipboardList
-
-                                size={18}
-
-                                className="absolute text-black left-4 top-4 "
-
-                            />
-
-                            <textarea
-
-                                rows={8}
-
-                                name="what_you_do"
-
-                                value={form.what_you_do}
-
-                                onChange={handleChange}
-
-                                placeholder="• Build APIs
-
-                                • Maintain Laravel backend
-
-                                • Collaborate with frontend developers
-
-                                • Write tests
-
-                                • Review pull requests"
-
-                                className={`
-                                     scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                                    w-full
-
-                                    pl-11
-
-                                    pr-4
-
-                                    py-3
-
-                                    rounded-xl
-
-                                    border
-
-                                    resize-none
-
-                                    focus:ring-2
-
-                                    focus:ring-blue-500
-                                    text-black
-                                    ${errors.what_you_do ? "border-red-500" : ""}
-
-                                `}
-
-                            />
-
-                        </div>
-
-                        {characterCount(form.what_you_do)}
-
-                    </div>
-
-                </div>                
-
-
-                <div className="border rounded-2xl p-6 space-y-6">
-
-                    <h3 className="text-xl font-bold">
-
-                        Employment Details
-
-                    </h3>
-
-                    {/* Job Type */}
-
-                    <div>
-
-                        <label className="font-semibold mb-4 block">
-
-                            Job Type
-
-                        </label>
-
-                        <div className="grid md:grid-cols-3 gap-4">
-
-                            {jobTypes.map(type => {
-
-                                const Icon = type.icon;
-
-                                return (
-
-                                    <div
-
-                                        key={type.value}
-
-                                        onClick={() =>
-                                            setForm(prev => ({
-                                                ...prev,
-                                                job_type: type.value
-                                            }))
-                                        }
-
-                                        className={`
-
-                                        border
-
-                                        rounded-xl
-
-                                        p-5
-
-                                        cursor-pointer
-
-                                        transition
-
-                                        hover:border-blue-500
-                                        
-
-                                        ${
-                                            form.job_type === type.value
-                                                ? "border-blue-600 bg-blue-50 text-black"
-                                                : "text-[var-(--text-color)]"
-                                        }
-
-                                        `}
-
-                                    >
-
-                                        <Icon
-                                            className="mb-3 text-blue-600"
-                                            size={28}
-                                        />
-
-                                        <h4 className="font-semibold">
-
-                                            {type.title}
-
-                                        </h4>
-
-                                        <p className="text-sm  mt-1">
-
-                                            {type.description}
-
-                                        </p>
-
-                                    </div>
-
-                                );
-
-                            })}
-
-                        </div>
-
-                    </div>
-
-
-
-
-
-
-                        <div className="grid lg:grid-cols-2 gap-6">
-
-                            {/* Location */}
-
-                            {
-
-                                form.job_type !== "remote"
-
-                                &&
-
-                                <div>
-
-                                    <label className="font-semibold mb-2 block">
-
-                                        Job Location
-
-                                    </label>
-
-                                    <div className="relative">
-
-                                        <MapPin
-
-                                            size={18}
-
-                                            className="absolute text-black left-4 top-4"
-
-                                        />
-
-                                        <input
-
-                                            type="text"
-
-                                            name="location"
-
-                                            value={form.location}
-
-                                            onChange={handleChange}
-
-                                            placeholder="Lagos, Nigeria"
-
-                                            className="w-full border text-black rounded-xl py-3 pl-11 pr-4 focus:ring-2 focus:ring-blue-500"
-
-                                        />
-
-                                    </div>
-
-                                </div>
-
-                            }
-
-
-
-                                    <div>
-
-                                        <label className="font-semibold mb-2 block">
-
-                                            Currency
-
-                                        </label>
-
-                                        <select
-
-                                            name="currency"
-
-                                            value={form.currency}
-
-                                            onChange={handleChange}
-
-                                            className="w-full border text-black rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500"
-
-                                        >
-
-                                            {
-
-                                                currencies.map(currency => (
-
-                                                    <option
-
-                                                        key={currency}
-
-                                                        value={currency}
-
-                                                    >
-
-                                                        {currency}
-
-                                                    </option>
-
-                                                ))
-
-                                            }
-
-                                        </select>
-
-                                    </div>
-
-
-
-
-                                <div>
-
-                                    <label className="font-semibold mb-2 block">
-
-                                        Salary
-
-                                    </label>
-
-                                    <div className="relative">
-
-                                       
-                                        <input
-
-                                            type="text"
-
-                                            name="payment"
-
-                                            value={form.payment}
-
-                                            onChange={handleChange}
-
-                                            placeholder="250000"
-
-                                            className="w-full border text-black rounded-xl py-3 pl-3 pr-3 focus:ring-2 focus:ring-blue-500"
-
-                                        />
-
-                                    </div>
-
-                                </div>
-
-
-
-                                <div>
-
-                                    <label className="font-semibold mb-2 block">
-
-                                        Employees Needed
-
-                                    </label>
-
-                                    <div className="relative">
-
-                                        <Users
-
-                                            size={18}
-
-                                            className="absolute text-black left-4 top-4 "
-
-                                        />
-
-                                        <input
-
-                                            type="text"
-
-                                            min={1}
-
-                                            name="employee_needed"
-
-                                            value={form.employee_needed}
-
-                                            onChange={handleChange}
-
-                                            className="w-full text-black border text-black rounded-xl py-3 pl-11 pr-4 focus:ring-2 focus:ring-blue-500"
-
-                                        />
-
-                                    </div>
-
-                                </div>
-
-
-
-                            <div>
-
-                                <label className="font-semibold mb-2 block">
-
-                                    Additional Compensation
-
-                                </label>
-
-                                <input
-
-                                    type="text"
-
-                                    name="additional_compensation"
-
-                                    value={form.additional_compensation}
-
-                                    onChange={handleChange}
-
-                                    placeholder="Housing allowance, bonus, transport"
-
-                                    className="w-full border text-black rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500"
-
-                                />
-
-                            </div>
-
-                        
-                        <div>
-
-                            <label className="font-semibold mb-2 block">
-
-                               Job Expire Date
-
-                            </label>
-
-                            <div className="relative">
-
-                                <Calendar
-
-                                    size={18}
-
-                                    className="absolute text-black left-4 top-4 "
-
-                                />
-
-                                <input
-
-                                    type="date"
-
-                                    name="expire_date"
-
-                                    value={form.expire_date}
-
-                                    onChange={handleChange}
-
-                                    className="w-full border rounded-xl py-3 pl-11 
-                                    text-black pr-4 focus:ring-2 focus:ring-blue-500"
-
-                                />
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                    <div className="border rounded-2xl p-6 space-y-6">
-
-                        <h3 className="text-xl font-bold">
-
-                            Job Requirements
-
-                        </h3>
-
-                        {/* Qualification */}
-
-                        <ToggleCard
-
-                            icon={Award}
-
-                            title="Qualification Required"
-
-                            description="Enable qualification requirements."
-
-                            checked={form.enable_qualification}
-
-                           onChange={() =>
-                                setForm(prev => ({
-                                    ...prev,
-                                    enable_qualification: !prev.enable_qualification
-                                }))
-                            }
-
-                        />
-
-                        {
-
-                            form.enable_qualification &&
-
-                            <textarea
-
-                                rows={2}
-
-                                name="qualification"
-
-                                value={form.qualification}
-
-                                onChange={handleChange}
-
-                                placeholder="Bachelor Degree
-
-                                    HND
-
-                                    Professional Certification
-
-                                    Islamic Studies"
-
-                                className="w-full border text-black rounded-xl p-4 resize-none focus:ring-2 
-                                 scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent focus:ring-blue-500"
-
-                            />
-
+                          )}
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* LOCATION */}
+                {form.job_type !== "remote" && (
+                  <View>
+                    <Label>Job Location</Label>
+
+                    <Input
+                      name="location"
+                      icon={MapPin}
+                      placeholder="Lagos, Nigeria"
+                    />
+                  </View>
+                )}
+
+                {/* CURRENCY */}
+                <View>
+                  <Label>Currency</Label>
+
+                  <View className="flex-row gap-2">
+                    {currencies.map((currency) => (
+                      <Pressable
+                        key={currency}
+                        onPress={() =>
+                          handleChange("currency", currency)
                         }
-
-                            <ToggleCard
-
-                                icon={Briefcase}
-
-                                title="Experience Required"
-
-                                description="Require previous experience."
-
-                                checked={form.enable_experience}
-
-                                onChange={() =>
-                                    setForm(prev => ({
-                                        ...prev,
-                                        enable_experience: !prev.enable_experience
-                                    }))
-                                }
-
-                            />
-
-
-
-                            {
-
-                                form.enable_experience &&
-
-                                <textarea
-
-                                    rows={2}
-
-                                    name="experience"
-
-                                    value={form.experience}
-
-                                    onChange={handleChange}
-
-                                    placeholder="Experience working with Laravel
-
-                                    Experience teaching
-
-                                    Customer service"
-
-                                    className="w-full text-black border rounded-xl p-4 resize-none focus:ring-2 
-                                     scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-                                     focus:ring-blue-500"
-
-                                />
-
-                            }
-
-
-
-
-
-
-
-
-                                            {/* Years */}
-
-                                            <ToggleCard
-
-                                                icon={CheckCircle2}
-
-                                                title="Specify Years of Experience"
-
-                                                description="Require minimum years."
-
-                                                checked={form.enable_year_experience}
-
-                                               onChange={() =>
-                                                setForm(prev => ({
-                                                    ...prev,
-                                                    enable_year_experience: !prev.enable_year_experience
-                                                }))
-                                            }
-
-                                            />
-
-
-
-                                        {
-
-                                            form.enable_year_experience &&
-
-                                            <div className="max-w-sm">
-
-                                                <label className="font-semibold mb-2 block">
-
-                                                    Minimum Years
-
-                                                </label>
-
-                                                <input
-
-                                                    type="text"
-
-                                                    min={0}
-
-                                                    name="year_experience"
-
-                                                    value={form.year_experience}
-
-                                                    onChange={handleChange}
-
-                                                    className="w-full border text-black rounded-xl py-3 px-4 focus:ring-2 focus:ring-blue-500"
-
-                                                />
-
-                                            </div>
-
-                                        }
-
-
-                                        <ToggleCard
-
-                                            icon={Wallet}
-
-                                            title="Payment Required"
-
-                                            description="Show applicants that this position is paid."
-
-                                            checked={form.payment_required}
-
-                                            onChange={() =>
-                                                setForm(prev => ({
-                                                    ...prev,
-                                                    payment_required:
-                                                        !prev.payment_required
-                                                }))
-                                            }
-
-                                        />
-
-                                        {
-
-                                            form.payment_required &&
-
-                                            <div className="rounded-xl bg-green-50 border border-green-200 p-4">
-
-                                                <p className="text-green-700">
-
-                                                    Applicants will clearly see that this job offers financial compensation.
-
-                                                </p>
-
-                                            </div>
-
-                                        }
-
-                                        <div className="rounded-2xl border border-gray-200 p-5">
-
-                            <div className="flex items-center justify-between gap-4">
-
-                                <div>
-
-                                    <h3 className="font-semibold text-[var(--text-color)]">
-                                        External Application
-                                    </h3>
-
-                                    <p className="text-sm mt-1">
-                                        Allow applicants to apply through another website.
-                                    </p>
-
-                                </div>
-
-
-                                <button
-                                    type="button"
-                                    onClick={() => {
-
-                                        setForm(prev => ({
-
-                                            ...prev,
-
-                                            apply_on_website:
-                                                !prev.apply_on_website,
-
-                                            // Clear website when disabled
-                                            application_website:
-                                                !prev.apply_on_website
-                                                    ? prev.application_website
-                                                    : ""
-
-                                        }));
-
-                                    }}
-                                    className={`
-                                        relative
-                                        w-14
-                                        h-7
-                                        rounded-full
-                                        transition
-                                        duration-300
-                                        ${
-                                            form.apply_on_website
-                                                ? "bg-blue-600"
-                                                : "bg-gray-300"
-                                        }
-                                    `}
-                                >
-
-                                    <span
-                                        className={`
-                                            absolute
-                                            top-1
-                                            w-5
-                                            h-5
-                                            bg-white
-                                            rounded-full
-                                            shadow
-                                            transition
-                                            duration-300
-                                            ${
-                                                form.apply_on_website
-                                                    ? "left-8"
-                                                    : "left-1"
-                                            }
-                                        `}
-                                    />
-
-                                </button>
-
-                            </div>
-
-
-                            {form.apply_on_website && (
-
-                                <div className="mt-5">
-
-                                    <label
-                                        className="
-                                            block
-                                            text-sm
-                                            font-semibold
-                                            mb-2
-                                            text-[var(--text-color)]
-                                        "
-                                    >
-
-                                        Application Website
-
-                                        <span className="text-red-500 ml-1">
-                                            *
-                                        </span>
-
-                                    </label>
-
-
-                                    <input
-                                        type="url"
-                                        value={
-                                            form.application_website
-                                        }
-                                        onChange={(e) =>
-                                            setForm(prev => ({
-
-                                                ...prev,
-
-                                                application_website:
-                                                    e.target.value
-
-                                            }))
-                                        }
-                                        placeholder="https://example.com/apply"
-                                        required
-                                        className="
-                                            w-full
-                                            border
-                                            rounded-xl
-                                            px-4
-                                            py-3
-                                            text-black
-                                            outline-none
-                                            focus:ring-2
-                                            focus:ring-blue-500
-                                        "
-                                    />
-
-
-                                    <p className="text-xs mt-2">
-
-                                        Applicants will be redirected to this website
-                                        instead of applying directly on this platform.
-
-                                    </p>
-
-                                </div>
-
-                            )}
-
-                        </div>
-
-                                    </div>
-
-                            </div>
-
-
-
-
-                            <div className=" p-3 sm:p-6">
-                                <p className="border rounded-xl border-blue-500 text-xs text-green-500 p-3">
-                                <strong>Note: </strong>
-                                After your job post has been created successfully, it will be reviewed and approved by 
-                                the platform to ensure that it meets our standards for secure and Halal job postings. 
-                                You will receive an email notification once your job post has been reviewed and approved.
-                                </p>
-
-                            </div>
-                {/* FOOTER */}
-
-                <div className="border-t px-6 py-4 flex justify-end gap-3">
-
-                    <button
-
-                        onClick={onClose}
-
-                        className="px-5 py-3 rounded-xl border"
-
+                        className={`flex-1 py-3 rounded-xl border items-center ${
+                          form.currency === currency
+                            ? "bg-blue-600 border-blue-600"
+                            : "border-gray-300"
+                        }`}
+                      >
+                        <Text
+                          className={`font-semibold ${
+                            form.currency === currency
+                              ? "text-white"
+                              : "text-gray-700"
+                          }`}
+                        >
+                          {currency}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                {/* SALARY */}
+                <View>
+                  <Label>Salary</Label>
+
+                  <Input
+                    name="payment"
+                    placeholder="250000"
+                    keyboardType="decimal-pad"
+                  />
+                </View>
+
+                {/* EMPLOYEES */}
+                <View>
+                  <Label>Employees Needed</Label>
+
+                  <Input
+                    name="employee_needed"
+                    icon={Users}
+                    keyboardType="number-pad"
+                    placeholder="1"
+                  />
+                </View>
+
+                {/* ADDITIONAL COMPENSATION */}
+                <View>
+                  <Label>Additional Compensation</Label>
+
+                  <Input
+                    name="additional_compensation"
+                    placeholder="Housing allowance, bonus, transport"
+                  />
+                </View>
+
+                {/* EXPIRY DATE */}
+                <View>
+                  <Label>Job Expire Date</Label>
+
+                  <Pressable
+                    onPress={() => setShowDatePicker(true)}
+                    className="border border-gray-300 rounded-xl px-4 py-4 flex-row items-center"
+                  >
+                    <Calendar size={19} color="#6b7280" />
+
+                    <Text
+                      className={`ml-3 ${
+                        form.expire_date
+                          ? "text-gray-900"
+                          : "text-gray-400"
+                      }`}
                     >
+                      {form.expire_date || "Select expiry date"}
+                    </Text>
+                  </Pressable>
 
-                        Cancel
+                  {showDatePicker && (
+                    <DateTimePicker
+                      value={
+                        form.expire_date
+                          ? new Date(`${form.expire_date}T12:00:00`)
+                          : new Date()
+                      }
+                      mode="date"
+                      display={
+                        Platform.OS === "ios"
+                          ? "spinner"
+                          : "default"
+                      }
+                      minimumDate={new Date()}
+                      onChange={selectDate}
+                    />
+                  )}
 
-                    </button>
+                  <FieldError name="expire_date" />
+                </View>
+              </View>
 
+              {/* JOB REQUIREMENTS */}
+              <View className="border border-gray-200 rounded-2xl p-4 gap-5">
+                <Text className="text-xl font-bold text-gray-900">
+                  Job Requirements
+                </Text>
 
+                <ToggleCard
+                  icon={Award}
+                  title="Qualification Required"
+                  description="Enable qualification requirements."
+                  checked={form.enable_qualification}
+                  onChange={() =>
+                    handleToggle("enable_qualification")
+                  }
+                />
 
-                   <button
+                {form.enable_qualification && (
+                  <Input
+                    name="qualification"
+                    multiline
+                    placeholder={"Bachelor Degree\nHND\nProfessional Certification\nIslamic Studies"}
+                  />
+                )}
 
-                    type="submit"
+                <ToggleCard
+                  icon={Briefcase}
+                  title="Experience Required"
+                  description="Require previous experience."
+                  checked={form.enable_experience}
+                  onChange={() =>
+                    handleToggle("enable_experience")
+                  }
+                />
 
-                    disabled={saving}
+                {form.enable_experience && (
+                  <Input
+                    name="experience"
+                    multiline
+                    placeholder={"Experience working with Laravel\nExperience teaching\nCustomer service"}
+                  />
+                )}
 
-                    className="bg-blue-600 text-white px-8 py-3 rounded-xl hover:bg-blue-700 disabled:opacity-60"
+                <ToggleCard
+                  icon={CheckCircle2}
+                  title="Specify Years of Experience"
+                  description="Require minimum years."
+                  checked={form.enable_year_experience}
+                  onChange={() =>
+                    handleToggle("enable_year_experience")
+                  }
+                />
 
-                >
+                {form.enable_year_experience && (
+                  <View>
+                    <Label>Minimum Years</Label>
 
-                    {
+                    <Input
+                      name="year_experience"
+                      keyboardType="decimal-pad"
+                      placeholder="e.g. 2"
+                    />
+                  </View>
+                )}
 
-                        saving
+                <ToggleCard
+                  icon={Wallet}
+                  title="Payment Required"
+                  description="Show applicants that this position is paid."
+                  checked={form.payment_required}
+                  onChange={() =>
+                    handleToggle("payment_required")
+                  }
+                />
 
-                        ?
+                {form.payment_required && (
+                  <View className="rounded-xl bg-green-50 border border-green-200 p-4">
+                    <Text className="text-green-700">
+                      Applicants will clearly see that this job offers financial compensation.
+                    </Text>
+                  </View>
+                )}
 
-                        <div className="flex items-center gap-2">
+                {/* EXTERNAL APPLICATION */}
+                <View className="rounded-2xl border border-gray-200 p-4">
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-1 mr-3">
+                      <Text className="font-semibold text-gray-900">
+                        External Application
+                      </Text>
 
-                            <div className="h-5 w-5 rounded-full border-2 border-white border-t-transparent animate-spin"></div>
+                      <Text className="text-sm text-gray-500 mt-1">
+                        Allow applicants to apply through another website.
+                      </Text>
+                    </View>
 
-                            Creating
+                    <Switch
+                      value={form.apply_on_website}
+                      onValueChange={(value) => {
+                        setForm((prev) => ({
+                          ...prev,
+                          apply_on_website: value,
+                          application_website: value
+                            ? prev.application_website
+                            : "",
+                        }));
+                      }}
+                      trackColor={{
+                        false: "#d1d5db",
+                        true: "#93c5fd",
+                      }}
+                      thumbColor={
+                        form.apply_on_website
+                          ? "#2563eb"
+                          : "#f3f4f6"
+                      }
+                    />
+                  </View>
 
-                        </div>
+                  {form.apply_on_website && (
+                    <View className="mt-5">
+                      <Label>Application Website *</Label>
 
-                        :
+                      <Input
+                        name="application_website"
+                        placeholder="https://example.com/apply"
+                        keyboardType="url"
+                      />
 
-                        "Create Job"
+                      <Text className="text-xs text-gray-500 mt-2">
+                        Applicants will be redirected to this website instead of applying directly on this platform.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              </View>
 
-                    }
+              {/* REVIEW NOTICE */}
+              <View className="p-4 border border-blue-500 rounded-xl">
+                <Text className="text-xs text-gray-600">
+                  <Text className="font-bold">Note: </Text>
+                  After your job post has been created successfully, it will be reviewed and approved by the platform to ensure that it meets our standards for secure and Halal job postings. You will receive an email notification once your job post has been reviewed and approved.
+                </Text>
+              </View>
 
-                </button>
+              {/* VALIDATION SUMMARY */}
+              {Object.keys(errors).length > 0 && (
+                <View className="bg-red-50 border border-red-200 rounded-xl p-4">
+                  <Text className="font-semibold text-red-700 mb-2">
+                    Please review these fields:
+                  </Text>
 
-                </div>
+                  {Object.entries(errors).map(([field, messages]) => (
+                    <Text key={field} className="text-red-600 text-sm">
+                      • {field.replaceAll("_", " ")}:{" "}
+                      {Array.isArray(messages)
+                        ? messages[0]
+                        : messages}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </View>
+          </ScrollView>
 
-            </form>
+          {/* FOOTER */}
+          <View className="border-t border-gray-200 px-5 py-4 flex-row gap-3">
+            <Pressable
+              disabled={saving}
+              onPress={handleClose}
+              className="flex-1 border border-gray-300 rounded-xl py-4 items-center"
+            >
+              <Text className="font-semibold text-gray-700">
+                Cancel
+              </Text>
+            </Pressable>
 
-        </div>
+            <Pressable
+              disabled={saving || loadingCategories}
+              onPress={handleSubmit}
+              className={`flex-1 bg-blue-600 rounded-xl py-4 items-center justify-center ${
+                saving || loadingCategories ? "opacity-60" : ""
+              }`}
+            >
+              {saving ? (
+                <View className="flex-row items-center">
+                  <ActivityIndicator color="#ffffff" />
 
-    );
-
+                  <Text className="text-white font-semibold ml-2">
+                    Creating...
+                  </Text>
+                </View>
+              ) : (
+                <Text className="text-white font-semibold">
+                  Create Job
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
 }

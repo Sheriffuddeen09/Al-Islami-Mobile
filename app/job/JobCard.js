@@ -1,239 +1,187 @@
+
 import React from "react";
 
 import {
-Link
-}
-from "react-router-dom";
-
+  View,
+  Text,
+  Image,
+  Pressable,
+} from "react-native";
 
 import {
-MapPin,
-Briefcase,
-DollarSign,
-Eye,
-CalendarDays
-}
-from "lucide-react";
+  MapPin,
+  Briefcase,
+  CalendarDays,
+} from "lucide-react-native";
 
+import { useRouter } from "expo-router";
 
+const API_URL =
+  process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000";
 
-export default function JobCard({
-job
-}){
+export default function JobCard({ job }) {
+  const router = useRouter();
 
-
-
-const currencySymbol = (currency) => {
-
-    switch(currency){
-
-        case "NGN":
-            return "₦";
-
-        case "USD":
-            return "$";
-
-        case "EUR":
-            return "€";
-
-        default:
-            return currency;
+  const currencySymbol = (currency) => {
+    switch (currency) {
+      case "NGN":
+        return "₦";
+      case "USD":
+        return "$";
+      case "EUR":
+        return "€";
+      default:
+        return currency || "";
     }
+  };
 
-    }
+  const company = job?.user?.job_profile;
 
-const logo = job.user?.job_profile?.company_logo
-    ? `http://127.0.0.1:8000/storage/${job.user?.job_profile?.company_logo}`
+  const logo = company?.company_logo
+    ? company.company_logo.startsWith("http")
+      ? company.company_logo
+      : `${API_URL}/storage/${company.company_logo}`
     : null;
 
-    const timeAgo = (date) => {
-
+  const timeAgo = (date) => {
     if (!date) return "";
 
-    const seconds = Math.floor((new Date() - new Date(date)) / 1000);
+    const created = new Date(date);
+
+    if (Number.isNaN(created.getTime())) return "";
+
+    const seconds = Math.floor(
+      (Date.now() - created.getTime()) / 1000
+    );
+
+    if (seconds < 0) return "Just now";
 
     const intervals = [
-        { label: "year", seconds: 31536000 },
-        { label: "month", seconds: 2592000 },
-        { label: "week", seconds: 604800 },
-        { label: "day", seconds: 86400 },
-        { label: "hour", seconds: 3600 },
-        { label: "minute", seconds: 60 },
+      { label: "year", seconds: 31536000 },
+      { label: "month", seconds: 2592000 },
+      { label: "week", seconds: 604800 },
+      { label: "day", seconds: 86400 },
+      { label: "hour", seconds: 3600 },
+      { label: "minute", seconds: 60 },
     ];
 
     for (const interval of intervals) {
+      const count = Math.floor(seconds / interval.seconds);
 
-        const count = Math.floor(seconds / interval.seconds);
-
-        if (count >= 1) {
-            return `${count} ${interval.label}${count > 1 ? "s" : ""} ago`;
-        }
-
+      if (count >= 1) {
+        return `${count} ${interval.label}${
+          count > 1 ? "s" : ""
+        } ago`;
+      }
     }
 
     return "Just now";
-};
+  };
 
-return (
+  return (
+    <Pressable
+      onPress={() => router.push(`/job-finder/${job.id}`)}
+      className="active:opacity-80"
+    >
+      <View className="bg-white dark:bg-gray-900 rounded-3xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+        <View className="p-5">
+          {/* COMPANY */}
+          <View className="flex-row items-center gap-4">
+            {logo ? (
+              <Image
+                source={{ uri: logo }}
+                className="w-16 h-16 rounded-2xl border border-gray-200"
+                resizeMode="cover"
+              />
+            ) : (
+              <View className="w-16 h-16 rounded-2xl bg-blue-100 items-center justify-center">
+                <Text className="text-3xl font-bold text-blue-700">
+                  {company?.company_name?.charAt(0)?.toUpperCase() || "C"}
+                </Text>
+              </View>
+            )}
 
-<Link
-    to={`/job-finder/${job.id}`}
-    className="block"
->
+            <View className="flex-1">
+              <Text
+                className="font-bold text-lg text-gray-900 dark:text-white"
+                numberOfLines={1}
+              >
+                {company?.company_name || "Company"}
+              </Text>
 
-<div
-    className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-3xl
-        border
-        border-gray-200
-        shadow-sm
-        hover:shadow-xl
-        hover:-translate-y-1
-        transition-all
-        duration-300
-        overflow-hidden
-        cursor-pointer
-    "
->
+              <Text
+                className="text-sm text-gray-500 dark:text-gray-400 mt-1"
+                numberOfLines={1}
+              >
+                {company?.company_type || ""}
+              </Text>
+            </View>
+          </View>
 
-    <div className="p-6">
-
-        {/* Company */}
-
-        <div className="flex items-center gap-4">
-
-            {
-                logo ?
-
-                <img
-                    src={logo}
-                    alt={job.user?.job_profile?.company_name}
-                    className="w-16 h-16 rounded-2xl object-cover border"
-                />
-
-                :
-
-                <div
-                    className="
-                        w-16
-                        h-16
-                        rounded-2xl
-                        bg-blue-100
-                        flex
-                        items-center
-                        justify-center
-                        text-3xl
-                        font-bold
-                        text-blue-700
-                    "
-                >
-                    {job.user?.job_profile?.company_name?.charAt(0)  || "C"}
-                </div>
-            }
-
-            <div>
-
-                <h3 className="font-bold text-lg">
-
-                    {job.user?.job_profile?.company_name}
-
-                </h3>
-
-                <p className="text-sm">
-
-                    {job.user?.job_profile?.company_type}
-
-                </p>
-
-            </div>
-
-        </div>
-
-
-        {/* Job Title */}
-
-        <div className="mt-3">
-
-            <h2 className="text-xl font-bold">
-
-                {job.title}
-
-            </h2>
-
-            <p className="mt-2 text-sm line-clamp-2">
-
-                {job.description}
-
-            </p>
-
-        </div>
-
-
-        {/* Location + Type */}
-
-        <div className="mt-3 flex items-center text-sm justify-between gap-4">
-
-            <div className="flex items-center gap-2">
-
-                <MapPin size={18} />
-
-                <span>{job.location}</span>
-
-            </div>
-
-            <div className="flex items-center gap-2">
-
-                <Briefcase size={18} />
-
-                <span className="capitalize">{job.job_type}</span>
-
-            </div>
-
-        </div>
-
-
-        {/* Salary + Posted */}
-
-        <div className="mt-3 text-sm flex items-center justify-between">
-
-            <div
-                className="
-                    bg-green-100
-                    text-green-700
-                    px-4
-                    py-2
-                    rounded-full
-                    font-semibold
-                    text-sm
-                "
+          {/* JOB TITLE */}
+          <View className="mt-4">
+            <Text
+              className="text-xl font-bold text-gray-900 dark:text-white"
+              numberOfLines={2}
             >
+              {job?.title}
+            </Text>
 
-                {currencySymbol(job.currency)} {Number(job.payment).toLocaleString()}
+            <Text
+              className="mt-2 text-sm leading-5 text-gray-600 dark:text-gray-300"
+              numberOfLines={2}
+            >
+              {job?.description}
+            </Text>
+          </View>
 
-            </div>
+          {/* LOCATION + TYPE */}
+          <View className="mt-4 flex-row items-center justify-between gap-3">
+            <View className="flex-1 flex-row items-center gap-2">
+              <MapPin size={18} color="#6b7280" />
 
-            <div className="flex items-center gap-2 text-sm">
+              <Text
+                className="text-sm text-gray-600 dark:text-gray-300 flex-1"
+                numberOfLines={1}
+              >
+                {job?.location || "Not specified"}
+              </Text>
+            </View>
 
-                <CalendarDays size={17} />
+            <View className="flex-row items-center gap-2">
+              <Briefcase size={18} color="#6b7280" />
 
-                <span>
+              <Text
+                className="text-sm text-gray-600 dark:text-gray-300 capitalize"
+                numberOfLines={1}
+              >
+                {job?.job_type || "Not specified"}
+              </Text>
+            </View>
+          </View>
 
-                    Posted {timeAgo(job.approved_at)}
+          {/* SALARY + POSTED DATE */}
+          <View className="mt-4 flex-row items-center justify-between gap-2">
+            <View className="bg-green-100 px-4 py-2 rounded-full">
+              <Text className="text-green-700 font-bold text-sm">
+                {currencySymbol(job?.currency)}{" "}
+                {Number(job?.payment || 0).toLocaleString()}
+              </Text>
+            </View>
 
-                </span>
+            <View className="flex-row items-center gap-2 flex-1 justify-end">
+              <CalendarDays size={17} color="#6b7280" />
 
-            </div>
-
-        </div>
-    </div>
-
-</div>
-
-</Link>
-
-);
-
-
+              <Text
+                className="text-xs text-gray-500 dark:text-gray-400"
+                numberOfLines={1}
+              >
+                Posted {timeAgo(job?.approved_at)}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    </Pressable>
+  );
 }

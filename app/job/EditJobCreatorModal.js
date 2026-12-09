@@ -1,275 +1,222 @@
-import { useEffect, useState } from "react";
-import { Loader2, X } from "lucide-react";
-import { toast } from "react-toastify";
+
+import React, { useEffect, useState } from "react";
+
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+
+import { Loader2, X } from "lucide-react-native";
+import Toast from "react-native-toast-message";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import api from "../Api/imageAxios";
 import EditJobCreatorForm from "./EditJobCreatorForm";
 
 export default function EditJobCreatorModal({
-
-    show,
-    onClose,
-    refresh,
-
+  show,
+  onClose,
+  refresh,
 }) {
+  const [loading, setLoading] = useState(false);
+  const [fetching, setFetching] = useState(false);
+  const [editProfile, setEditProfile] = useState(null);
 
-    const [loading, setLoading] =
-        useState(false);
+  useEffect(() => {
+    if (!show) return;
 
-    const [fetching, setFetching] =
-        useState(false);
-
-    const [editProfile, setEditProfile] =
-        useState(null);
-
-
-    useEffect(() => {
-
-        if (show) {
-
-            fetchProfile();
-
-        }
-
-    }, [show]);
-
+    let cancelled = false;
 
     const fetchProfile = async () => {
+      try {
+        setFetching(true);
 
-        try {
+        const res = await api.get("/api/job-profile");
 
-            setFetching(true);
-
-            const res = await api.get(
-                "/api/job-profile"
-            );
-
-            setEditProfile(
-                res.data
-            );
-
-        } catch (error) {
-
-            toast.error(
-                "Unable to fetch profile."
-            );
-
-        } finally {
-
-            setFetching(false);
-
+        if (!cancelled) {
+          setEditProfile(res.data);
         }
+      } catch (error) {
+        console.error("Fetch profile error:", error);
 
+        if (!cancelled) {
+          Toast.show({
+            type: "error",
+            text1: "Unable to fetch profile",
+            text2:
+              error.response?.data?.message ||
+              "Please try again.",
+          });
+        }
+      } finally {
+        if (!cancelled) {
+          setFetching(false);
+        }
+      }
     };
 
+    fetchProfile();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [show]);
 
   const handleUpdate = async (formData) => {
+    if (!editProfile?.id) {
+      Toast.show({
+        type: "error",
+        text1: "Profile information is unavailable",
+      });
+      return;
+    }
 
     try {
+      setLoading(true);
 
-        setLoading(true);
+      formData.append("_method", "PUT");
 
-        formData.append(
-            "_method",
-            "PUT"
-        );
+      const token = await AsyncStorage.getItem("token");
 
-        console.log(
-            "FORM DATA:",
-            formData instanceof FormData
-        );
-
-        for (
-            const [key, value]
-            of formData.entries()
-        ) {
-
-            console.log(
-                key,
-                value instanceof File
-                    ? {
-                        name: value.name,
-                        type: value.type,
-                        size: value.size
-                    }
-                    : value
-            );
-
+      const response = await api.post(
+        `/api/job-profile/${editProfile.id}`,
+        formData,
+        {
+          headers: {
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+            Accept: "application/json",
+          },
         }
+      );
 
-        const response = await api.post(
-            `/api/job-profile/${editProfile.id}`,
-            formData,
-            {
-                headers: {
-                    Authorization:
-                        `Bearer ${localStorage.getItem(
-                            "access_token"
-                        )}`,
+      console.log("Profile updated:", response.data);
 
-                    Accept:
-                        "application/json"
-                }
-            }
-        );
+      Toast.show({
+        type: "success",
+        text1: "Profile updated successfully",
+      });
 
-        console.log(
-            response.data
-        );
-
-        toast.success(
-            "Profile updated successfully."
-        );
-
-        refresh();
-
-        onClose();
-
+      refresh?.();
+      onClose?.();
     } catch (error) {
+      console.error(
+        "Update profile error:",
+        error.response?.data || error
+      );
 
-        console.log(
-            "UPDATE ERROR:",
-            error.response?.data
-        );
-
-        toast.error(
-            error.response?.data?.message ||
-            "Unable to update profile."
-        );
-
+      Toast.show({
+        type: "error",
+        text1: "Unable to update profile",
+        text2:
+          error.response?.data?.message ||
+          "Please try again.",
+      });
     } finally {
-
-        setLoading(false);
-
+      setLoading(false);
     }
-};
+  };
 
-    if (!show) return null;
+  return (
+    <Modal
+      visible={show}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <KeyboardAvoidingView
+        className="flex-1 bg-black/60 justify-end"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <View className="flex-1 justify-end">
+          <Pressable
+            className="flex-1"
+            onPress={loading ? undefined : onClose}
+          />
 
+          <View className="bg-white rounded-t-3xl flex-1 max-h-[95%] overflow-hidden">
+            {/* HEADER */}
+            <View className="flex-row items-center justify-between border-b border-gray-200 px-5 py-5">
+              <View className="flex-1 pr-3">
+                <Text className="text-xl font-bold text-gray-900">
+                  Edit Company Profile
+                </Text>
 
-    return (
+                <Text className="text-sm text-gray-500 mt-1">
+                  Update your company information.
+                </Text>
+              </View>
 
-        <div
-            className="
-            fixed
-            inset-0
-            bg-black/60
-            flex
-            items-center
-            justify-center
-            z-50
-            p-4
-            "
-        >
+              <Pressable
+                onPress={onClose}
+                disabled={loading}
+                className="p-2 rounded-full bg-gray-100"
+              >
+                <X size={22} color="#374151" />
+              </Pressable>
+            </View>
 
-            <div
-                className="
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-                rounded-3xl
-                w-full
-                max-w-5xl
-                max-h-[95vh]
-                overflow-y-auto
-                scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin scrollbar
-                "
+            {/* BODY */}
+            <ScrollView
+              className="flex-1"
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                padding: 20,
+                paddingBottom: 40,
+              }}
             >
+              {fetching ? (
+                <View className="items-center justify-center py-16">
+                  <ActivityIndicator
+                    size="large"
+                    color="#2563eb"
+                  />
 
-                {/* Header */}
+                  <Text className="text-gray-500 mt-3">
+                    Loading profile...
+                  </Text>
+                </View>
+              ) : editProfile ? (
+                <EditJobCreatorForm
+                  profile={editProfile}
+                  loading={loading}
+                  onSubmit={handleUpdate}
+                  buttonText={
+                    loading ? "Updating..." : "Update Profile"
+                  }
+                />
+              ) : (
+                <View className="items-center py-12">
+                  <Text className="text-gray-500 text-center">
+                    Unable to load company profile.
+                  </Text>
 
-                <div
-                    className="
-                    flex
-                    items-center
-                    justify-between
-                    border-b
-                    px-6
-                    py-5
-                    "
-                >
-
-                    <div>
-
-                        <h2
-                            className="
-                            text-2xl
-                            font-bold
-                            "
-                        >
-                            Edit Company Profile
-                        </h2>
-
-
-                        <p
-                            className="
-                            text-sm
-                            "
-                        >
-                            Update your
-                            company
-                            information.
-                        </p>
-
-                    </div>
-
-
-                    <button
-                        onClick={onClose}
-                        className="
-                        hover:bg-gray-200
-                        rounded-full
-                        p-2
-                        "
-                    >
-
-                        <X size={22} />
-
-                    </button>
-
-                </div>
-
-
-
-                {/* Body */}
-
-                <div className="p-6">
-
-                    {fetching ? (
-
-                        <div
-                            className="
-                            flex
-                            justify-center
-                            py-16
-                            "
-                        >
-
-                            Loading
-                            profile
-
-                        </div>
-
-                    ) : (
-
-                        <EditJobCreatorForm
-                            profile={editProfile}
-                            loading={loading}
-                            onSubmit={handleUpdate}
-                            buttonText={
-                                loading
-                                    ? <p className='inline-flex gap-1 items-center'> 
-                                      <Loader2 className="animate-spin text-white" /> 
-                                      Updating</p>
-                                    : "Update Profile"
-                            }
-                        />
-                    )}
-
-                </div>
-
-            </div>
-
-        </div>
-
-    );
-
+                  <Pressable
+                    onPress={() => {
+                      setEditProfile(null);
+                      setShowRetry(true);
+                    }}
+                    className="mt-4 bg-blue-600 px-5 py-3 rounded-xl"
+                  >
+                    <Text className="text-white font-semibold">
+                      Retry
+                    </Text>
+                  </Pressable>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
 }

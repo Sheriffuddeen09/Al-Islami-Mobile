@@ -1,432 +1,798 @@
 
-import { useMemo, useRef, useState, useEffect } from "react";
+import React, {
+    useMemo,
+    useState,
+    useEffect,
+} from "react";
+
 import {
- User,
- Upload,
- GraduationCap,
- Briefcase,
- Award,
- Plus,
- X,
- CompassIcon,
- MapPin,
- Loader2
-} from "lucide-react";
-import Select from "react-select";
-import countryList from "react-select-country-list";
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    ScrollView,
+    ActivityIndicator,
+    Keyboard,
+} from "react-native";
+
+import {
+    Ionicons,
+    MaterialCommunityIcons,
+} from "@expo/vector-icons";
+
+import * as DocumentPicker from "expo-document-picker";
+
 import api from "../Api/axios";
+
+
+const COUNTRIES = [
+    "Afghanistan", "Albania", "Algeria", "Andorra", "Angola",
+    "Argentina", "Australia", "Austria", "Bangladesh", "Belgium",
+    "Benin", "Botswana", "Brazil", "Cameroon", "Canada",
+    "China", "Colombia", "Congo", "Denmark", "Egypt",
+    "Ethiopia", "Finland", "France", "Germany", "Ghana",
+    "India", "Indonesia", "Ireland", "Italy", "Japan",
+    "Kenya", "Malaysia", "Mexico", "Morocco", "Netherlands",
+    "New Zealand", "Niger", "Nigeria", "Norway", "Pakistan",
+    "Philippines", "Poland", "Portugal", "Qatar", "Rwanda",
+    "Saudi Arabia", "Senegal", "Singapore", "South Africa",
+    "South Korea", "Spain", "Sri Lanka", "Sweden", "Switzerland",
+    "Tanzania", "Thailand", "Turkey", "Uganda",
+    "United Arab Emirates", "United Kingdom",
+    "United States", "Vietnam", "Zambia", "Zimbabwe",
+];
+
+
 export default function JobFinderForm({
- onSubmit, loading
+    onSubmit,
+    loading,
 }) {
- const cvRef = useRef();
- const [fullName, setFullName] = useState("");
- const [qualification, setQualification] = useState("");
- const [portfolio, setPortfolio] = useState("");
- const [certification, setCertification] = useState("");
- const [cv, setCv] = useState(null);
- const [skill, setSkill] = useState("");
- const [skills, setSkills] = useState([]);
- const [location, setLocation] = useState("");
- const [address, setAddress] = useState("");
-  const [categories, setCategories] = useState([]);
-  const [loadingCategories, setLoadingCategories] = useState(false);
-  const [jobCategoryId, setJobCategoryId] = useState("");
 
+    const [fullName, setFullName] = useState("");
+    const [qualification, setQualification] = useState("");
+    const [portfolio, setPortfolio] = useState("");
+    const [certification, setCertification] = useState("");
 
-const countries = useMemo(() => countryList().getData(), []);
+    const [cv, setCv] = useState(null);
 
-const fetchCategories = async () => {
-    try {
-        setLoadingCategories(true);
+    const [skill, setSkill] = useState("");
+    const [skills, setSkills] = useState([]);
 
-        const res = await api.get("/api/job-categories");
+    const [location, setLocation] = useState("");
+    const [address, setAddress] = useState("");
 
-        setCategories(res.data.categories);
-    } catch (err) {
-        console.log(err);
-    } finally {
-        setLoadingCategories(false);
-    }
-};
+    const [categories, setCategories] = useState([]);
+    const [loadingCategories, setLoadingCategories] = useState(false);
+    const [jobCategoryId, setJobCategoryId] = useState("");
 
-useEffect(() => {
-    fetchCategories();
-}, []);
+    const [countrySearch, setCountrySearch] = useState("");
+    const [showCountries, setShowCountries] = useState(false);
 
- const addSkill = () => {
- if (
- skill.trim() &&
- !skills.includes(skill.trim())
- ) {
- setSkills([
- ...skills,
- skill.trim()
- ]);
- setSkill("");
- }
- };
- const removeSkill = (index) => {
- setSkills(
- skills.filter((_, i) => i !== index)
- );
- };
- const handleCV = (e) => {
- const file = e.target.files[0];
- if (!file) return;
- setCv(file);
- };
+    // --------------------------------------------------
+    // COUNTRY OPTIONS
+    // --------------------------------------------------
 
- 
-      const submit = () => {
-          const form = new FormData();
+    const filteredCountries = useMemo(() => {
+        if (!countrySearch.trim()) {
+            return COUNTRIES;
+        }
 
-          form.append("type", "finder");
-          form.append("full_name", fullName);
+        return COUNTRIES.filter(country =>
+            country.toLowerCase().includes(
+                countrySearch.toLowerCase()
+            )
+        );
+    }, [countrySearch]);
 
-          form.append(
-              "job_category_id",
-              jobCategoryId
-          );
+    // --------------------------------------------------
+    // FETCH JOB CATEGORIES
+    // --------------------------------------------------
 
-          form.append("location", location);
-          form.append("address", address);
+    const fetchCategories = async () => {
+        try {
+            setLoadingCategories(true);
 
-          form.append(
-              "qualifications",
-              qualification
-          );
+            const res = await api.get("/api/job-categories");
 
-          form.append(
-              "portfolio",
-              portfolio
-          );
+            setCategories(res.data.categories || []);
 
-          form.append(
-              "certification",
-              certification
-          );
+        } catch (error) {
+            console.log(
+                "Fetch job categories error:",
+                error.response?.data || error.message
+            );
+        } finally {
+            setLoadingCategories(false);
+        }
+    };
 
-          if (cv) {
-              form.append("cv", cv);
-          }
+    useEffect(() => {
+        fetchCategories();
+    }, []);
 
-          skills.forEach((skill) => {
-              form.append("skills[]", skill);
-          });
+    // --------------------------------------------------
+    // ADD SKILL
+    // --------------------------------------------------
 
-          onSubmit(form);
-      };
+    const addSkill = () => {
+        const value = skill.trim();
 
- 
- return (
- <div className="space-y-7">
- <div>
- <p className="text-gray-900 text-center">
- Build your professional profile.
- </p>
- </div>
- {/* Name */}
- <div>
- <label className="font-semibold">
- Full Name
- </label>
- <div className="relative mt-2">
- <User
- className="absolute left-4 top-3.5 text-gray-400"
- />
- <input
- className="border text-black rounded-xl w-full pl-12 py-3"
- placeholder="John Doe"
- value={fullName}
- onChange={(e)=>
- setFullName(e.target.value)
- }
- />
- </div>
- </div>
- <div>
-    <label className="font-semibold">
-        Job Category
-    </label>
+        if (
+            value &&
+            !skills.some(
+                item => item.toLowerCase() === value.toLowerCase()
+            )
+        ) {
+            setSkills(prev => [...prev, value]);
+            setSkill("");
+            Keyboard.dismiss();
+        }
+    };
 
-    <div className="relative mt-2">
-        {loadingCategories ? (
-            <div className="h-12 rounded-xl bg-gray-200 animate-pulse" />
-        ) : (
-            <select
-                value={jobCategoryId}
-                onChange={(e) => setJobCategoryId(e.target.value)}
-                className="border text-black rounded-xl w-full px-4 py-3"
+    // --------------------------------------------------
+    // REMOVE SKILL
+    // --------------------------------------------------
+
+    const removeSkill = (index) => {
+        setSkills(prev =>
+            prev.filter((_, i) => i !== index)
+        );
+    };
+
+    // --------------------------------------------------
+    // PICK CV
+    // --------------------------------------------------
+
+    const handleCV = async () => {
+        try {
+            const result = await DocumentPicker.getDocumentAsync({
+                type: [
+                    "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ],
+                copyToCacheDirectory: true,
+                multiple: false,
+            });
+
+            if (result.canceled) return;
+
+            const file = result.assets?.[0];
+
+            if (file) {
+                setCv({
+                    uri: file.uri,
+                    name: file.name,
+                    type: file.mimeType || "application/octet-stream",
+                });
+            }
+
+        } catch (error) {
+            console.log("CV upload error:", error);
+        }
+    };
+
+    // --------------------------------------------------
+    // SUBMIT
+    // --------------------------------------------------
+
+    const submit = () => {
+        const form = new FormData();
+
+        form.append("type", "finder");
+        form.append("full_name", fullName);
+
+        form.append(
+            "job_category_id",
+            jobCategoryId
+        );
+
+        form.append("location", location);
+        form.append("address", address);
+
+        form.append(
+            "qualifications",
+            qualification
+        );
+
+        form.append("portfolio", portfolio);
+
+        form.append(
+            "certification",
+            certification
+        );
+
+        if (cv) {
+            form.append("cv", {
+                uri: cv.uri,
+                name: cv.name,
+                type: cv.type,
+            });
+        }
+
+        skills.forEach(item => {
+            form.append("skills[]", item);
+        });
+
+        Keyboard.dismiss();
+
+        onSubmit(form);
+    };
+
+    // --------------------------------------------------
+    // REUSABLE INPUT
+    // --------------------------------------------------
+
+    const FormInput = ({
+        label,
+        icon,
+        value,
+        onChangeText,
+        placeholder,
+        multiline = false,
+        keyboardType = "default",
+        autoCapitalize = "sentences",
+    }) => (
+        <View className="mb-6">
+
+            <Text className="text-gray-800 font-semibold mb-2">
+                {label}
+            </Text>
+
+            <View
+                className={`flex-row items-start border border-gray-200 rounded-xl bg-white px-4 ${
+                    multiline ? "py-3" : "h-14 items-center"
+                }`}
             >
-                <option value="">
-                    Select Job Category
-                </option>
 
-                {categories.map((category) => (
-                    <option
-                        key={category.id}
-                        value={category.id}
+                <View className={multiline ? "pt-1 mr-3" : "mr-3"}>
+                    <Ionicons
+                        name={icon}
+                        size={20}
+                        color="#9ca3af"
+                    />
+                </View>
+
+                <TextInput
+                    value={value}
+                    onChangeText={onChangeText}
+                    placeholder={placeholder}
+                    placeholderTextColor="#9ca3af"
+                    multiline={multiline}
+                    keyboardType={keyboardType}
+                    autoCapitalize={autoCapitalize}
+                    textAlignVertical={multiline ? "top" : "center"}
+                    className={`flex-1 text-gray-900 text-sm ${
+                        multiline ? "min-h-24" : "h-full"
+                    }`}
+                />
+
+            </View>
+
+        </View>
+    );
+
+    // --------------------------------------------------
+    // MAIN
+    // --------------------------------------------------
+
+    return (
+        <ScrollView
+            className="flex-1 bg-white"
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+                paddingHorizontal: 20,
+                paddingTop: 20,
+                paddingBottom: 40,
+            }}
+        >
+
+            {/* INTRO */}
+            <View className="mb-7">
+
+                <View className="items-center mb-3">
+
+                    <View className="w-16 h-16 rounded-2xl bg-blue-50 items-center justify-center">
+                        <MaterialCommunityIcons
+                            name="account-tie"
+                            size={34}
+                            color="#2563eb"
+                        />
+                    </View>
+
+                </View>
+
+                <Text className="text-gray-900 text-center text-lg font-bold">
+                    Build Your Professional Profile
+                </Text>
+
+                <Text className="text-gray-500 text-center text-sm mt-2 leading-5">
+                    Add your professional information to help employers discover your skills and experience.
+                </Text>
+
+            </View>
+
+
+            {/* FULL NAME */}
+            <FormInput
+                label="Full Name"
+                icon="person-outline"
+                value={fullName}
+                onChangeText={setFullName}
+                placeholder="John Doe"
+            />
+
+
+            {/* JOB CATEGORY */}
+            <View className="mb-6">
+
+                <Text className="text-gray-800 font-semibold mb-2">
+                    Job Category
+                </Text>
+
+                {loadingCategories ? (
+
+                    <View className="h-14 border border-gray-200 rounded-xl bg-gray-50 flex-row items-center px-4">
+
+                        <ActivityIndicator
+                            size="small"
+                            color="#2563eb"
+                        />
+
+                        <Text className="text-gray-500 text-sm ml-3">
+                            Loading categories...
+                        </Text>
+
+                    </View>
+
+                ) : (
+
+                    <View className="border border-gray-200 rounded-xl overflow-hidden bg-white">
+
+                        <TouchableOpacity
+                            onPress={() => setShowCountries(false)}
+                            activeOpacity={1}
+                            className="hidden"
+                        />
+
+                        <View className="px-4">
+
+                            <View className="flex-row items-center">
+
+                                <Ionicons
+                                    name="briefcase-outline"
+                                    size={20}
+                                    color="#9ca3af"
+                                />
+
+                                <View className="flex-1 ml-3">
+
+                                    <Text className="text-gray-900 text-sm py-4">
+                                        {categories.find(
+                                            item => String(item.id) === String(jobCategoryId)
+                                        )?.name || "Select Job Category"}
+                                    </Text>
+
+                                </View>
+
+                                <Ionicons
+                                    name="chevron-down"
+                                    size={18}
+                                    color="#9ca3af"
+                                />
+
+                            </View>
+
+                            <View className="border-t border-gray-100">
+
+                                {categories.map(category => (
+
+                                    <TouchableOpacity
+                                        key={category.id}
+                                        onPress={() => setJobCategoryId(String(category.id))}
+                                        className="py-3 flex-row items-center justify-between"
+                                    >
+
+                                        <Text className={`text-sm ${
+                                            String(jobCategoryId) === String(category.id)
+                                                ? "text-blue-600 font-bold"
+                                                : "text-gray-700"
+                                        }`}>
+                                            {category.name}
+                                        </Text>
+
+                                        {String(jobCategoryId) === String(category.id) && (
+                                            <Ionicons
+                                                name="checkmark-circle"
+                                                size={19}
+                                                color="#2563eb"
+                                            />
+                                        )}
+
+                                    </TouchableOpacity>
+
+                                ))}
+
+                                {categories.length === 0 && (
+                                    <Text className="text-gray-400 text-sm py-3">
+                                        No job categories available.
+                                    </Text>
+                                )}
+
+                            </View>
+
+                        </View>
+
+                    </View>
+
+                )}
+
+            </View>
+
+
+            {/* CV UPLOAD */}
+            <View className="mb-6">
+
+                <Text className="text-gray-800 font-semibold mb-2">
+                    Upload CV
+                </Text>
+
+                <TouchableOpacity
+                    onPress={handleCV}
+                    activeOpacity={0.8}
+                    className="border-2 border-dashed border-blue-200 bg-blue-50/50 rounded-2xl py-8 px-4 items-center"
+                >
+
+                    <View className="w-14 h-14 rounded-full bg-blue-100 items-center justify-center">
+
+                        <Ionicons
+                            name="cloud-upload-outline"
+                            size={30}
+                            color="#2563eb"
+                        />
+
+                    </View>
+
+                    <Text className="text-gray-900 font-semibold mt-4 text-center">
+                        {cv ? cv.name : "Choose your CV"}
+                    </Text>
+
+                    <Text className="text-gray-400 text-xs mt-2">
+                        PDF, DOC or DOCX
+                    </Text>
+
+                    <View className="bg-blue-600 px-5 py-2.5 rounded-lg mt-4">
+
+                        <Text className="text-white font-semibold text-xs">
+                            Browse Files
+                        </Text>
+
+                    </View>
+
+                </TouchableOpacity>
+
+                {cv && (
+                    <View className="flex-row items-center justify-between bg-green-50 rounded-xl p-3 mt-3">
+
+                        <View className="flex-row items-center flex-1">
+
+                            <Ionicons
+                                name="document-text-outline"
+                                size={20}
+                                color="#16a34a"
+                            />
+
+                            <Text
+                                className="text-green-700 text-xs ml-2 flex-1"
+                                numberOfLines={1}
+                            >
+                                {cv.name}
+                            </Text>
+
+                        </View>
+
+                        <TouchableOpacity
+                            onPress={() => setCv(null)}
+                        >
+                            <Ionicons
+                                name="close-circle"
+                                size={21}
+                                color="#dc2626"
+                            />
+                        </TouchableOpacity>
+
+                    </View>
+                )}
+
+            </View>
+
+
+            {/* QUALIFICATIONS */}
+            <FormInput
+                label="Qualifications"
+                icon="school-outline"
+                value={qualification}
+                onChangeText={setQualification}
+                placeholder="B.Sc Computer Science..."
+                multiline
+            />
+
+
+            {/* LOCATION */}
+            <View className="mb-6">
+
+                <Text className="text-gray-800 font-semibold mb-2">
+                    Location
+                </Text>
+
+                <TouchableOpacity
+                    onPress={() => setShowCountries(!showCountries)}
+                    className="h-14 border border-gray-200 rounded-xl bg-white px-4 flex-row items-center"
+                >
+
+                    <Ionicons
+                        name="location-outline"
+                        size={20}
+                        color="#9ca3af"
+                    />
+
+                    <Text className={`flex-1 ml-3 text-sm ${
+                        location ? "text-gray-900" : "text-gray-400"
+                    }`}>
+                        {location || "Select Location"}
+                    </Text>
+
+                    <Ionicons
+                        name={showCountries ? "chevron-up" : "chevron-down"}
+                        size={18}
+                        color="#9ca3af"
+                    />
+
+                </TouchableOpacity>
+
+
+                {showCountries && (
+
+                    <View className="border border-gray-200 rounded-xl mt-2 bg-white overflow-hidden">
+
+                        <View className="flex-row items-center px-3 border-b border-gray-100">
+
+                            <Ionicons
+                                name="search-outline"
+                                size={18}
+                                color="#9ca3af"
+                            />
+
+                            <TextInput
+                                value={countrySearch}
+                                onChangeText={setCountrySearch}
+                                placeholder="Search country..."
+                                placeholderTextColor="#9ca3af"
+                                className="flex-1 h-12 ml-2 text-gray-900 text-sm"
+                            />
+
+                            <TouchableOpacity
+                                onPress={() => setCountrySearch("")}
+                            >
+                                <Ionicons
+                                    name="close-circle"
+                                    size={18}
+                                    color="#9ca3af"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        <ScrollView
+                            nestedScrollEnabled
+                            className="max-h-52"
+                            keyboardShouldPersistTaps="handled"
+                        >
+
+                            {filteredCountries.map(country => (
+
+                                <TouchableOpacity
+                                    key={country}
+                                    onPress={() => {
+                                        setLocation(country);
+                                        setShowCountries(false);
+                                        setCountrySearch("");
+                                    }}
+                                    className="px-4 py-3 border-b border-gray-50 flex-row items-center justify-between"
+                                >
+
+                                    <Text className={`text-sm ${
+                                        location === country
+                                            ? "text-blue-600 font-bold"
+                                            : "text-gray-700"
+                                    }`}>
+                                        {country}
+                                    </Text>
+
+                                    {location === country && (
+                                        <Ionicons
+                                            name="checkmark"
+                                            size={19}
+                                            color="#2563eb"
+                                        />
+                                    )}
+
+                                </TouchableOpacity>
+
+                            ))}
+
+                            {filteredCountries.length === 0 && (
+                                <Text className="text-gray-400 text-center py-5 text-sm">
+                                    No country found.
+                                </Text>
+                            )}
+
+                        </ScrollView>
+
+                    </View>
+
+                )}
+
+            </View>
+
+
+            {/* ADDRESS */}
+            <FormInput
+                label="Address"
+                icon="navigate-outline"
+                value={address}
+                onChangeText={setAddress}
+                placeholder="Lagos, Nigeria"
+            />
+
+
+            {/* PORTFOLIO */}
+            <FormInput
+                label="Portfolio"
+                icon="briefcase-outline"
+                value={portfolio}
+                onChangeText={setPortfolio}
+                placeholder="https://portfolio.com"
+                keyboardType="url"
+                autoCapitalize="none"
+            />
+
+
+            {/* SKILLS */}
+            <View className="mb-6">
+
+                <Text className="text-gray-800 font-semibold mb-2">
+                    Skills
+                </Text>
+
+                <View className="flex-row items-center">
+
+                    <View className="flex-1 h-14 border border-gray-200 rounded-xl bg-white px-4 flex-row items-center">
+
+                        <Ionicons
+                            name="star-outline"
+                            size={20}
+                            color="#9ca3af"
+                        />
+
+                        <TextInput
+                            value={skill}
+                            onChangeText={setSkill}
+                            placeholder="Enter a skill, e.g. React"
+                            placeholderTextColor="#9ca3af"
+                            onSubmitEditing={addSkill}
+                            returnKeyType="done"
+                            className="flex-1 ml-3 text-gray-900 text-sm h-full"
+                        />
+
+                    </View>
+
+                    <TouchableOpacity
+                        onPress={addSkill}
+                        activeOpacity={0.8}
+                        className="w-14 h-14 bg-blue-600 rounded-xl items-center justify-center ml-2"
                     >
-                        {category.name}
-                    </option>
-                ))}
-            </select>
-        )}
-    </div>
-</div>
 
- {/* CV */}
- <div>
- <label className="font-semibold">
- Upload CV
- </label>
- <div
- onClick={() =>
- cvRef.current.click()
- }
- className="mt-2 border-2 border-dashed rounded-2xl p-8 cursor-pointer hover:borderblue-600"
- >
- <div className="flex flex-col items-center">
- <Upload
- size={40}
- className="text-blue-600"
- />
- <p className="mt-4">
- {
- cv ?
- cv.name
- :
- "Click to upload your CV"
- }
- </p>
- </div>
- </div>
- <input
- hidden
- ref={cvRef}
- type="file"
- accept=".pdf,.doc,.docx"
- onChange={handleCV}
- />
- </div>
- {/* Qualification */}
- <div>
- <label className="font-semibold">
- Qualifications
- </label>
- <div className="relative mt-2">
- <GraduationCap
- className="absolute left-4 top-3.5 text-gray-400"
- />
- <textarea
- rows={3}
- className="border text-black rounded-xl w-full pl-12 py-3
-  scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
- placeholder="B.Sc Computer Science..."
- value={qualification}
- onChange={(e)=>
- setQualification(
- e.target.value
- )
- }
- />
- </div>
- </div>
+                        <Ionicons
+                            name="add"
+                            size={27}
+                            color="#ffffff"
+                        />
 
- {/* Location */}
+                    </TouchableOpacity>
 
- 
- 
- <div>
-  <label className="font-semibold">
-  Location
-  </label>
-  <div className="relative mt-2">
-  <MapPin
-  className="absolute left-4 top-3.5 text-gray-400 z-50"
-  />
-  <Select
-                options={countries}
-                value={countries.find(option => option.label === location)}
-                onChange={(selected) => {
-                  setLocation(selected.label);
-                }}
-                placeholder="Select Location"
-                isSearchable
-                menuPortalTarget={document.body}
-                className="mt-2"
-                styles={{
-                  control: (base) => ({
-                    ...base,
-                    minHeight: 48,
-                    paddingTop: "0.25rem",
-                    paddingBottom: "0.25rem",
-                    paddingLeft: "2.2rem",
-                    borderRadius: "0.5rem",
-                  }),
-  
-                  singleValue: (base) => ({
-                    ...base,
-                    color: "#000", // Selected value
-                  }),
-  
-                  input: (base) => ({
-                    ...base,
-                    color: "#000", // Search text while typing
-                  }),
-  
-                  placeholder: (base) => ({
-                    ...base,
-                    color: "#6b7280", // Gray placeholder
-                  }),
-  
-                  option: (base, state) => ({
-                    ...base,
-                    color: "#000",
-                    backgroundColor: state.isFocused
-                      ? "#f3f4f6"
-                      : state.isSelected
-                      ? "#e5e7eb"
-                      : "#fff",
-                  }),
-  
-                  menuPortal: (base) => ({
-                    ...base,
-                    zIndex: 9999,
-                  }),
-                }}
-              />
-  
-  </div>
-  </div>
- 
-  <div>
-  <label className="font-semibold">
-  Address
-  </label>
-  <div className="relative mt-2">
-  <CompassIcon
-  className="absolute left-4 top-3.5 text-gray-400"
-  />
-  <input
-  className="border text-black rounded-xl pl-12 pr-4 py-3 w-full"
-  placeholder="Lagos, Nigeria"
-  value={address}
-  onChange={(e) =>
-  setAddress(e.target.value)
-  }
-  />
-  </div>
-  </div> 
+                </View>
 
 
- {/* Portfolio */}
- <div>
- <label className="font-semibold">
- Portfolio
- </label>
- <div className="relative mt-2">
- <Briefcase
- className="absolute left-4 top-3.5 text-gray-400"
- />
- <input
- className="border text-black rounded-xl w-full pl-12 py-3"
- placeholder="https://portfolio.com"
- value={portfolio}
- onChange={(e)=>
- setPortfolio(
- e.target.value
- )
- }
- />
- </div>
- </div>
- {/* Skills */}
- <div>
- <label className="font-semibold">
- Skills
- </label>
- <div className="flex gap-2 mt-2">
- <input
- className="border text-black rounded-xl flex-1 px-4 py-3"
- placeholder="React"
- value={skill}
- onChange={(e)=>
- setSkill(
- e.target.value
- )
- }
- onKeyDown={(e)=>{
- if(e.key==="Enter"){
- e.preventDefault();
- addSkill();
- }
- }}
- />
- <button
- onClick={addSkill}
- className="bg-blue-600 text-white px-5 rounded-xl"
- >
- <Plus/>
- </button>
- </div>
- <div className="flex flex-wrap gap-2 mt-4">
- {
- skills.map((item,index)=>(
- <div
- key={index}
- className="bg-blue-100 text-blue-700 px-4 py-2 rounded-full flex items-center gap-2"
- >
- {item}
- <X
- size={16}
- className="cursor-pointer"
- onClick={()=>
- removeSkill(index)
- }
- />
- </div>
- ))
- }
- </div>
- </div>
- {/* Certifications */}
- <div>
- <label className="font-semibold">
- Certifications
- </label>
- <div className="relative mt-2">
- <Award
- className="absolute left-4 top-3.5 text-gray-400"
- />
- <textarea
- rows={3}
- className="border text-black rounded-xl w-full pl-12 py-3
-  scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
- placeholder="AWS, Cisco..."
- value={certification}
- onChange={(e)=>
- setCertification(
- e.target.value
- )
- }
- />
- </div>
- </div>
- {/* Buttons */}
- <div className="flex justify-end">
+                {/* SKILL TAGS */}
+                <View className="flex-row flex-wrap mt-4">
 
- <button
- onClick={submit}
- className="bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl"
- >
- {loading
-  ? <p className='inline-flex gap-1 items-center'> 
-  <Loader2 className="animate-spin text-white" /> 
-  Submitting</p>
-  : "Submit Profile"}
- </button>
- </div>
- </div>
- );
+                    {skills.map((item, index) => (
+
+                        <View
+                            key={`${item}-${index}`}
+                            className="bg-blue-50 border border-blue-100 rounded-full px-3 py-2 flex-row items-center mr-2 mb-2"
+                        >
+
+                            <Text className="text-blue-700 text-xs font-semibold">
+                                {item}
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={() => removeSkill(index)}
+                                className="ml-2"
+                            >
+
+                                <Ionicons
+                                    name="close-circle"
+                                    size={17}
+                                    color="#2563eb"
+                                />
+
+                            </TouchableOpacity>
+
+                        </View>
+
+                    ))}
+
+                </View>
+
+            </View>
+
+
+            {/* CERTIFICATIONS */}
+            <FormInput
+                label="Certifications"
+                icon="ribbon-outline"
+                value={certification}
+                onChangeText={setCertification}
+                placeholder="AWS, Cisco..."
+                multiline
+            />
+
+
+            {/* SUBMIT */}
+            <View className="items-end mt-2">
+
+                <TouchableOpacity
+                    onPress={submit}
+                    disabled={loading}
+                    activeOpacity={0.85}
+                    className={`px-8 py-4 rounded-xl flex-row items-center justify-center ${
+                        loading ? "bg-green-400" : "bg-green-600"
+                    }`}
+                >
+
+                    {loading ? (
+                        <>
+                            <ActivityIndicator
+                                size="small"
+                                color="#ffffff"
+                            />
+
+                            <Text className="text-white font-bold ml-2">
+                                Submitting...
+                            </Text>
+                        </>
+                    ) : (
+                        <>
+                            <Ionicons
+                                name="checkmark-circle-outline"
+                                size={19}
+                                color="#ffffff"
+                            />
+
+                            <Text className="text-white font-bold ml-2">
+                                Submit Profile
+                            </Text>
+                        </>
+                    )}
+
+                </TouchableOpacity>
+
+            </View>
+
+        </ScrollView>
+    );
 }

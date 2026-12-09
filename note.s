@@ -31,3 +31,6 @@ npx expo install expo-clipboard expo-file-system expo-sharing
 npx expo install react-native-safe-area-context
 npm install react-native-toast-message
 npx expo install expo-image expo-router
+npm install lucide-react-native
+npx expo install react-native-svg @react-native-community/datetimepicker
+npx expo install @expo/vector-icons expo-clipboard
