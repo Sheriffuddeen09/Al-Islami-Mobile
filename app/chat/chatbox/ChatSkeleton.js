@@ -1,116 +1,90 @@
 
+import { View } from "react-native";
+
 export function ChatSkeleton({ type = "list" }) {
-  // 🔹 CHAT LIST SKELETON
+  // CHAT LIST SKELETON
   if (type === "list") {
     return (
-      <div className="p-6 space-y-4 animate-pulse">
-        {[1, 2, 3, 4, 5, 6].map(i => (
-          <div key={i} className="flex gap-3 items-center">
+      <View className="p-6">
+        {[1, 2, 3, 4, 5, 6].map((item) => (
+          <View
+            key={item}
+            className="flex-row items-center gap-3 mb-5"
+          >
+            {/* AVATAR */}
+            <View className="w-12 h-12 rounded-full bg-gray-300 dark:bg-gray-700" />
 
-            <div className="w-12 h-12 bg-gray-300 rounded-full" />
+            {/* CHAT DETAILS */}
+            <View className="flex-1">
+              <View className="h-3 w-1/2 rounded bg-gray-300 dark:bg-gray-700 mb-2" />
+              <View className="h-3 w-2/3 rounded bg-gray-200 dark:bg-gray-800" />
+            </View>
 
-            <div className="flex-1 space-y-2">
-              <div className="h-3 bg-gray-300 rounded w-1/2" />
-              <div className="h-3 bg-gray-200 rounded w-2/3" />
-            </div>
-
-            <div className="h-2 w-10 bg-gray-200 rounded" />
-          </div>
+            {/* TIME */}
+            <View className="h-2 w-10 rounded bg-gray-200 dark:bg-gray-800" />
+          </View>
         ))}
-      </div>
+      </View>
     );
   }
 
-  // 🔹 MESSAGE BOX SKELETON
+  // MESSAGE BOX SKELETON
   if (type === "messages") {
     return (
-      <div className="flex flex-col p-6 space-y-2 animate-pulse">
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(i => (
-          <div
-            key={i}
-            className={`flex ${
-              i % 2 === 0 ? "justify-end" : "justify-start"
-            }`}
-          >
-            <div
-              className={`rounded-lg p-3 max-w-xs ${
-                i % 2 === 0 ? "bg-gray-200" : "bg-gray-200"
+      <View className="flex-1 p-6">
+        {Array.from({ length: 12 }, (_, index) => {
+          const isRight = index % 2 === 1;
+
+          return (
+            <View
+              key={index}
+              className={`flex-row mb-3 ${
+                isRight ? "justify-end" : "justify-start"
               }`}
             >
-              <div className="h-3 bg-gray-400 rounded w-40 mb-2" />
-              <div className="h-3 bg-gray-300 rounded w-32 mb-2" />
-              <div className="h-3 bg-gray-300 rounded w-20" />
-            </div>
-          </div>
-        ))}
-      </div>
+              <View className="bg-gray-200 dark:bg-gray-800 rounded-2xl p-3 max-w-[80%]">
+                <View className="h-3 w-40 rounded bg-gray-400 dark:bg-gray-600 mb-2" />
+                <View className="h-3 w-32 rounded bg-gray-300 dark:bg-gray-700 mb-2" />
+                <View className="h-3 w-20 rounded bg-gray-300 dark:bg-gray-700" />
+              </View>
+            </View>
+          );
+        })}
+      </View>
     );
   }
 
-
-  if (type === "messages") {
-    return (
-      <div className="md:block lg:hidden hidden">
-      <div className="flex flex-col p-6 space-y-2 animate-pulse">
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(i => (
-          <div
-            key={i}
-            className={`flex ${
-              i % 2 === 0 ? "justify-end" : "justify-start"
-            }`}
-          >
-            <div
-              className={`rounded-lg p-3 max-w-xs ${
-                i % 2 === 0 ? "bg-gray-200" : "bg-gray-200"
-              }`}
-            >
-              <div className="h-3 bg-gray-400 rounded w-40 mb-2" />
-              <div className="h-3 bg-gray-300 rounded w-32 mb-2" />
-              <div className="h-3 bg-gray-300 rounded w-20" />
-            </div>
-          </div>
-        ))}
-      </div>
-      </div>
-    );
-  }
-
-    //  </div>
-  // 🔹 ACTIVE USER / CHAT INFO SKELETON 
+  // ACTIVE USER / CHAT INFO SKELETON
   if (type === "info") {
-  return (
-    <div className="h-full bg-[var(--bg-color)] animate-pulse">
+    return (
+      <View className="flex-1 bg-white dark:bg-gray-950">
+        {/* HEADER */}
+        <View className="p-4 border-b border-gray-200 dark:border-gray-800 flex-row items-center gap-2">
+          <View className="w-6 h-6 bg-gray-300 dark:bg-gray-700 rounded" />
+          <View className="h-4 w-32 bg-gray-300 dark:bg-gray-700 rounded" />
+        </View>
 
-      {/* HEADER */}
-      <div className="p-4 border-b flex items-center gap-2">
-        <div className="w-6 h-6 bg-gray-300 rounded" />
-        <div className="h-4 w-32 bg-gray-300 rounded" />
-      </div>
+        {/* PROFILE */}
+        <View className="items-center p-5 border-b border-gray-200 dark:border-gray-800">
+          <View className="w-24 h-24 bg-gray-300 dark:bg-gray-700 rounded-full mb-3" />
 
-      {/* PROFILE */}
-      <div className="flex flex-col items-center p-5 border-b">
+          <View className="h-4 w-32 bg-gray-300 dark:bg-gray-700 rounded mb-2" />
 
-        <div className="w-24 h-24 bg-gray-300 rounded-full mb-3" />
+          <View className="h-3 w-40 bg-gray-200 dark:bg-gray-800 rounded" />
+        </View>
 
-        <div className="h-4 w-32 bg-gray-300 rounded mb-2" />
-
-        <div className="h-3 w-40 bg-gray-200 rounded" />
-
-      </div>
-
-      {/* ACTION BUTTONS */}
-      <div className="p-4 space-y-3">
-        {[1, 2, 3, 4, 5, 6].map(i => (
-          <div
-            key={i}
-            className="h-10 bg-gray-200 rounded-lg"
-          />
-        ))}
-      </div>
-
-    </div>
-  );
-}
+        {/* ACTION BUTTONS */}
+        <View className="p-4">
+          {[1, 2, 3, 4, 5, 6].map((item) => (
+            <View
+              key={item}
+              className="h-10 bg-gray-200 dark:bg-gray-800 rounded-lg mb-3"
+            />
+          ))}
+        </View>
+      </View>
+    );
+  }
 
   return null;
 }

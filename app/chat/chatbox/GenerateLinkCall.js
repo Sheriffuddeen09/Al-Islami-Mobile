@@ -1,244 +1,280 @@
-import toast from "react-hot-toast";
-import api from "../../Api/axios";
+
 import { useState } from "react";
-import { Loader } from "lucide-react";
 
-export default function GenerateLinkCall({showMeetingModal,setShowMeetingModal,
-    generatedMeeting, setGeneratedMeeting, selectedExpiry, setSelectedExpiry, setForwardMessage}){
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
 
-    const [creatingMeeting, setCreatingMeeting] = useState(null);
+import {
+  X,
+  Video,
+  Phone,
+} from "lucide-react-native";
 
-const generateMeetingLink = async (type) => {
-  try {
-    setCreatingMeeting(type); // 👈 IMPORTANT FIX
+import Toast from "react-native-toast-message";
+import api from "../../Api/axios";
 
-    let expiresAt = new Date();
+const expiryOptions = [
+  { label: "30 Minutes", value: "30m" },
+  { label: "1 Hour", value: "1h" },
+  { label: "24 Hours", value: "24h" },
+  { label: "7 Days", value: "7d" },
+];
 
-    switch (selectedExpiry) {
-      case "30m":
-        expiresAt.setMinutes(expiresAt.getMinutes() + 30);
-        break;
-      case "1h":
-        expiresAt.setHours(expiresAt.getHours() + 1);
-        break;
-      case "24h":
-        expiresAt.setHours(expiresAt.getHours() + 24);
-        break;
-      case "7d":
-        expiresAt.setDate(expiresAt.getDate() + 7);
-        break;
-      default:
-        expiresAt.setHours(expiresAt.getHours() + 1);
-    }
+export default function GenerateLinkCall({
+  showMeetingModal,
+  setShowMeetingModal,
+  generatedMeeting,
+  setGeneratedMeeting,
+  selectedExpiry,
+  setSelectedExpiry,
+  setForwardMessage,
+}) {
+  const [creatingMeeting, setCreatingMeeting] = useState(null);
 
-    const res = await api.post("/api/meeting/create", {
-      call_type: type,
-      expires_at: expiresAt.toISOString(),
-    });
+  // ============================================
+  // GENERATE MEETING LINK
+  // ============================================
 
-    const meeting = res.data?.meeting;
+  const generateMeetingLink = async (type) => {
+    if (creatingMeeting) return;
 
-    if (!meeting) {
-      toast.error("Meeting creation failed");
-      return;
-    }
+    try {
+      setCreatingMeeting(type);
 
-    setGeneratedMeeting(meeting);
-    setShowMeetingModal(false);
+      const expiresAt = new Date();
 
-    setTimeout(() => {
-      setForwardMessage({
-        open: true,
-        type: "meeting",
-        meeting,
+      switch (selectedExpiry) {
+        case "30m":
+          expiresAt.setMinutes(expiresAt.getMinutes() + 30);
+          break;
+
+        case "1h":
+          expiresAt.setHours(expiresAt.getHours() + 1);
+          break;
+
+        case "24h":
+          expiresAt.setHours(expiresAt.getHours() + 24);
+          break;
+
+        case "7d":
+          expiresAt.setDate(expiresAt.getDate() + 7);
+          break;
+
+        default:
+          expiresAt.setHours(expiresAt.getHours() + 1);
+      }
+
+      const res = await api.post("/api/meeting/create", {
+        call_type: type,
+        expires_at: expiresAt.toISOString(),
       });
-    }, 100);
 
-    console.log("OPENING MEETING FORWARD", {
-      open: true,
-      type: "meeting",
-      meeting,
-    });
-    toast.success("Meeting link generated");
+      const meeting = res.data?.meeting;
 
-  } catch (error) {
-    toast.error(
-      error?.response?.data?.message || "Failed to create meeting"
-    );
-  } finally {
-    setCreatingMeeting(null); // 👈 reset
-  }
-};
-       
+      if (!meeting) {
+        Toast.show({
+          type: "error",
+          text1: "Meeting creation failed",
+        });
+        return;
+      }
 
-       
-        return (
-            <>
-            {
-            showMeetingModal && (
+      setGeneratedMeeting(meeting);
+      setShowMeetingModal(false);
 
-        <div className="
-        fixed
-        inset-0
-        bg-black/50
-        flex
-        items-center
-        justify-center
-        z-[999]
-        ">
+      // Open the forward-message modal after closing this modal.
+      setTimeout(() => {
+        setForwardMessage({
+          open: true,
+          type: "meeting",
+          meeting,
+        });
+      }, 100);
 
-        <div className="
-        bg-white text-black
-        rounded-xl
-        w-96
-        p-5
-        relative
-        ">
-         <button
-            disabled={creatingMeeting}
-            onClick={() =>
-                setShowMeetingModal(false)
-            }
-            className="
-                mt-2
-                py-2
-                rounded
-                disabled:opacity-50
-                absolute right-4 top-0 
-            "
+      Toast.show({
+        type: "success",
+        text1: "Meeting link generated",
+      });
+    } catch (error) {
+      console.error(
+        "Meeting creation error:",
+        error.response?.data || error.message
+      );
+
+      Toast.show({
+        type: "error",
+        text1:
+          error?.response?.data?.message ||
+          "Failed to create meeting",
+      });
+    } finally {
+      setCreatingMeeting(null);
+    }
+  };
+
+  return (
+    <Modal
+      visible={showMeetingModal}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => {
+        if (!creatingMeeting) {
+          setShowMeetingModal(false);
+        }
+      }}
+    >
+      <View className="flex-1 bg-black/60 items-center justify-center px-4">
+        <View className="bg-white w-full max-w-[400px] rounded-2xl p-5 relative">
+          {/* ============================================
+              CLOSE BUTTON
+          ============================================ */}
+
+          <Pressable
+            disabled={creatingMeeting !== null}
+            onPress={() => setShowMeetingModal(false)}
+            hitSlop={10}
+            className="absolute right-4 top-4 z-10"
+          >
+            <X
+              size={25}
+              color={creatingMeeting ? "#9CA3AF" : "#374151"}
+            />
+          </Pressable>
+
+          {/* ============================================
+              TITLE
+          ============================================ */}
+
+          <Text className="font-bold mb-6 text-center text-xl text-gray-900 mt-2">
+            Generate Meeting Link
+          </Text>
+
+          {/* ============================================
+              EXPIRY TIME
+          ============================================ */}
+
+          <Text className="text-sm font-bold mb-2 text-gray-800">
+            Expired Time
+          </Text>
+
+          <View className="border border-gray-300 rounded-xl mb-5 overflow-hidden">
+            {expiryOptions.map((option, index) => {
+              const selected = selectedExpiry === option.value;
+
+              return (
+                <Pressable
+                  key={option.value}
+                  disabled={creatingMeeting !== null}
+                  onPress={() => setSelectedExpiry(option.value)}
+                  className={`flex-row items-center justify-between px-4 py-3 ${
+                    index !== expiryOptions.length - 1
+                      ? "border-b border-gray-200"
+                      : ""
+                  } ${selected ? "bg-green-50" : "bg-white"}`}
+                >
+                  <Text
+                    className={`text-sm ${
+                      selected
+                        ? "text-green-700 font-semibold"
+                        : "text-gray-700"
+                    }`}
+                  >
+                    {option.label}
+                  </Text>
+
+                  <View
+                    className={`w-5 h-5 rounded-full border-2 items-center justify-center ${
+                      selected
+                        ? "border-green-600"
+                        : "border-gray-400"
+                    }`}
+                  >
+                    {selected && (
+                      <View className="w-2.5 h-2.5 rounded-full bg-green-600" />
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* ============================================
+              CALL TYPE
+          ============================================ */}
+
+          <Text className="text-sm font-bold mb-3 text-gray-800">
+            Call Type
+          </Text>
+
+          <View className="gap-3">
+            {/* VIDEO MEETING */}
+
+            <Pressable
+              disabled={creatingMeeting !== null}
+              onPress={() => generateMeetingLink("video")}
+              className={`w-full bg-green-600 rounded-xl py-4 flex-row items-center justify-center gap-3 ${
+                creatingMeeting !== null
+                  ? "opacity-50"
+                  : "active:bg-green-700"
+              }`}
             >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                </svg>
+              {creatingMeeting === "video" ? (
+                <>
+                  <ActivityIndicator color="white" size="small" />
 
-            </button>
-        <h2 className="font-bold mb-4 text-center text-xl">
-        Generate Meeting Link
-        </h2>
-          <label className="text-sm font-bold mb-2">Expired Time</label>
-        <select
-        className="
-        border
-        w-full
-        p-2
-        rounded
-        mb-3
-        "
-        value={selectedExpiry}
-        onChange={(e)=>
-        setSelectedExpiry(
-        e.target.value
-        )}
-        >
+                  <Text className="text-white font-bold text-base">
+                    Generating Link
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Video size={23} color="white" />
 
-        <option value="30m">
-        30 Minutes
-        </option>
+                  <Text className="text-white font-bold text-base">
+                    Video Meeting
+                  </Text>
+                </>
+              )}
+            </Pressable>
 
-        <option value="1h">
-        1 Hour
-        </option>
+            {/* AUDIO MEETING */}
 
-        <option value="24h">
-        24 Hours
-        </option>
+            <Pressable
+              disabled={creatingMeeting !== null}
+              onPress={() => generateMeetingLink("audio")}
+              className={`w-full bg-blue-600 rounded-xl py-4 flex-row items-center justify-center gap-3 ${
+                creatingMeeting !== null
+                  ? "opacity-50"
+                  : "active:bg-blue-700"
+              }`}
+            >
+              {creatingMeeting === "audio" ? (
+                <>
+                  <ActivityIndicator color="white" size="small" />
 
-        <option value="7d">
-        7 Days
-        </option>
+                  <Text className="text-white font-bold text-base">
+                    Generating Link
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Phone size={23} color="white" />
 
-        </select>
-
-        <div className="space-y-2">
-
-        <label className="text-sm font-bold mb-2">Call Type</label>
-
-        <button
-            disabled={creatingMeeting !== null}
-            onClick={() =>
-            generateMeetingLink(
-                "video"
-            )
-            }
-            className="
-            w-full
-            bg-green-600
-            text-white
-            py-2
-            rounded
-            disabled:opacity-50
-            disabled:cursor-not-allowed
-            "
-        >
-            {creatingMeeting  === "video"
-            ? <p className="inline-flex gap-2 items-center text-sm sm:text-lg font-bold">
-                <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " />
-                Generating Link
-                </p>
-            : <p className="inline-flex gap-2 items-center text-sm sm:text-lg font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-                <path stroke-linecap="round" stroke-linejoin="round" d="m15.75 10.5 4.72-4.72a.75.75 0 0 1 1.28.53v11.38a.75.75 0 0 1-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 0 0 2.25-2.25v-9a2.25 2.25 0 0 0-2.25-2.25h-9A2.25 2.25 0 0 0 2.25 7.5v9a2.25 2.25 0 0 0 2.25 2.25Z" />
-                </svg>
-                Video Meeting
-
-            </p>}
-        </button>
-
-        <button
-            disabled={creatingMeeting !== null}
-            onClick={() =>
-            generateMeetingLink(
-                "audio"
-            )
-            }
-            className="
-            w-full
-            bg-blue-600
-            text-white
-            py-2
-            rounded
-            disabled:opacity-50
-            disabled:cursor-not-allowed
-            "
-        >
-            {creatingMeeting  === "audio"
-            ? <p className="inline-flex gap-2 items-center text-sm sm:text-lg font-bold">
-                <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " />
-                Generating Link
-                </p>
-            : <p className="inline-flex gap-2 items-center text-sm sm:text-lg font-bold">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 0 0 2.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 0 1-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 0 0-1.091-.852H4.5A2.25 2.25 0 0 0 2.25 4.5v2.25Z" />
-                </svg>
-                Audio Meeting
-            </p>}
-        </button>
-
-        </div>
-
-           
-        </div>
-
-        </div>
-
-        )}
-            </>
-            
-        )
+                  <Text className="text-white font-bold text-base">
+                    Audio Meeting
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
 }

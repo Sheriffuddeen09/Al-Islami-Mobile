@@ -1,13 +1,43 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ScrollView,
+  Modal,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
 import { useAuth } from "../../layout/AuthProvider";
 import DeleteModal from "../chatcomponent/DeleteModal";
 import EditModal from "../chatcomponent/EditModal";
 import { ReportModal } from "../chatcomponent/ReportModal";
-import api from "../../Api/axios";
 import { ForwardModalLargeScreen } from "../chatcomponent/ForwardModalLargeScreen";
-import { decryptMessage } from "../../utils/encryption";
 
+import api from "../../Api/axios";
+import Toast from "react-native-toast-message";
+import * as Clipboard from "expo-clipboard";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+
+import {
+  X,
+  Copy,
+  Download,
+  Pencil,
+  Trash2,
+  Forward,
+  Pin,
+  PinOff,
+  Flag,
+  MoreHorizontal,
+  ChevronLeft,
+  Search,
+  Loader2,
+} from "lucide-react-native";
 
 export default function MessageComponent({
   showMenu,
@@ -20,298 +50,173 @@ export default function MessageComponent({
   selectedMessages,
   openChat,
   setSelectedMessages,
-  chats, setChats, setActiveChat,
-  searchMode, searchQuery, setSearchMode, forwardMessage, messages,loadingChats, handleSendMeeting,
-  setSearchQuery, setForwardMessage, menuPosition, activeMenuId, setActiveMenuId, setMenuPosition,
-  messagesCacheRef, setMessagesMap, setShowList, setMobileView, isLargeScreen
+  chats,
+  setChats,
+  setActiveChat,
+  searchMode,
+  searchQuery,
+  setSearchMode,
+  forwardMessage,
+  messages,
+  loadingChats,
+  handleSendMeeting,
+  setSearchQuery,
+  setForwardMessage,
+  menuPosition,
+  activeMenuId,
+  setActiveMenuId,
+  setMenuPosition,
+  messagesCacheRef,
+  setMessagesMap,
+  setShowList,
+  setMobileView,
+  isLargeScreen,
 }) {
   const { user } = useAuth();
-  const isMine = msg.sender_id === user.id;
-  const [toast, setToast] = useState(false)
+
+  const isMine = Number(msg.sender_id) === Number(user?.id);
+  const status = (msg.status || "").toLowerCase().trim();
+
+  const [copied, setCopied] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [pinLoading, setPinLoading] = useState(false);
 
   const [showPinDuration, setShowPinDuration] = useState(false);
-const [pinningMessage, setPinningMessage] = useState(null);
-  const [loading, setLoading] = useState(false);
-   const [pinLoading, setPinLoading] = useState(false);
- 
-  
+  const [pinningMessage, setPinningMessage] = useState(null);
+
+  const [openDelete, setOpenDelete] = useState(false);
+  const [editingMessage, setEditingMessage] = useState(null);
+  const [reportMessage, setReportMessage] = useState(false);
+
+  const [groups, setGroups] = useState([]);
+  const [loadingGroups, setLoadingGroups] = useState(true);
+
+  const [localToast, setLocalToast] = useState(null);
+
+  const showToast = useCallback((message, type = "success") => {
+    Toast.show({
+      type: type === "error" ? "error" : "success",
+      text1: message,
+      visibilityTime: 3000,
+    });
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const fetchGroups = async () => {
+      try {
+        setLoadingGroups(true);
+
+        const res = await api.get("/api/groups");
+
+        if (mounted) {
+          setGroups(Array.isArray(res.data) ? res.data : []);
+        }
+      } catch (err) {
+        console.log("Fetch groups error:", err);
+      } finally {
+        if (mounted) setLoadingGroups(false);
+      }
+    };
+
+    fetchGroups();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const openPinDuration = (message) => {
-  if (message.is_pinned) {
-    togglePin(message);
-    return;
-  }
+    if (message.is_pinned) {
+      togglePin(message);
+      setActiveMenuId(null);
+      return;
+    }
 
-  setPinningMessage(message);
-  setShowPinDuration(true);
-};
+    setPinningMessage(message);
+    setShowPinDuration(true);
+    setActiveMenuId(null);
+  };
 
-const confirmPin = async (days) => {
+  const confirmPin = async (days) => {
     if (!pinningMessage || pinLoading) return;
 
     setPinLoading(true);
 
     try {
-        await api.put("/api/messages/pin", {
-            message_id: pinningMessage.id,
-            days,
-        });
+      await api.put("/api/messages/pin", {
+        message_id: pinningMessage.id,
+        days,
+      });
 
-        setMessages((prev) =>
-            prev.map((m) =>
-                Number(m.id) === Number(pinningMessage.id)
-                    ? {
-                          ...m,
-                          is_pinned: true,
-                          pin_expires_at: new Date(
-                              Date.now() +
-                                  days * 24 * 60 * 60 * 1000
-                          ).toISOString(),
-                      }
-                    : m
-            )
-        );
+      setMessages((prev) =>
+        prev.map((m) =>
+          Number(m.id) === Number(pinningMessage.id)
+            ? {
+                ...m,
+                is_pinned: true,
+                pin_expires_at: new Date(
+                  Date.now() + days * 24 * 60 * 60 * 1000
+                ).toISOString(),
+              }
+            : m
+        )
+      );
 
-        setShowPinDuration(false);
-        setPinningMessage(null);
+      setShowPinDuration(false);
+      setPinningMessage(null);
+
+      showToast("Message pinned");
     } catch (err) {
-        console.error("Pin error:", err);
+      console.error("Pin error:", err);
+      showToast(
+        err.response?.data?.message || "Unable to pin message",
+        "error"
+      );
     } finally {
-        setPinLoading(false);
-    }
-};
-      const showToast = (message, type = "success") => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
-  };
-
-  // ================= STATES =================
-  const [copied, setCopied] = useState(false);
-
-  const [openDelete, setOpenDelete] = useState(false);
-  const [editingMessage, setEditingMessage] = useState(null);
-  const [reportMessage, setReportMessage] = useState(false);
-  
-
-
-const [groups, setGroups] = useState([]);
-const [loadingGroups, setLoadingGroups] = useState(true);
-
-useEffect(() => {
-  const fetchGroups = async () => {
-    try {
-      setLoadingGroups(true);
-
-      const res = await api.get("/api/groups");
-
-      setGroups(res.data);
-    } catch (err) {
-      console.log(err);
-    } finally {
-      setLoadingGroups(false);
+      setPinLoading(false);
     }
   };
 
-  fetchGroups();
-}, []);
-
-  const forwardMessages = async (
-  messageIds,
-  receiverTargets
-) => {
-  try {
-    setLoading(true);
-
-    const targetsArray = Array.isArray(receiverTargets)
-      ? receiverTargets
-      : [];
-
-    const payload = {
-      message_ids: messageIds,
-
-      targets: targetsArray.map((t) => {
-        if (typeof t === "object" && t !== null) {
-          return {
-            id: Number(t.id),
-            type: t.type || t.__type || "user",
-          };
-        }
-
-        const [type, id] = String(t).split("-");
-
-        return {
-          id: Number(id),
-          type,
-        };
-      }),
-    };
-
-    console.log("FORWARD PAYLOAD:", payload);
-
-    const res = await api.post(
-      "/api/messages/forward-multiple",
-      payload
-    );
-
-    console.log("FORWARD SUCCESS:", res.data);
-
-    const chatId = res.data?.chat_id;
-
-    if (!chatId) {
-      throw new Error("No chat_id returned");
-    }
-
-    const chatsRes = await api.get("/api/chats");
-
-    const allChats = Array.isArray(chatsRes.data)
-      ? chatsRes.data
-      : [];
-
-    setChats(allChats);
-
-    const targetChat = allChats.find(
-      (chat) => Number(chat.id) === Number(chatId)
-    );
-
-    if (!targetChat) {
-      throw new Error("Target chat not found");
-    }
-
-    delete messagesCacheRef.current[chatId];
-
-    setMessagesMap((prev) => {
-      const updated = { ...prev };
-
-      delete updated[chatId];
-
-      return updated;
-    });
- 
-    setForwardMessage({
-      open: false,
-      messages: [],
-    });
-
-    setSelectedMessages([]);
- 
-    await openChat(
-      targetChat,
-      true,
-      true
-    );
-
-    setToast("Messages forwarded");
-
-  } catch (err) {
-    console.error(
-      "FORWARD ERROR:",
-      err.response?.data || err
-    );
-
-    setToast("Failed to forward messages");
-
-  } finally {
-    setLoading(false);
-  }
-};
-
+  // ---------------- COPY ----------------
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(msg.message || "");
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await Clipboard.setStringAsync(msg.message || "");
+
+      setCopied(true);
+      showToast("Message copied");
+
+      setTimeout(() => setCopied(false), 1500);
+    } catch (err) {
+      showToast("Failed to copy message", "error");
+    }
   };
 
-  // ================= DELETE =================
-  const handleDeletePop = () => {
-    setActiveMenuId(null)
-    setOpenDelete(true);
-  };
+  const getMediaUrl = (message) => {
+    if (message?.files?.length > 0) {
+      return (
+        message.files[0]?.file_url ||
+        message.files[0]?.url ||
+        null
+      );
+    }
 
-
-  const handleDownload  = async (type, message) => {
-  try {
-    const token = localStorage.getItem("token");
-
-    const res = await fetch(
-      `http://127.0.0.1:8000/api/messages/download/${type}/${message.id}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+    if (message?.file) {
+      if (message.file.startsWith("http")) {
+        return message.file;
       }
-    );
 
-    if (!res.ok) throw new Error("Download failed");
+      const baseURL = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
 
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
+      return `${baseURL}/storage/${message.file}`;
+    }
 
-    const link = document.createElement("a");
-    link.href = url;
+    return null;
+  };
 
-    const extMap = {
-      video: "mp4",
-      image: "jpg",
-      audio: "mp3",
-      document: "pdf",
-    };
-
-    link.download = `${message.id}.${extMap[type]}`;
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    showToast(`${type} downloading...`, "success");
-  } catch (err) {
-    console.error(err);
-    showToast(`Failed to download ${type}`, "error");
-  }
-};
-
-  // ================= ACTIONS =================
-
-  const status = (msg.status || "").toLowerCase().trim();
-  
-
-  const getMediaUrl = (msg) => {
-  // 1. Laravel normalized files array (BEST CASE)
-  if (msg?.files?.length > 0) {
-    return msg.files[0]?.file_url || null;
-  }
-
-  // 2. direct file string
-  if (msg?.file) {
-    if (msg.file.startsWith("http")) return msg.file;
-    return `http://127.0.0.1:8000/storage/${msg.file}`;
-  }
-
-  return null;
-};
-
-  const actions = [
-
-  // COPY TEXT
-  {
-    label: copied ? "Copied ✓" : "Copy Text",
-    show:
-      msg.type === "text" ||
-      (
-        ["image", "video", "audio", "file"].includes(msg.type) &&
-        msg.message
-      ),
-    onClick: () => {
-      handleCopy(msg.message);
-      setActiveMenuId(null);
-    },
-  },
-
-  // COPY MEDIA LINK
-  {
-  label: "Copy Link",
-  show: ["image", "video", "audio", "file"].includes(msg.type),
-
-  onClick: async () => {
+  const handleCopyMediaLink = async () => {
     try {
       const url = getMediaUrl(msg);
 
@@ -320,242 +225,372 @@ useEffect(() => {
         return;
       }
 
-      await navigator.clipboard.writeText(url);
-
-      showToast("Link copied", "success");
+      await Clipboard.setStringAsync(url);
+      showToast("Link copied");
     } catch (err) {
       showToast("Failed to copy link", "error");
+    } finally {
+      setActiveMenuId(null);
     }
+  };
 
+  // ---------------- DOWNLOAD ----------------
+
+  const handleDownload = async (type, message = msg) => {
+    try {
+      const baseURL = (api.defaults.baseURL || "").replace(/\/$/, "");
+
+      const token = await (async () => {
+        const AsyncStorage = require("@react-native-async-storage/async-storage").default;
+        return AsyncStorage.getItem("token");
+      })();
+
+      const url = `${baseURL}/api/messages/download/${type}/${message.id}`;
+
+      const extMap = {
+        video: "mp4",
+        image: "jpg",
+        audio: "mp3",
+        document: "pdf",
+      };
+
+      const filename = `${message.id}.${extMap[type] || "bin"}`;
+
+      const directory =
+        FileSystem.cacheDirectory || FileSystem.documentDirectory;
+
+      if (!directory) {
+        throw new Error("Download directory is unavailable");
+      }
+
+      const destination = `${directory}${filename}`;
+
+      const result = await FileSystem.downloadAsync(url, destination, {
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+      });
+
+      if (result.status < 200 || result.status >= 300) {
+        throw new Error("Download failed");
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+
+      if (canShare) {
+        await Sharing.shareAsync(result.uri, {
+          mimeType:
+            type === "image"
+              ? "image/jpeg"
+              : type === "video"
+              ? "video/mp4"
+              : type === "audio"
+              ? "audio/mpeg"
+              : "application/pdf",
+          dialogTitle: `Save or share ${type}`,
+        });
+      } else {
+        showToast("File downloaded to app storage");
+      }
+    } catch (err) {
+      console.error("Download error:", err);
+      showToast(`Failed to download ${type}`, "error");
+    } finally {
+      setActiveMenuId(null);
+    }
+  };
+
+  // ---------------- FORWARD ----------------
+
+  const forwardMessages = async (messageIds, receiverTargets) => {
+    try {
+      setLoading(true);
+
+      const targetsArray = Array.isArray(receiverTargets)
+        ? receiverTargets
+        : [];
+
+      const payload = {
+        message_ids: messageIds,
+        targets: targetsArray.map((target) => {
+          if (typeof target === "object" && target !== null) {
+            return {
+              id: Number(target.id),
+              type: target.type || target.__type || "user",
+            };
+          }
+
+          const [type, id] = String(target).split("-");
+
+          return {
+            id: Number(id),
+            type,
+          };
+        }),
+      };
+
+      const res = await api.post(
+        "/api/messages/forward-multiple",
+        payload
+      );
+
+      const chatId = res.data?.chat_id;
+
+      if (!chatId) {
+        throw new Error("No chat_id returned");
+      }
+
+      const chatsRes = await api.get("/api/chats");
+
+      const allChats = Array.isArray(chatsRes.data)
+        ? chatsRes.data
+        : [];
+
+      setChats(allChats);
+
+      const targetChat = allChats.find(
+        (chat) => Number(chat.id) === Number(chatId)
+      );
+
+      if (!targetChat) {
+        throw new Error("Target chat not found");
+      }
+
+      if (messagesCacheRef?.current) {
+        delete messagesCacheRef.current[chatId];
+      }
+
+      setMessagesMap?.((prev) => {
+        const updated = { ...prev };
+        delete updated[chatId];
+        return updated;
+      });
+
+      setForwardMessage({
+        open: false,
+        messages: [],
+      });
+
+      setSelectedMessages([]);
+
+      await openChat(targetChat, true, true);
+
+      showToast("Messages forwarded");
+    } catch (err) {
+      console.error(
+        "Forward error:",
+        err.response?.data || err
+      );
+
+      showToast("Failed to forward messages", "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDeletePop = () => {
     setActiveMenuId(null);
-  },
-},
-  // DOWNLOAD IMAGE
-  {
-    label: "Download Image",
-    show: msg.type === "image" && !isMine,
-    onClick: () => {
-      handleDownload();
-      setActiveMenuId(null);
+    setOpenDelete(true);
+  };
+
+  // ---------------- ACTIONS ----------------
+
+  const actions = [
+    {
+      label: copied ? "Copied" : "Copy Text",
+      icon: Copy,
+      show:
+        msg.type === "text" ||
+        (["image", "video", "audio", "file"].includes(msg.type) &&
+          !!msg.message),
+      onPress: handleCopy,
     },
-  },
-
-  // DOWNLOAD VIDEO
-  {
-    label: "Download Video",
-    show: msg.type === "video" && !isMine,
-    onClick: () => {
-      handleDownload();
-      setActiveMenuId(null);
+    {
+      label: "Copy Link",
+      icon: Copy,
+      show: ["image", "video", "audio", "file"].includes(msg.type),
+      onPress: handleCopyMediaLink,
     },
-  },
-
-  // DOWNLOAD AUDIO
-  {
-    label: "Download Audio",
-    show: msg.type === "audio" && !isMine,
-    onClick: () => {
-      handleDownload();
-      setActiveMenuId(null);
+    {
+      label: "Download Image",
+      icon: Download,
+      show: msg.type === "image" && !isMine,
+      onPress: () => handleDownload("image", msg),
     },
-  },
-
-  // DOWNLOAD DOCUMENT
-  {
-    label: "Download Document",
-    show: msg.type === "file" && !isMine,
-    onClick: () => {
-      handleDownload();
-      setActiveMenuId(null);
+    {
+      label: "Download Video",
+      icon: Download,
+      show: msg.type === "video" && !isMine,
+      onPress: () => handleDownload("video", msg),
     },
-  },
+    {
+      label: "Download Audio",
+      icon: Download,
+      show: msg.type === "audio" && !isMine,
+      onPress: () => handleDownload("audio", msg),
+    },
+    {
+      label: "Download Document",
+      icon: Download,
+      show: msg.type === "file" && !isMine,
+      onPress: () => handleDownload("document", msg),
+    },
+    {
+      label: "Edit",
+      icon: Pencil,
+      show: isMine && status !== "read" && msg.type === "text",
+      onPress: () => {
+        setEditingMessage(msg);
+        setActiveMenuId(null);
+      },
+    },
+    {
+      label: "Delete",
+      icon: Trash2,
+      show: true,
+      onPress: handleDeletePop,
+    },
+    {
+      label: "Forward",
+      icon: Forward,
+      show: true,
+      onPress: () => {
+        let messagesToForward = [];
 
-  {
-  label: "Edit",
-  show:
-  isMine &&
-  status !== "read" && msg.type === "text",
-  onClick: (m) => {
-    setEditingMessage(m);
-    setActiveMenuId(null)
-  },
-},
-  {
-    label: "Delete",
-    show: true,
-    onClick: () => {handleDeletePop(); setActiveMenuId(null)},
-  },
+        if (selectedMessages.length > 0) {
+          messagesToForward = messages.filter((item) =>
+            selectedMessages.includes(item.id)
+          );
+        } else {
+          messagesToForward = [msg];
+        }
 
-  {
-    label: "Forward",
-    show: true,
-    onClick: (m) => {
-  const safeMsg = m || msg;
+        setForwardMessage({
+          open: true,
+          messages: messagesToForward.filter(Boolean),
+        });
 
-  let messagesToForward = [];
-
-  if (selectedMessages.length > 0) {
-    messagesToForward = messages.filter(x =>
-      selectedMessages.includes(x.id)
-    );
-  } else if (safeMsg) {
-    messagesToForward = [safeMsg];
-  }
-
-  setForwardMessage({
-    open: true,
-    messages: messagesToForward.filter(Boolean)
-  });
-
-  setSelectedMessages([])
-}
-  },
-  {
-  label: msg.is_pinned ? "Unpin" : "Pin",
-  show: isMine,
-  onClick: () => {
-    openPinDuration(msg);
-    setActiveMenuId(null);
-  },
-},
-  
-  {
-    label: "Report",
-    show: !isMine,
-    onClick: () => setReportMessage(true),
-  },
-
-].filter(a => a.show);
-
-
+        setActiveMenuId(null);
+      },
+    },
+    {
+      label: msg.is_pinned ? "Unpin" : "Pin",
+      icon: msg.is_pinned ? PinOff : Pin,
+      show: isMine,
+      onPress: () => openPinDuration(msg),
+    },
+    {
+      label: "Report",
+      icon: Flag,
+      show: !isMine,
+      onPress: () => {
+        setReportMessage(true);
+        setActiveMenuId(null);
+      },
+    },
+  ].filter((action) => action.show);
 
   const mainActions = actions.slice(0, 5);
   const moreActions = actions.slice(5);
 
+  const closeMenu = () => {
+    setActiveMenuId(null);
+    setMenuPosition(null);
+    setShowMore(false);
+  };
+
+  const renderAction = (action, index) => {
+    const Icon = action.icon;
+
+    return (
+      <Pressable
+        key={`${action.label}-${index}`}
+        onPress={action.onPress}
+        className="flex-row items-center px-4 py-4 border-b border-gray-200 dark:border-gray-700"
+      >
+        <Icon size={19} color="#64748b" />
+
+        <Text className="ml-3 text-[15px] text-gray-900 dark:text-white">
+          {action.label}
+        </Text>
+      </Pressable>
+    );
+  };
 
   return (
-  <>
- <div className="fixed w-[600px] top-20 lg:block hidden">
-   {searchMode && (
-  <div className="flex items-center gap-2 p-2 border-b">
+    <>
+      {/* Search bar */}
+      {searchMode && (
+        <View className="flex-row items-center px-3 py-2 border-b border-gray-200 dark:border-gray-700">
+          <Pressable
+            onPress={() => {
+              setSearchMode(false);
+              setSearchQuery("");
+            }}
+            className="p-2"
+          >
+            <ChevronLeft size={24} color="#64748b" />
+          </Pressable>
 
-    <button onClick={() => {
-      setSearchMode(false);
-      setSearchQuery("");
-    }}>
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
-      </svg>
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search messages..."
+            placeholderTextColor="#9ca3af"
+            className="flex-1 px-3 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-white"
+          />
 
-    </button>
+          <Search size={20} color="#64748b" />
+        </View>
+      )}
 
-    <input
-      value={searchQuery}
-      onChange={(e) => setSearchQuery(e.target.value)}
-      placeholder="Search..."
-      className="flex-1 px-3 py-2 border rounded-lg shadow"
-    />
-
-  </div>
-)}
-
-<div>
-</div>
-
-   
-
-</div>
-
-    <div className="lg:block hidden">
-
-    {showMenu && menuPosition && activeMenuId === msg.id && (
-      <div
-        className="fixed inset-0 z-[9999] bg-[var(--bg-color)]/50 text-[var(--text-color)] backdrop-blur-md flex items-center justify-center p-4"
-        onClick={() => {
-          setActiveMenuId(null);
-          setMenuPosition(null);
-          setShowMore(false);
-        }}
+      {/* Message actions menu */}
+      <Modal
+        visible={!!showMenu && activeMenuId === msg.id}
+        transparent
+        animationType="fade"
+        onRequestClose={closeMenu}
       >
-        {/* MENU CARD */}
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="
-            w-full max-w-xs sm:max-w-sm
-            bg-[var(--bg-color)]
-            border border-white/30
-            shadow-2xl
-            rounded-2xl
-            text-[var(--text-color)]
-            overflow-hidden
-          "
+        <Pressable
+          onPress={closeMenu}
+          className="flex-1 bg-black/50 justify-center items-center px-5"
         >
-          {/* CLOSE */}
-          <div className="flex justify-end p-2">
-            <button
-              onClick={() => {
-                setActiveMenuId(null);
-                setMenuPosition(null);
-                setShowMore(false);
-              }}
-              className="hover:text-gray-200 text-[var(--text-color)]"
-            >
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-          </svg>
+          <Pressable
+            onPress={() => {}}
+            className="w-full max-w-sm rounded-2xl overflow-hidden bg-white dark:bg-gray-900"
+          >
+            <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200 dark:border-gray-700">
+              <Text className="font-semibold text-base text-gray-900 dark:text-white">
+                Message options
+              </Text>
 
-            </button>
-          </div>
+              <Pressable onPress={closeMenu} className="p-1">
+                <X size={22} color="#9ca3af" />
+              </Pressable>
+            </View>
 
-          {/* MAIN ACTIONS */}
-          <div className="flex flex-col">
-            {mainActions.map((action, i) => (
-              <button
-                key={i}
-                onClick={() => {
-                  action.onClick(msg);
-                  setActiveMenuId(null);
-                }}
-                className="px-4 py-3 text-left text-sm hover:bg-[var(--bg-color)]/5 transition"
-              >
-                {action.label}
-              </button>
-            ))}
+            <ScrollView>
+              {mainActions.map(renderAction)}
 
-            {/* MORE */}
-            {moreActions.length > 0 && (
-              <button
-                onClick={() => setShowMore(true)}
-                className="px-4 py-3 text-left text-sm text-blue-500 hover:bg-[var(--bg-color)]/5"
-              >
-                More
-              </button>
-            )}
-
-            {/* MORE ACTIONS */}
-            {showMore &&
-              moreActions.map((action, i) => (
-                <button
-                  key={i}
-                  onClick={() => {
-                    action.onClick(msg);
-                    setActiveMenuId(null);
-                    setShowMore(false);
-                  }}
-                  className="px-4 py-3 text-left text-sm hover:bg-[var(--bg-color)]/5"
+              {moreActions.length > 0 && (
+                <Pressable
+                  onPress={() => setShowMore((prev) => !prev)}
+                  className="flex-row items-center px-4 py-4"
                 >
-                  {action.label}
-                </button>
-              ))}
-          </div>
-        </div>
-      </div>
-    )}
+                  <MoreHorizontal size={20} color="#3b82f6" />
+                  <Text className="ml-3 text-blue-500 font-medium">
+                    {showMore ? "Show less" : "More actions"}
+                  </Text>
+                </Pressable>
+              )}
 
-    </div>
+              {showMore && moreActions.map(renderAction)}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
-    {/* ================= MODALS ================= */}
-    
+      {/* Delete modal */}
       {openDelete && (
         <DeleteModal
           message={msg}
@@ -565,49 +600,50 @@ useEffect(() => {
         />
       )}
 
+      {/* Edit modal */}
       {editingMessage && (
         <EditModal
           currentUserId={user.id}
           message={editingMessage}
           onClose={() => setEditingMessage(null)}
           onMessageUpdate={(updated) => {
-            setMessages(prev =>
-              prev.map(m => (m.id === updated.id ? updated : m))
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === updated.id ? updated : m
+              )
             );
           }}
           chatId={activeChat}
         />
       )}
 
-     
-     {forwardMessage.open && (
-        <div >
+      {/* Forward modal */}
+      {forwardMessage?.open && (
+        <ForwardModalLargeScreen
+          messages={forwardMessage.messages}
+          users={chats}
+          onSend={(selectedUserIds) => {
+            forwardMessages(
+              forwardMessage.messages.map((m) => m.id),
+              selectedUserIds
+            );
+          }}
+          onClose={() => {
+            setForwardMessage({
+              open: false,
+              messages: [],
+            });
+            setSelectedMessages([]);
+          }}
+          loading={loading}
+          groups={groups}
+          loadingChats={loadingChats}
+          loadingGroups={loadingGroups}
+          handleSendMeeting={handleSendMeeting}
+        />
+      )}
 
-                      <ForwardModalLargeScreen
-                        messages={forwardMessage.messages}
-                        users={chats}
-                        onSend={(selectedUserIds) => {
-                          forwardMessages(
-                            forwardMessage.messages.map(m => m.id),
-                            selectedUserIds
-                          );
-                        }}
-                        onClose={() => {
-                          setForwardMessage({
-                            open: false,
-                            messages: []
-                          });
-                          setSelectedMessages([]);
-                        }}
-                        loading={loading}
-                        groups={groups}
-                        loadingChats={loadingChats}
-                        loadingGroups={loadingGroups}
-                        handleSendMeeting={handleSendMeeting}
-                      />
-            </div>
-        )}
-
+      {/* Report modal */}
       {reportMessage && (
         <ReportModal
           activeChat={activeChat}
@@ -615,128 +651,74 @@ useEffect(() => {
         />
       )}
 
-     {showPinDuration && (
-    <div
-        className={`
-            fixed
-            inset-0
-            z-[100]
-            bg-black/50
-            flex
-            items-center
-            justify-center
-            p-4
-            ${pinLoading ? "cursor-not-allowed" : ""}
-        `}
-        onMouseDown={(e) => {
-            if (pinLoading) {
-                e.preventDefault();
-                e.stopPropagation();
-            }
+      {/* Pin duration modal */}
+      <Modal
+        visible={showPinDuration}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!pinLoading) {
+            setShowPinDuration(false);
+            setPinningMessage(null);
+          }
         }}
-        onClick={(e) => {
-            if (pinLoading) {
-                e.preventDefault();
-                e.stopPropagation();
-                return;
-            }
+      >
+        <View className="flex-1 bg-black/60 justify-center items-center px-5">
+          <View className="w-full max-w-sm rounded-2xl p-5 bg-white dark:bg-gray-900">
+            <View className="flex-row items-center justify-between mb-4">
+              <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                Pin message
+              </Text>
 
-            // Optional: allow backdrop click to close
-            if (e.target === e.currentTarget) {
-                setShowPinDuration(false);
-                setPinningMessage(null);
-            }
-        }}
-    >
-        <div
-            className={`
-                w-full
-                max-w-sm
-                rounded-xl
-                p-5
-                shadow-xl
-                ${pinLoading
-                    ? "pointer-events-none select-none"
-                    : ""}
-            `}
-            style={{
-                backgroundColor: "var(--bg-color)",
-                color: "var(--text-color)",
-            }}
-            onClick={(e) => e.stopPropagation()}
-        >
-            {/* HEADER */}
-            <div className="flex items-center justify-between mb-4">
-                <h2 className="font-semibold text-lg">
-                    Pin message
-                </h2>
+              <Pressable
+                disabled={pinLoading}
+                onPress={() => {
+                  setShowPinDuration(false);
+                  setPinningMessage(null);
+                }}
+                className="p-1"
+              >
+                <X size={22} color="#9ca3af" />
+              </Pressable>
+            </View>
 
-                <button
-                    type="button"
-                    disabled={pinLoading}
-                    onClick={() => {
-                        if (pinLoading) return;
+            <Text className="text-sm text-gray-500 dark:text-gray-400 mb-4">
+              How long should this message stay pinned?
+            </Text>
 
-                        setShowPinDuration(false);
-                        setPinningMessage(null);
-                    }}
-                    className="
-                        text-lg
-                        px-1
-                        rounded
-                        disabled:opacity-40
-                        disabled:cursor-not-allowed
-                    "
-                >
-                    ✕
-                </button>
-            </div>
+            {[7, 14, 30].map((days) => (
+              <Pressable
+                key={days}
+                disabled={pinLoading}
+                onPress={() => confirmPin(days)}
+                className="flex-row items-center justify-between border border-gray-300 dark:border-gray-700 rounded-xl px-4 py-4 mb-3"
+              >
+                <View>
+                  <Text className="font-semibold text-gray-900 dark:text-white">
+                    {days} days
+                  </Text>
 
-            <p className="text-sm opacity-70 mb-4">
-                How long should this message stay pinned?
-            </p>
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Expires after {days} days
+                  </Text>
+                </View>
 
-            <div className="space-y-2">
-                {[7, 14, 30].map((days) => (
-                    <button
-                        key={days}
-                        type="button"
-                        disabled={pinLoading}
-                        onClick={() => {
-                            if (pinLoading) return;
+                {pinLoading ? (
+                  <ActivityIndicator color="#16a34a" />
+                ) : (
+                  <Pin size={19} color="#16a34a" />
+                )}
+              </Pressable>
+            ))}
 
-                            confirmPin(days);
-                        }}
-                        className="
-                            w-full
-                            px-4
-                            py-3
-                            rounded-lg
-                            border
-                            text-left
-                            hover:bg-black/5
-                            dark:hover:bg-white/5
-                            transition
-                            disabled:opacity-50
-                            disabled:cursor-not-allowed
-                        "
-                        style={{
-                            borderColor: "var(--text-color)",
-                        }}
-                    >
-                        <div className="font-medium">
-                            {days} days
-                        </div>
-
-                        <div className="text-xs opacity-60">
-                            Expires after {days} days
-                        </div>
-                    </button>
-                ))}
-            </div>
-        </div>
-    </div>
-)}
-  </>
-);
+            {pinLoading && (
+              <Text className="text-center text-xs text-gray-500">
+                Pinning message...
+              </Text>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
 }

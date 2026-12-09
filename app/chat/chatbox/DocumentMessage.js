@@ -1,4 +1,13 @@
-import React, { useEffect, useRef } from "react";
+
+import React, { useRef } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  Linking,
+  useWindowDimensions,
+} from "react-native";
+
 import {
   FileText,
   FileSpreadsheet,
@@ -7,21 +16,26 @@ import {
   BookOpen,
   Download,
   ExternalLink,
-} from "lucide-react";
+} from "lucide-react-native";
+
+import api from "../../Api/axios";
 
 export default function DocumentMessage({
   msg,
   uiMode,
   toggleSelect,
 }) {
-  const longPressTimer = useRef(null);
   const longPressTriggered = useRef(false);
+  const { width } = useWindowDimensions();
 
-  useEffect(() => {
-    return () => {
-      clearTimeout(longPressTimer.current);
-    };
-  }, []);
+  const isLargeScreen = width >= 768;
+
+  // Resolve the storage base URL from your API configuration.
+  const storageBaseUrl = (
+    api.defaults.baseURL ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://10.0.2.2:8000"
+  ).replace(/\/api\/?$/, "");
 
   const files = msg.files?.length
     ? msg.files
@@ -35,412 +49,266 @@ export default function DocumentMessage({
       ];
 
   const getFileInfo = (name = "") => {
-    const ext =
-      name.split(".").pop()?.toLowerCase() || "";
+    const ext = name.split(".").pop()?.toLowerCase() || "";
 
     switch (ext) {
       case "pdf":
         return {
-          icon: FileText,
+          Icon: FileText,
           label: "PDF Document",
           badge: "PDF",
-          iconClass: "text-red-500",
-          badgeClass:
-            "bg-red-50 text-red-600 border-red-100",
+          color: "#EF4444",
+          background: "#FEF2F2",
+          border: "#FEE2E2",
         };
 
       case "doc":
       case "docx":
         return {
-          icon: BookOpen,
+          Icon: BookOpen,
           label: "Word Document",
           badge: "DOC",
-          iconClass: "text-blue-500",
-          badgeClass:
-            "bg-blue-50 text-blue-600 border-blue-100",
+          color: "#3B82F6",
+          background: "#EFF6FF",
+          border: "#DBEAFE",
         };
 
       case "xls":
       case "xlsx":
         return {
-          icon: FileSpreadsheet,
+          Icon: FileSpreadsheet,
           label: "Excel Spreadsheet",
           badge: "XLS",
-          iconClass: "text-green-600",
-          badgeClass:
-            "bg-green-50 text-green-600 border-green-100",
+          color: "#16A34A",
+          background: "#F0FDF4",
+          border: "#DCFCE7",
         };
 
       case "ppt":
       case "pptx":
         return {
-          icon: Presentation,
+          Icon: Presentation,
           label: "PowerPoint",
           badge: "PPT",
-          iconClass: "text-orange-500",
-          badgeClass:
-            "bg-orange-50 text-orange-600 border-orange-100",
+          color: "#F97316",
+          background: "#FFF7ED",
+          border: "#FFEDD5",
         };
 
       case "zip":
       case "rar":
       case "7z":
         return {
-          icon: FileArchive,
+          Icon: FileArchive,
           label: "Archive",
           badge: "ZIP",
-          iconClass: "text-purple-500",
-          badgeClass:
-            "bg-purple-50 text-purple-600 border-purple-100",
+          color: "#A855F7",
+          background: "#FAF5FF",
+          border: "#F3E8FF",
         };
 
       case "txt":
         return {
-          icon: FileText,
+          Icon: FileText,
           label: "Text Document",
           badge: "TXT",
-          iconClass: "text-gray-500",
-          badgeClass:
-            "bg-gray-100 text-gray-600 border-gray-200",
+          color: "#6B7280",
+          background: "#F3F4F6",
+          border: "#E5E7EB",
         };
 
       default:
         return {
-          icon: FileText,
+          Icon: FileText,
           label: "Document",
-          badge: ext
-            ? ext.toUpperCase().slice(0, 4)
-            : "FILE",
-          iconClass: "text-gray-500",
-          badgeClass:
-            "bg-gray-100 text-gray-600 border-gray-200",
+          badge: ext ? ext.toUpperCase().slice(0, 4) : "FILE",
+          color: "#6B7280",
+          background: "#F3F4F6",
+          border: "#E5E7EB",
         };
     }
   };
 
   const formatFileName = (name = "") => {
-    if (!name) {
-      return "Document";
-    }
+    if (!name) return "Document";
 
     const lastDot = name.lastIndexOf(".");
 
-    if (lastDot === -1) {
-      return name;
-    }
+    if (lastDot === -1) return name;
 
     return name.substring(0, lastDot);
   };
 
-  /*
-   * LONG PRESS
-   */
-  const handlePointerDown = (e) => {
-    e.stopPropagation();
+  const getFileUrl = (file) => {
+    const filePath =
+      file.file ||
+      file.file_url ||
+      null;
 
-    longPressTriggered.current = false;
+    if (!filePath) return null;
 
-    clearTimeout(longPressTimer.current);
+    if (
+      filePath.startsWith("http://") ||
+      filePath.startsWith("https://")
+    ) {
+      return filePath;
+    }
 
-    longPressTimer.current = setTimeout(() => {
-      longPressTriggered.current = true;
+    const normalizedPath = filePath.replace(/^\/+/, "");
 
-      if (toggleSelect && msg) {
-        toggleSelect(msg);
+    return `${storageBaseUrl}/storage/${normalizedPath}`;
+  };
+
+  // Long press to select message.
+  const handleLongPress = (event) => {
+    event?.stopPropagation?.();
+
+    longPressTriggered.current = true;
+
+    if (toggleSelect && msg) {
+      toggleSelect(msg);
+    }
+  };
+
+  // Open document.
+  const openFile = async (event, fileUrl) => {
+    event?.stopPropagation?.();
+
+    if (longPressTriggered.current) {
+      longPressTriggered.current = false;
+      return;
+    }
+
+    if (!fileUrl) return;
+
+    try {
+      const supported = await Linking.canOpenURL(fileUrl);
+
+      if (supported) {
+        await Linking.openURL(fileUrl);
+      } else {
+        console.warn("Cannot open document:", fileUrl);
       }
-    }, 500);
-  };
-
-  /*
-   * MOVEMENT CANCELS LONG PRESS
-   */
-  const handlePointerMove = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(longPressTimer.current);
-  };
-
-  /*
-   * RELEASE
-   */
-  const handlePointerUp = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(longPressTimer.current);
-  };
-
-  /*
-   * CANCEL
-   */
-  const handlePointerCancel = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(longPressTimer.current);
+    } catch (error) {
+      console.error("Open document error:", error);
+    }
   };
 
   return (
-    <>
+    <View>
       {files.map((file, index) => {
         const fileName =
           file.file_name ||
           file.file?.split("/").pop() ||
+          file.file_url?.split("/").pop() ||
           "Document";
 
-        const filePath =
-          file.file ||
-          file.file_url ||
-          null;
+        const fileUrl = getFileUrl(file);
+        const fileInfo = getFileInfo(fileName);
+        const Icon = fileInfo.Icon;
 
-        const fileUrl = filePath
-          ? filePath.startsWith("http")
-            ? filePath
-            : `http://127.0.0.1:8000/storage/${filePath}`
-          : null;
-
-        const fileInfo =
-          getFileInfo(fileName);
-
-        const Icon = fileInfo.icon;
-
-        const openFile = (e) => {
-          e.stopPropagation();
-
-          /*
-           * If the user long-pressed,
-           * don't open the document.
-           */
-          if (longPressTriggered.current) {
-            longPressTriggered.current = false;
-            return;
-          }
-
-          if (!fileUrl) return;
-
-          window.open(
-            fileUrl,
-            "_blank",
-            "noopener,noreferrer"
-          );
-        };
+        const cardWidth =
+          uiMode === "full"
+            ? 256
+            : isLargeScreen
+              ? 384
+              : 224;
 
         return (
-          <div
-            key={index}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerCancel}
-            onClick={openFile}
-            className={`
-              group
-              relative
-              my-0.5
-              overflow-hidden
-              rounded-2xl
-              border
-              border-gray-200
-              bg-white
-              shadow-sm
-              cursor-pointer
-              transition-all
-              duration-200
-              hover:-translate-y-[1px]
-              hover:shadow-md
-              hover:border-gray-300
-              active:scale-[0.98]
-              select-none
-              touch-manipulation
-              ${
-                uiMode === "full"
-                  ? "w-64"
-                  : "w-56 lg:w-56 md:w-96"
-              }
-            `}
+          <Pressable
+            key={`${fileName}-${index}`}
+            onPress={(event) => openFile(event, fileUrl)}
+            onLongPress={handleLongPress}
+            delayLongPress={500}
+            onPressIn={() => {
+              longPressTriggered.current = false;
+            }}
+            onPressOut={() => {
+              // Keep the flag until onPress has had a chance
+              // to detect the completed long press.
+            }}
+            style={{ width: cardWidth }}
+            className="my-0.5 overflow-hidden rounded-2xl border border-gray-200 bg-white"
           >
             {/* TOP ACCENT */}
-            <div className="h-1 md:h-2 lg:h-1 bg-gradient-to-r from-green-400 via-emerald-500 to-green-600" />
+            <View className="h-1.5 bg-green-500" />
 
-            <div className="flex items-center gap-3 p-1.5 lg:p-1.5 md:p-3">
-
+            <View className="flex-row items-center gap-3 p-3">
               {/* FILE ICON */}
-              <div
-                className={`
-                  relative
-                  w-8 md:w-12 md:w-12
-                  h-8
-                  shrink-0
-                  rounded-xl
-                  flex
-                  items-center
-                  justify-center
-                  border
-                  ${fileInfo.badgeClass}
-                `}
+              <View
+                style={{
+                  backgroundColor: fileInfo.background,
+                  borderColor: fileInfo.border,
+                }}
+                className="relative w-11 h-11 rounded-xl items-center justify-center border shrink-0"
               >
                 <Icon
-                  className={`
-                    w-4 md:w-6 md:h-6
-                    h-4
-                    ${fileInfo.iconClass}
-                  `}
+                  size={23}
+                  color={fileInfo.color}
                   strokeWidth={1.8}
                 />
 
-                {/* EXTENSION BADGE */}
-                <span
-                  className="
-                    absolute
-                    -bottom-1
-                    -right-1
-                    px-1
-                    py-[1px]
-                    rounded-md
-                    bg-white
-                    border
-                    border-gray-200
-                    shadow-sm
-                    text-[5px] md:text-[8px]
-                    font-extrabold
-                    text-gray-600
-                    uppercase
-                  "
-                >
-                  {fileInfo.badge}
-                </span>
-              </div>
+                <View className="absolute -bottom-1 -right-1 px-1 rounded-md bg-white border border-gray-200">
+                  <Text className="text-[7px] font-extrabold text-gray-600">
+                    {fileInfo.badge}
+                  </Text>
+                </View>
+              </View>
 
               {/* FILE INFORMATION */}
-              <div className="flex-1 min-w-0">
-
-                <p
-                  className="
-                    text-[9px] lg:text-[9px] font-bold md:text-[14px]
-                    text-gray-900
-                    truncate
-                    leading-5
-                  "
-                  title={fileName}
+              <View className="flex-1 min-w-0">
+                <Text
+                  numberOfLines={1}
+                  className="text-xs font-bold text-gray-900"
                 >
                   {formatFileName(fileName)}
-                </p>
+                </Text>
 
-                <div className="flex items-center gap-1.5 mt-1">
-
-                  <span
-                    className="
-                      text-[7px] lg:text-[8px] md:text-[10px]
-                      font-semibold
-                      text-gray-500
-                      truncate
-                    "
+                <View className="flex-row items-center gap-1.5 mt-1">
+                  <Text
+                    numberOfLines={1}
+                    className="text-[9px] font-semibold text-gray-500 flex-shrink"
                   >
                     {fileInfo.label}
-                  </span>
+                  </Text>
 
-                  <span
-                    className="
-                      w-1 md:w-2 md:h-2
-                      h-1
-                      rounded-full
-                      bg-gray-300
-                      shrink-0
-                    "
-                  />
+                  <View className="w-1 h-1 rounded-full bg-gray-300" />
 
-                  <span
-                    className="
-                      text-[7px] lg:text-[8px] md:text-[10px]
-                      font-semibold
-                      text-green-600
-                      whitespace-nowrap
-                    "
-                  >
+                  <Text className="text-[9px] font-semibold text-green-600">
                     Tap to open
-                  </span>
-                </div>
-              </div>
+                  </Text>
+                </View>
+              </View>
 
               {/* OPEN ICON */}
-              <div
-                className="
-                  w-6 md:w-8 md:h-8 lg:w-6 lg:h-6
-                  h-6
-                  shrink-0
-                  rounded-full
-                  bg-gray-50
-                  border
-                  border-gray-200
-                  flex
-                  items-center
-                  justify-center
-                  transition-all
-                  duration-200
-                  group-hover:bg-green-50
-                  group-hover:border-green-200
-                  group-hover:scale-105
-                "
-              >
+              <View className="w-7 h-7 rounded-full bg-gray-50 border border-gray-200 items-center justify-center">
                 <ExternalLink
-                  className="
-                    w-3
-                    h-3
-                    text-gray-700
-                    group-hover:text-green-600
-                    transition-colors
-                  "
-                  strokeWidth={2}
+                  size={14}
+                  color="#374151"
                 />
-              </div>
-            </div>
+              </View>
+            </View>
 
-            {/* BOTTOM OPEN AREA */}
-            <div
-              className="
-                flex
-                items-center
-                justify-between
-                px-1.5
-                py-1 lg:py-1 lg:py-1 md:py-2 md:px-4
-                bg-gray-50/80
-                border-t
-                border-gray-100
-              "
-            >
-              <span
-                className="
-                  text-[7px] lg:text-[7px] md:text-[10px]
-                  font-bold
-                  uppercase
-                  tracking-wide
-                  text-gray-400
-                "
-              >
+            {/* BOTTOM AREA */}
+            <View className="flex-row items-center justify-between px-3 py-2 bg-gray-50 border-t border-gray-100">
+              <Text className="text-[9px] font-bold uppercase tracking-wide text-gray-400">
                 Attachment
-              </span>
+              </Text>
 
-              <div
-                className="
-                  flex
-                  items-center
-                  gap-1
-                  text-[7px] text-[7px] md:text-[10px]
-                  font-bold
-                  text-green-600
-                  opacity-80
-                  group-hover:opacity-100
-                "
-              >
-                <span>Open</span>
+              <View className="flex-row items-center gap-1">
+                <Text className="text-[9px] font-bold text-green-600">
+                  Open
+                </Text>
 
                 <Download
-                  className="w-3 h-3"
-                  strokeWidth={2}
+                  size={13}
+                  color="#16A34A"
                 />
-              </div>
-            </div>
-          </div>
+              </View>
+            </View>
+          </Pressable>
         );
       })}
-    </>
+    </View>
   );
 }

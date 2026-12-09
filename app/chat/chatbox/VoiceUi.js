@@ -1,269 +1,232 @@
-import { useEffect, useRef, useState } from "react";
 
-export default function VoiceUI({ msg, isMine }) {
-  const audioRef = useRef(null);
-  const [playing, setPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+import { useEffect, useMemo, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
+import Slider from "@react-native-community/slider";
+import {
+  useAudioPlayer,
+  useAudioPlayerStatus,
+} from "expo-audio";
+import {
+  Play,
+  Pause,
+  Volume2,
+} from "lucide-react-native";
+import api from "../../Api/axios";
+
+export default function VoiceUI({
+  msg,
+  isMine,
+  uiMode = "default",
+}) {
   const [speed, setSpeed] = useState(1);
-  const [showSpeed, setShowSpeed] = useState(false);
-  const [isSeeking, setIsSeeking] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const seekRef = useRef(null);
+  const audioSrc = useMemo(() => {
+    const baseURL = api.defaults.baseURL || "";
 
-  const log = (...args) => {
-    console.log("🎧 VOICE DEBUG:", ...args);
-  };
+    const resolveUrl = (url) => {
+      if (!url) return null;
 
-  const seek = (clientX) => {
-    log("SEEK MOVE TRIGGERED", { clientX });
+      if (
+        url.startsWith("http://") ||
+        url.startsWith("https://") ||
+        url.startsWith("file://") ||
+        url.startsWith("content://")
+      ) {
+        return url;
+      }
 
-    const container = seekRef.current;
-    const audio = audioRef.current;
+      return `${baseURL.replace(/\/$/, "")}/${url.replace(/^\//, "")}`;
+    };
 
-    if (!container || !audio) {
-      log("❌ seek aborted: missing refs");
-      return;
+    if (msg?.voice_url) {
+      return resolveUrl(msg.voice_url);
     }
 
-    if (!isFinite(duration) || duration <= 0) {
-      log("❌ seek aborted: invalid duration", duration);
-      return;
+    if (msg?.file_url) {
+      const fileUrl = msg.file_url.startsWith("storage/")
+        ? msg.file_url
+        : `storage/${msg.file_url}`;
+
+      return resolveUrl(fileUrl);
     }
 
-    const rect = container.getBoundingClientRect();
-
-    const percent = (clientX - rect.left) / rect.width;
-    log("percent raw", percent);
-
-    if (!isFinite(percent)) {
-      log("❌ invalid percent");
-      return;
+    if (msg?.local) {
+      return typeof msg.local === "string"
+        ? msg.local
+        : msg.local.uri || null;
     }
 
-    const clampedPercent = Math.max(0, Math.min(1, percent));
-    const newTime = clampedPercent * duration;
+    return null;
+  }, [msg?.voice_url, msg?.file_url, msg?.local]);
 
-    log("seek computed", {
-      clampedPercent,
-      newTime,
-      currentTime: audio.currentTime,
-      duration,
-    });
+  const player = useAudioPlayer(
+    audioSrc ? { uri: audioSrc } : null
+  );
 
-    if (!isFinite(newTime)) {
-      log("❌ invalid newTime");
-      return;
-    }
+  const status = useAudioPlayerStatus(player);
 
-    audio.currentTime = newTime;
-    setCurrentTime(newTime);
-
-    log("✅ audio.currentTime SET", audio.currentTime);
-
-    if (audio.paused) {
-      audio.play().catch((err) => {
-        log("❌ play failed", err);
-      });
-    }
-  };
+  const playing = status.playing;
+  const currentTime = status.currentTime || 0;
+  const duration = status.duration || 0;
 
   useEffect(() => {
-    const move = (e) => {
-      if (!isSeeking) return;
+    if (!audioSrc) return;
 
-      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    let mounted = true;
 
-      log("DRAG MOVE", { clientX, isSeeking });
+    const loadAudio = async () => {
+      try {
+        setIsLoading(true);
 
-      seek(clientX);
+        await player.replace({ uri: audioSrc });
+
+        if (mounted) {
+          setSpeed(1);
+          setIsLoading(false);
+        }
+      } catch (error) {
+        console.error("Voice loading error:", error);
+
+        if (mounted) {
+          setIsLoading(false);
+        }
+      }
     };
 
-    const up = () => {
-      log("🟢 SEEK END");
-      setIsSeeking(false);
-    };
-
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", up);
-    window.addEventListener("touchmove", move);
-    window.addEventListener("touchend", up);
+    loadAudio();
 
     return () => {
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mouseup", up);
-      window.removeEventListener("touchmove", move);
-      window.removeEventListener("touchend", up);
+      mounted = false;
     };
-  }, [isSeeking]);
-
-  const audioSrc = msg.voice_url
-    ? msg.voice_url
-    : msg.file
-    ? `http://127.0.0.1:8000/storage/${msg.file_url}`
-    : msg.local || null;
+  }, [audioSrc, player]);
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !audioSrc) return;
-
-    log("🔄 AUDIO SOURCE CHANGE", audioSrc);
-
-    audio.src = audioSrc;
-    audio.pause();
-    audio.load();
-
-    setPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
-  }, [audioSrc]);
+    player.setPlaybackRate(speed);
+  }, [speed, player]);
 
   const togglePlay = async () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    log("▶ PLAY TOGGLE CLICKED");
+    if (!audioSrc || isLoading) return;
 
     try {
-      if (audio.ended) audio.currentTime = 0;
-
-      if (audio.paused) {
-        await audio.play();
-        log("▶ PLAYING");
+      if (playing) {
+        player.pause();
       } else {
-        audio.pause();
-        log("⏸ PAUSED");
+        if (status.didJustFinish) {
+          await player.seekTo(0);
+        }
+
+        player.play();
       }
-    } catch (err) {
-      log("❌ PLAY ERROR", err);
+    } catch (error) {
+      console.error("Voice playback error:", error);
     }
   };
 
-  const onTimeUpdate = () => {
-    const audio = audioRef.current;
+  const handleSeek = async (value) => {
+    if (!duration || !Number.isFinite(value)) return;
 
-    if (!audio) return;
+    try {
+      await player.seekTo(value);
 
-    log("⏱ TIME UPDATE", {
-      currentTime: audio.currentTime,
-      isSeeking,
+      if (!playing) {
+        player.play();
+      }
+    } catch (error) {
+      console.error("Voice seek error:", error);
+    }
+  };
+
+  const cycleSpeed = () => {
+    setSpeed((prev) => {
+      if (prev === 1) return 1.5;
+      if (prev === 1.5) return 2;
+      return 1;
     });
-
-    setCurrentTime(audio.currentTime);
   };
 
-  const onLoadedMetadata = () => {
-    const audio = audioRef.current;
-
-    if (!audio) return;
-
-    log("📦 METADATA LOADED", audio.duration);
-
-    const d = audio.duration;
-
-    if (isFinite(d) && d > 0) {
-      setDuration(d);
-    } else {
-      log("❌ INVALID DURATION", d);
-      setDuration(0);
+  const format = (time) => {
+    if (!Number.isFinite(time) || time < 0) {
+      return "0:00";
     }
-  };
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const minutes = Math.floor(time / 60);
+    const seconds = Math.floor(time % 60);
 
-    const onPlay = () => log("🟢 AUDIO PLAY EVENT");
-    const onPause = () => log("🔴 AUDIO PAUSE EVENT");
-
-    audio.addEventListener("play", onPlay);
-    audio.addEventListener("pause", onPause);
-
-    return () => {
-      audio.removeEventListener("play", onPlay);
-      audio.removeEventListener("pause", onPause);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (audioRef.current) {
-      log("⚙ SPEED CHANGE", speed);
-      audioRef.current.playbackRate = speed;
-    }
-  }, [speed]);
-
-  const format = (t) => {
-    if (!t || !isFinite(t)) return "0:00";
-    const m = Math.floor(t / 60);
-    const s = Math.floor(t % 60);
-    return `${m}:${s < 10 ? "0" : ""}${s}`;
+    return `${minutes}:${seconds.toString().padStart(2, "0")}`;
   };
 
   const progress =
-    isFinite(duration) && duration > 0
-      ? (currentTime / duration) * 100
+    duration > 0
+      ? Math.min(1, Math.max(0, currentTime / duration))
       : 0;
 
+  const containerWidth =
+    uiMode === "full" ? "w-64" : "w-56";
+
   return (
-    <div className={`p-2 rounded-2xl ${isMine ? "bg-green-200" : "bg-gray-100"}
-     ${uiMode === 'full' ? 'w-64' : 'w-56 lg:w-56 md:w-96 p-2'}
-    `}>
-      <div className="flex items-center gap-2">
-
-        <button onClick={togglePlay} className="w-10 h-10 flex items-center justify-center">
-          {playing ? "⏸" : ""}
-        </button>
-
-        <div className="flex-1">
-          <div
-            ref={seekRef}
-            className="relative w-full h-1 bg-gray-300 rounded-full cursor-pointer"
-            onMouseDown={(e) => {
-              log("🟡 SEEK START");
-              setIsSeeking(true);
-              seek(e.clientX);
-            }}
-            onTouchStart={(e) => {
-              log("🟡 TOUCH SEEK START");
-              setIsSeeking(true);
-              seek(e.touches[0].clientX);
-            }}
-            onClick={(e) => {
-              log("🟣 SEEK CLICK");
-              seek(e.clientX);
-            }}
-          >
-            <div
-              className="absolute top-0 left-0 h-1 bg-green-600 rounded-full"
-              style={{ width: `${progress}%` }}
+    <View
+      className={`${containerWidth} p-2 rounded-2xl ${
+        isMine ? "bg-green-200" : "bg-gray-100"
+      }`}
+    >
+      <View className="flex-row items-center gap-2">
+        {/* PLAY / PAUSE */}
+        <Pressable
+          onPress={togglePlay}
+          disabled={!audioSrc || isLoading}
+          className="w-10 h-10 items-center justify-center rounded-full"
+        >
+          {isLoading ? (
+            <ActivityIndicator
+              size="small"
+              color="#16A34A"
             />
-          </div>
-        </div>
-      </div>
+          ) : playing ? (
+            <Pause size={23} color="#15803D" fill="#15803D" />
+          ) : (
+            <Play size={23} color="#15803D" fill="#15803D" />
+          )}
+        </Pressable>
 
-      <div className="text-[10px] text-center mt-1">
-        {format(currentTime)} / {format(duration)}
-      </div>
+        {/* PROGRESS */}
+        <View className="flex-1">
+          <Slider
+            style={{ width: "100%", height: 25 }}
+            minimumValue={0}
+            maximumValue={duration > 0 ? duration : 1}
+            value={Math.min(currentTime, duration || 0)}
+            onSlidingComplete={handleSeek}
+            minimumTrackTintColor="#16A34A"
+            maximumTrackTintColor="#D1D5DB"
+            thumbTintColor="#15803D"
+            disabled={!audioSrc || duration <= 0}
+          />
+        </View>
 
-      {audioSrc && (
-        <audio
-          ref={audioRef}
-          src={audioSrc}
-          preload="metadata"
-          onTimeUpdate={onTimeUpdate}
-          onLoadedMetadata={onLoadedMetadata}
-          onEnded={() => {
-            log("🏁 AUDIO ENDED");
+        <Volume2 size={16} color="#6B7280" />
+      </View>
 
-            const audio = audioRef.current;
-            if (!audio) return;
+      {/* TIME AND SPEED */}
+      <View className="flex-row items-center justify-between px-2 mt-1">
+        <Text className="text-[10px] text-gray-700">
+          {format(currentTime)} / {format(duration)}
+        </Text>
 
-            audio.currentTime = 0;
-            setPlaying(false);
-            setCurrentTime(0);
-          }}
-        />
-      )}
-    </div>
+        <Pressable
+          onPress={cycleSpeed}
+          className="px-2 py-1 rounded-full bg-black/5"
+        >
+          <Text className="text-[10px] font-semibold text-gray-700">
+            {speed}x
+          </Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }

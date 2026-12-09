@@ -1,7 +1,16 @@
+
 import { useState } from "react";
-import toast from "react-hot-toast";
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
+import { Loader2, Trash2 } from "lucide-react-native";
+
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
-import { Loader2 } from "lucide-react";
 
 export default function DeleteChatModal({
   chat,
@@ -12,74 +21,114 @@ export default function DeleteChatModal({
   const [loading, setLoading] = useState(false);
 
   const deleteChat = async () => {
+    if (!chat?.id || loading) return;
+
     try {
       setLoading(true);
 
       await api.post(`/api/chats/${chat.id}/delete`);
 
-      // ✅ REMOVE CHAT ONLY FROM CURRENT USER UI
+      // Remove chat only from current user's UI.
       setChats((prev) =>
-        prev.filter((c) => c.id !== chat.id)
+        prev.filter((item) => item.id !== chat.id)
       );
 
-      // ✅ CLOSE ACTIVE CHAT
+      // Close active chat.
       setActiveChat(null);
 
-      toast.success("Chat removed");
+      Toast.show({
+        type: "success",
+        text1: "Chat removed",
+      });
 
       onClose();
-
     } catch (err) {
-      console.error(err);
-
-      toast.error(
-        err.response?.data?.message ||
-        "Failed to remove chat"
+      console.error(
+        "Delete chat error:",
+        err.response?.data || err.message
       );
 
+      Toast.show({
+        type: "error",
+        text1:
+          err.response?.data?.message ||
+          "Failed to remove chat",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="bg-white w-80 rounded-2xl p-5 shadow-xl">
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={loading ? undefined : onClose}
+    >
+      <View className="flex-1 bg-black/60 items-center justify-center px-5">
+        <View className="bg-white w-full max-w-80 rounded-2xl p-5 shadow-xl">
 
-      <h2 className="text-lg font-semibold text-gray-900 text-center">
-        Delete Chat
-      </h2>
+          {/* Icon */}
+          <View className="items-center mb-3">
+            <View className="w-12 h-12 rounded-full bg-red-100 items-center justify-center">
+              <Trash2 size={23} color="#EF4444" />
+            </View>
+          </View>
 
-      <p className="text-sm text-black text-center mt-2">
-        This chat will disappear from your chat list.
-        If the user messages you again, the chat
-        will automatically come back.
-      </p>
+          {/* Title */}
+          <Text className="text-lg font-semibold text-gray-900 text-center">
+            Delete Chat
+          </Text>
 
-      <div className="flex justify-end gap-3 mt-6">
+          {/* Description */}
+          <Text className="text-sm text-gray-700 text-center mt-2 leading-5">
+            This chat will disappear from your chat list.
+            If the user messages you again, the chat
+            will automatically come back.
+          </Text>
 
-        <button
-          onClick={onClose}
-          className="px-4 py-2 rounded-lg border border-gray-300 hover:bg-gray-100"
-        >
-          Cancel
-        </button>
+          {/* Actions */}
+          <View className="flex-row justify-end gap-3 mt-6">
 
-        <button
-          onClick={deleteChat}
-          disabled={loading}
-          className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Removing
-            </>
-          ) : (
-            "Remove"
-          )}
-        </button>
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="px-4 py-2.5 rounded-lg border border-gray-300"
+            >
+              <Text className="text-gray-700 font-medium">
+                Cancel
+              </Text>
+            </Pressable>
 
-      </div>
-    </div>
+            <Pressable
+              onPress={deleteChat}
+              disabled={loading}
+              className={`bg-red-500 px-4 py-2.5 rounded-lg flex-row items-center justify-center gap-2 ${
+                loading ? "opacity-70" : ""
+              }`}
+            >
+              {loading ? (
+                <>
+                  <ActivityIndicator
+                    size="small"
+                    color="white"
+                  />
+                  <Text className="text-white font-semibold">
+                    Removing
+                  </Text>
+                </>
+              ) : (
+                <Text className="text-white font-semibold">
+                  Remove
+                </Text>
+              )}
+            </Pressable>
+
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

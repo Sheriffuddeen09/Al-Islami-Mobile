@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { Check, Loader2, X, XCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "react-hot-toast";
-import { X, Check, XCircle, Loader2 } from "lucide-react";
 import api from "../../Api/axios";
 
 export default function PendingMembersModal({

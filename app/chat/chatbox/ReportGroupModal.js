@@ -1,5 +1,16 @@
-import toast, { Toaster } from "react-hot-toast";
+
 import { useState } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  TextInput,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+import Toast from "react-native-toast-message";
+import { X, Flag } from "lucide-react-native";
 import api from "../../Api/axios";
 
 export function ReportGroupModal({ chat, onClose }) {
@@ -7,116 +18,180 @@ export function ReportGroupModal({ chat, onClose }) {
   const [details, setDetails] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // 🔥 pick admin as reported user
+  const reasons = [
+    "Spam or misleading",
+    "Harassment or hate",
+    "Sexual content",
+    "Violence",
+    "Other",
+  ];
+
+  // Pick group admin as reported user.
   const reportedUserId =
-    chat?.members?.find(m => m.role === "admin")?.id ||
+    chat?.members?.find((member) => member.role === "admin")?.id ||
     chat?.created_by ||
     null;
 
   const submitReport = async () => {
-    if (!reason) return;
+    if (!reason || loading) return;
 
     if (!reportedUserId) {
-      toast.error("No admin found to report");
+      Toast.show({
+        type: "error",
+        text1: "No admin found to report",
+      });
       return;
     }
 
     setLoading(true);
+
     try {
       const res = await api.post("/api/chat/report", {
         chat_id: chat.id,
-        reported_user_id: reportedUserId, // ✅ FIX
+        reported_user_id: reportedUserId,
         reason,
         details,
       });
 
-      toast.success(res.data.message || "Group reported successfully");
+      Toast.show({
+        type: "success",
+        text1: res.data.message || "Group reported successfully",
+      });
+
       onClose();
     } catch (err) {
-      console.error(err);
-      toast.error(err.response?.data?.message || "Failed to report group");
+      console.error("Report group error:", err);
+
+      Toast.show({
+        type: "error",
+        text1:
+          err.response?.data?.message ||
+          "Failed to report group",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-white sm:w-96 w-72 rounded shadow p-4">
-
-        <h2 className="font-semibold mb-3">
-          Report Group
-        </h2>
-
-        {/* REASONS */}
-        {[
-          "Spam or misleading",
-          "Harassment or hate",
-          "Sexual content",
-          "Violence",
-          "Other",
-        ].map((r) => (
-          <label key={r} className="flex gap-2 mb-2 text-black">
-            <input
-              type="radio"
-              name="reason"
-              value={r}
-              onChange={() => setReason(r)}
-            />
-            {r}
-          </label>
-        ))}
-
-        {/* DETAILS */}
-        <textarea
-          placeholder="Additional details (optional)"
-          className="w-full border text-black rounded p-2 mt-2
-           scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-          onChange={(e) => setDetails(e.target.value)}
+    <Modal
+      visible={!!chat}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/50 justify-center items-center px-5">
+        {/* BACKDROP */}
+        <Pressable
+          className="absolute inset-0"
+          onPress={onClose}
+          disabled={loading}
         />
 
-        {/* ACTIONS */}
-        <div className="flex justify-end gap-2 mt-4 text-sm">
+        <View className="bg-white w-full max-w-sm rounded-2xl p-5 shadow-xl">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between mb-4">
+            <View className="flex-row items-center gap-2">
+              <Flag size={21} color="#EF4444" />
 
-          <button onClick={onClose} className="bg-gray-500 hover:bg-gray-600 text-white px-4 py-2 rounded">
-            Cancel
-          </button>
+              <Text className="text-lg font-semibold text-gray-900">
+                Report Group
+              </Text>
+            </View>
 
-          <button
-            disabled={!reason || loading}
-            onClick={submitReport}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded"
-          >
-            {loading ? (
-          <svg
-            className="animate-spin h-5 w-5 text-white mx-auto"
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            ></circle>
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-            ></path>
-          </svg>
-        ) : ( "Report Group")
-      }
-          </button>
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="p-2 rounded-full active:bg-gray-100"
+            >
+              <X size={21} color="#6B7280" />
+            </Pressable>
+          </View>
 
-        </div>
+          <Text className="text-sm text-gray-600 mb-3">
+            Why are you reporting this group?
+          </Text>
 
-      </div>
+          {/* REASONS */}
+          <View className="gap-3">
+            {reasons.map((item) => {
+              const selected = reason === item;
 
-      <Toaster position="top-right" />
-    </div>
+              return (
+                <Pressable
+                  key={item}
+                  onPress={() => setReason(item)}
+                  disabled={loading}
+                  className="flex-row items-center gap-3 py-1"
+                >
+                  <View
+                    className={`w-5 h-5 rounded-full border-2 items-center justify-center ${
+                      selected
+                        ? "border-red-500"
+                        : "border-gray-400"
+                    }`}
+                  >
+                    {selected && (
+                      <View className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                    )}
+                  </View>
+
+                  <Text className="text-sm text-gray-800 flex-1">
+                    {item}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* DETAILS */}
+          <TextInput
+            value={details}
+            onChangeText={setDetails}
+            placeholder="Additional details (optional)"
+            placeholderTextColor="#9CA3AF"
+            multiline
+            textAlignVertical="top"
+            editable={!loading}
+            className="w-full min-h-[100px] border border-gray-300 rounded-lg p-3 mt-5 text-black text-sm"
+          />
+
+          {/* ACTIONS */}
+          <View className="flex-row justify-end gap-3 mt-5">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="bg-gray-500 px-4 py-3 rounded-lg active:bg-gray-600"
+            >
+              <Text className="text-white font-medium text-sm">
+                Cancel
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={submitReport}
+              disabled={!reason || loading}
+              className={`px-4 py-3 rounded-lg flex-row items-center justify-center ${
+                !reason || loading
+                  ? "bg-red-300"
+                  : "bg-red-500 active:bg-red-600"
+              }`}
+            >
+              {loading ? (
+                <ActivityIndicator
+                  size="small"
+                  color="#FFFFFF"
+                />
+              ) : (
+                <Text className="text-white font-medium text-sm">
+                  Report Group
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

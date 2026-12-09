@@ -1,63 +1,128 @@
-import { X, Loader2 } from "lucide-react";
+
 import { useState } from "react";
+
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
+
+import {
+  X,
+  LogOut,
+} from "lucide-react-native";
+
 import api from "../../Api/axios";
-import { toast } from "react-hot-toast";
+import Toast from "react-native-toast-message";
 
 export default function ExitGroupModal({ chat, onClose }) {
   const [loading, setLoading] = useState(false);
 
   const exitGroup = async () => {
+    if (loading || !chat?.id) return;
+
     try {
       setLoading(true);
 
       await api.post(`/api/groups/${chat.id}/exit`);
 
-      toast.success("You left the group");
+      Toast.show({
+        type: "success",
+        text1: "You left the group",
+      });
 
-      onClose();
+      onClose?.();
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to exit group");
+      console.error(
+        "Exit group error:",
+        err.response?.data || err.message
+      );
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to exit group",
+        text2: err.response?.data?.message || "Please try again.",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-md flex px-2 items-center justify-center z-50">
-      <div className="bg-white w-80 rounded-xl py-4 shadow-lg">
+    <Modal
+      visible={true}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={loading ? () => {} : onClose}
+    >
+      <View className="flex-1 bg-black/50 items-center justify-center px-4">
+        <View className="bg-white w-full max-w-[340px] rounded-2xl py-4 shadow-xl">
+          {/* HEADER */}
+          <View className="flex-row justify-between items-center mb-3 py-3 px-4">
+            <Text className="text-gray-900 font-semibold text-lg">
+              Exit Group
+            </Text>
 
-        {/* HEADER */}
-        <div className="flex justify-between items-center mb-3 py-3 px-4">
-          <h2 className="font-semibold">Exit Group</h2>
-          <button onClick={onClose}>
-            <X size={26} />
-          </button>
-        </div>
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              hitSlop={10}
+            >
+              <X size={26} color="#374151" />
+            </Pressable>
+          </View>
 
-        {/* BODY */}
-        <p className="text-sm text-gray-800 mb-4 py-2 border text-center p">
-          Are you sure you want to exit this Group? 
-          <br />
-          You won't be able to have access to this Group anymore.
-        </p>
+          {/* BODY */}
+          <View className="px-5 py-4 border-y border-gray-100">
+            <View className="items-center mb-3">
+              <View className="w-14 h-14 rounded-full bg-red-100 items-center justify-center">
+                <LogOut size={26} color="#EF4444" />
+              </View>
+            </View>
 
-        {/* ACTIONS */}
-        <div className="flex justify-end gap-2 py-3 px-4">
-         
-          <button
-            onClick={exitGroup}
-            disabled={loading}
-            className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              "Exit"
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
+            <Text className="text-sm text-gray-800 text-center leading-6">
+              Are you sure you want to exit this group?
+              {"\n"}
+              You won't be able to access this group anymore.
+            </Text>
+          </View>
+
+          {/* ACTIONS */}
+          <View className="flex-row justify-end gap-3 py-3 px-4">
+            <Pressable
+              onPress={onClose}
+              disabled={loading}
+              className="px-5 py-2.5 rounded-lg bg-gray-100"
+            >
+              <Text className="text-gray-700 font-medium">
+                Cancel
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={exitGroup}
+              disabled={loading}
+              className={`px-5 py-2.5 rounded-lg bg-red-500 flex-row items-center justify-center ${
+                loading ? "opacity-70" : "active:bg-red-600"
+              }`}
+            >
+              {loading ? (
+                <ActivityIndicator
+                  size="small"
+                  color="#FFFFFF"
+                />
+              ) : (
+                <Text className="text-white font-semibold">
+                  Exit
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

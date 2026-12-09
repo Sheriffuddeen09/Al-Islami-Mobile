@@ -1,5 +1,19 @@
+
 import { useState, useEffect } from "react";
-import { Camera, X, Loader2 } from "lucide-react";
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  Image,
+  ActivityIndicator,
+  Switch,
+  ScrollView,
+} from "react-native";
+import { Camera, X } from "lucide-react-native";
+import * as ImagePicker from "expo-image-picker";
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
 
 export default function GroupSettingsModal({
@@ -13,31 +27,84 @@ export default function GroupSettingsModal({
   const [onlyAdminCanSend, setOnlyAdminCanSend] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // ✅ INIT VALUES FROM CHAT
   useEffect(() => {
     if (chat) {
       setName(chat.name || "");
       setPreview(chat.image_url || null);
-      setOnlyAdminCanSend(chat.only_admin_send === 1);
+      setImage(null);
+      setOnlyAdminCanSend(
+        chat.only_admin_send === 1 ||
+        chat.only_admin_send === true ||
+        chat.only_admin_send === "1"
+      );
     }
   }, [chat]);
 
-  // ✅ IMAGE CHANGE
-  const handleImageChange = (file) => {
-    if (!file) return;
+  const handleImageChange = async () => {
+    try {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
 
-    setImage(file);
-    setPreview(URL.createObjectURL(file));
+      if (!permission.granted) {
+        Toast.show({
+          type: "error",
+          text1: "Permission required",
+          text2: "Allow photo library access to change the group image.",
+        });
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const selectedImage = result.assets[0];
+
+      setImage({
+        uri: selectedImage.uri,
+        name:
+          selectedImage.fileName ||
+          `group-${Date.now()}.jpg`,
+        type: selectedImage.mimeType || "image/jpeg",
+      });
+
+      setPreview(selectedImage.uri);
+    } catch (error) {
+      console.error("Image picker error:", error);
+
+      Toast.show({
+        type: "error",
+        text1: "Unable to select image",
+      });
+    }
   };
 
-  // ✅ UPDATE GROUP
   const handleUpdate = async () => {
+    if (!chat?.id || loading) return;
+
+    if (!name.trim()) {
+      Toast.show({
+        type: "error",
+        text1: "Group name is required",
+      });
+      return;
+    }
+
     try {
       setLoading(true);
 
       const formData = new FormData();
-      formData.append("name", name);
-      formData.append("only_admin_send", onlyAdminCanSend ? 1 : 0);
+
+      formData.append("name", name.trim());
+      formData.append(
+        "only_admin_send",
+        onlyAdminCanSend ? "1" : "0"
+      );
 
       if (image) {
         formData.append("image", image);
@@ -53,141 +120,170 @@ export default function GroupSettingsModal({
         }
       );
 
-      // ✅ UPDATE UI STATE
       setChat((prev) => ({
         ...prev,
         ...res.data.chat,
-        members: prev.members,
+        members: prev?.members || [],
       }));
 
+      Toast.show({
+        type: "success",
+        text1: "Group updated successfully",
+      });
+
       setShowModal(false);
-    } catch (err) {
-      console.error(err.response?.data || err);
+    } catch (error) {
+      console.error(
+        error.response?.data || error
+      );
+
+      Toast.show({
+        type: "error",
+        text1: "Update failed",
+        text2:
+          error.response?.data?.message ||
+          "Could not update group settings.",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="bg-white w-full max-w-sm rounded-2xl shadow-xl p-5 space-y-4">
-
-        {/* HEADER */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Group Settings</h2>
-          <button
-            onClick={() => setShowModal(false)}
-            className="p-1 rounded hover:bg-gray-100"
+    <Modal
+      visible={!!chat}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => setShowModal(false)}
+    >
+      <View className="flex-1 bg-black/60 justify-center items-center px-5">
+        <View className="bg-white dark:bg-gray-900 w-full max-w-sm rounded-2xl p-5">
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <X size={22} />
-          </button>
-        </div>
+            {/* HEADER */}
+            <View className="flex-row items-center justify-between mb-5">
+              <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                Group Settings
+              </Text>
 
-        {/* IMAGE */}
-        <div className="flex flex-col items-center gap-2">
-          <div className="relative">
-            <div className="w-24 h-24 rounded-full overflow-hidden bg-gray-200">
-              {preview ? (
-                <img
-                  src={preview}
-                  alt="group"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-gray-400 text-2xl">
-                  {chat?.name?.charAt(0)?.toUpperCase() || "?"}
-                </div>
-              )}
-            </div>
-
-            {/* UPLOAD */}
-            <label className="absolute bottom-0 right-0 bg-blue-600 text-white p-2 rounded-full cursor-pointer shadow hover:bg-blue-700">
-              <Camera size={16} />
-              <input
-                type="file"
-                hidden
-                accept="image/*"
-                onChange={(e) =>
-                  handleImageChange(e.target.files[0])
-                }
-              />
-            </label>
-          </div>
-
-          <span className="text-xs text-gray-500">
-            Tap icon to change photo
-          </span>
-        </div>
-
-        {/* GROUP NAME */}
-        <div>
-          <label className="text-sm text-gray-500">
-            Group Name
-          </label>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="w-full mt-1 px-3 py-2 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder="Enter group name"
-          />
-        </div>
-
-        {/* ONLY ADMIN SEND TOGGLE */}
-        <div className="flex justify-between items-center">
-          <span className="text-sm">
-            Only admins can send messages
-          </span>
-
-          <div
-            onClick={(e) => {
-              e.stopPropagation();
-              setOnlyAdminCanSend((prev) => !prev);
-            }}
-            className={`w-6 h-6 flex items-center justify-center rounded-full border-2 cursor-pointer transition ${
-              onlyAdminCanSend
-                ? "bg-green-500 border-green-500"
-                : "border-gray-400"
-            }`}
-          >
-            {onlyAdminCanSend && (
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="w-3 h-3 text-white"
-                viewBox="0 0 20 20"
-                fill="currentColor"
+              <Pressable
+                onPress={() => setShowModal(false)}
+                className="p-2 rounded-full"
+                disabled={loading}
               >
-                <path
-                  fillRule="evenodd"
-                  d="M16.707 5.293a1 1 0 010 1.414l-7.071 7.071a1 1 0 01-1.414 0L3.293 9.85a1 1 0 011.414-1.414l3.515 3.515 6.364-6.364a1 1 0 011.414 0z"
-                  clipRule="evenodd"
-                />
-              </svg>
-            )}
-          </div>
-        </div>
+                <X size={22} color="#888" />
+              </Pressable>
+            </View>
 
-        {/* ACTIONS */}
-        <div className="flex gap-2 pt-3">
-          <button
-            onClick={() => setShowModal(false)}
-            className="flex-1 py-2 rounded-lg border text-gray-600 hover:bg-gray-100"
-          >
-            Cancel
-          </button>
+            {/* GROUP IMAGE */}
+            <View className="items-center mb-6">
+              <View className="relative">
+                <View className="w-24 h-24 rounded-full overflow-hidden bg-gray-200 dark:bg-gray-700 items-center justify-center">
+                  {preview ? (
+                    <Image
+                      source={{ uri: preview }}
+                      className="w-full h-full"
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text className="text-3xl font-bold text-gray-500">
+                      {name?.charAt(0)?.toUpperCase() || "?"}
+                    </Text>
+                  )}
+                </View>
 
-          <button
-            onClick={handleUpdate}
-            disabled={loading}
-            className="flex-1 py-2 rounded-lg bg-blue-600 text-white flex items-center justify-center gap-2 hover:bg-blue-700 disabled:opacity-60"
-          >
-            {loading && (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            )}
-            {loading ? "Updating" : "Update"}
-          </button>
-        </div>
+                <Pressable
+                  onPress={handleImageChange}
+                  disabled={loading}
+                  className="absolute bottom-0 right-0 bg-blue-600 p-2 rounded-full"
+                >
+                  <Camera size={17} color="#fff" />
+                </Pressable>
+              </View>
 
-      </div>
-    </div>
+              <Text className="text-xs text-gray-500 mt-2">
+                Tap the camera icon to change photo
+              </Text>
+            </View>
+
+            {/* GROUP NAME */}
+            <View className="mb-5">
+              <Text className="text-sm text-gray-600 dark:text-gray-300 mb-2">
+                Group Name
+              </Text>
+
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="Enter group name"
+                placeholderTextColor="#9ca3af"
+                editable={!loading}
+                className="w-full px-3 py-3 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white"
+              />
+            </View>
+
+            {/* ADMIN-ONLY MESSAGES */}
+            <View className="flex-row justify-between items-center mb-5">
+              <View className="flex-1 pr-3">
+                <Text className="text-sm text-gray-800 dark:text-gray-200">
+                  Only admins can send messages
+                </Text>
+              </View>
+
+              <Switch
+                value={onlyAdminCanSend}
+                onValueChange={setOnlyAdminCanSend}
+                disabled={loading}
+                trackColor={{
+                  false: "#d1d5db",
+                  true: "#22c55e",
+                }}
+                thumbColor="#ffffff"
+              />
+            </View>
+
+            {/* ACTIONS */}
+            <View className="flex-row gap-3 pt-3">
+              <Pressable
+                onPress={() => setShowModal(false)}
+                disabled={loading}
+                className="flex-1 py-3 rounded-lg border border-gray-300 dark:border-gray-700 items-center"
+              >
+                <Text className="text-gray-700 dark:text-gray-200 font-medium">
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleUpdate}
+                disabled={loading}
+                className={`flex-1 py-3 rounded-lg bg-blue-600 flex-row items-center justify-center ${
+                  loading ? "opacity-60" : ""
+                }`}
+              >
+                {loading ? (
+                  <>
+                    <ActivityIndicator
+                      size="small"
+                      color="#fff"
+                    />
+                    <Text className="text-white font-semibold ml-2">
+                      Updating
+                    </Text>
+                  </>
+                ) : (
+                  <Text className="text-white font-semibold">
+                    Update
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

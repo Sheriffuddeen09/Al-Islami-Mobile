@@ -1,5 +1,31 @@
+
 import { useMemo, useState } from "react";
-import toast from "react-hot-toast";
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+
+import * as Clipboard from "expo-clipboard";
+import Toast from "react-native-toast-message";
+
+import {
+  X,
+  Video,
+  Phone,
+  Copy,
+  Check,
+  Search,
+  Users,
+} from "lucide-react-native";
+
+const APP_URL = (
+  process.env.EXPO_PUBLIC_APP_URL || "http://localhost:8000"
+).replace(/\/$/, "");
 
 export default function MeetingForwardModal({
   meeting,
@@ -8,44 +34,38 @@ export default function MeetingForwardModal({
   onSend,
   onClose,
 }) {
-
-  
-
   const [selectedTargets, setSelectedTargets] = useState([]);
-
   const [search, setSearch] = useState("");
-
   const [copied, setCopied] = useState(false);
+  const [sending, setSending] = useState(false);
 
- const [sending, setSending] = useState(false);
+  const meetingLink = meeting?.room_id
+    ? `${APP_URL}/meeting/${meeting.room_id}`
+    : "";
 
- const allTargets = useMemo(() => {
-
+  const allTargets = useMemo(() => {
     const result = [];
 
-    users.forEach(chat => {
-
-    const user =
+    users.forEach((chat) => {
+      const user =
         chat.other_user ||
         chat.other ||
         chat.user ||
         null;
 
-    if (!user) return;
+      if (!user) return;
 
-    result.push({
-        id: chat.id, // CHAT ID
+      result.push({
+        id: chat.id,
         user_id: user.id,
         __type: "user",
-        name: `${user.first_name || ""} ${user.last_name || ""}`.trim(),
+        name: `${user.first_name || ""} ${
+          user.last_name || ""
+        }`.trim() || "Unknown User",
+      });
     });
 
-    });
-
-       
-
-    groups.forEach(group => {
-
+    groups.forEach((group) => {
       result.push({
         id: group.id,
         __type: "group",
@@ -54,367 +74,305 @@ export default function MeetingForwardModal({
           group.group_name ||
           "Unnamed Group",
       });
-
     });
 
     return result;
-
   }, [users, groups]);
 
-  const filteredTargets =
-    allTargets.filter(item =>
-      item.name
-        .toLowerCase()
-        .includes(
-          search.toLowerCase()
-        )
+  const filteredTargets = useMemo(() => {
+    return allTargets.filter((item) =>
+      item.name.toLowerCase().includes(search.toLowerCase())
     );
+  }, [allTargets, search]);
 
   const toggleTarget = (item) => {
-  const id =
-    item.__type === "user"
-      ? item.user_id
-      : item.id;
+    const id =
+      item.__type === "user"
+        ? item.user_id
+        : item.id;
 
-  const key = `${item.__type}-${id}`;
+    const key = `${item.__type}-${id}`;
 
-  setSelectedTargets(prev =>
-    prev.includes(key)
-      ? prev.filter(x => x !== key)
-      : [...prev, key]
-  );
-};
+    setSelectedTargets((prev) =>
+      prev.includes(key)
+        ? prev.filter((x) => x !== key)
+        : [...prev, key]
+    );
+  };
 
-
-  const handleCopyLink =
-  async () => {
+  const handleCopyLink = async () => {
     try {
+      if (!meetingLink) {
+        Toast.show({
+          type: "error",
+          text1: "Meeting link unavailable",
+        });
+        return;
+      }
 
-      const meetingLink =
-        `${window.location.origin}/meeting/${meeting.room_id}`;
-
-      await navigator.clipboard.writeText(
-        meetingLink
-      );
+      await Clipboard.setStringAsync(meetingLink);
 
       setCopied(true);
 
-      toast.success(
-        "Meeting link copied"
-      );
+      Toast.show({
+        type: "success",
+        text1: "Meeting link copied",
+      });
 
       setTimeout(() => {
         setCopied(false);
       }, 2000);
-
-    } catch (err) {
-
-      toast.error(
-        "Failed to copy link"
-      );
-
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1: "Failed to copy link",
+      });
     }
   };
 
-    
-
   const handleForward = async () => {
+    if (!selectedTargets.length || sending) return;
 
-  try {
+    try {
+      setSending(true);
 
-    setSending(true);
+      await onSend(meeting, selectedTargets);
 
-    await onSend(
-      meeting,
-      selectedTargets
-    );
+      Toast.show({
+        type: "success",
+        text1: "Meeting sent",
+      });
 
-    onClose();
+      onClose();
+    } catch (error) {
+      console.error("MEETING ERROR:", error);
+      console.error("RESPONSE:", error?.response?.data);
 
-    toast.success("Meeting sent");
+      Toast.show({
+        type: "error",
+        text1:
+          error?.response?.data?.message ||
+          error?.message ||
+          "Failed to send meeting",
+      });
+    } finally {
+      setSending(false);
+    }
+  };
 
-  } catch (err) {
-
-  console.error(
-    "MEETING ERROR:",
-    err
-  );
-
-  console.error(
-    "RESPONSE:",
-    err?.response?.data
-  );
-
-  toast.error(
-    err?.response?.data?.message ||
-    err?.message ||
-    "Failed to send meeting"
-  );
-
-} finally {
-
-    setSending(false);
-
-  }
-};
-
-    if (!meeting) {
-        return null;
-        }
-
-  
+  if (!meeting) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center">
+    <Modal
+      visible={!!meeting}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/60 justify-center px-4 py-6">
+        <View className="bg-white rounded-2xl w-full max-w-md self-center overflow-hidden">
 
-      <div className="bg-white text-black w-full max-w-md rounded-xl p-4">
+          {/* Header */}
+          <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-100">
+            <Text className="text-lg font-bold text-gray-900">
+              Forward Meeting
+            </Text>
 
-        <div className="flex justify-between items-center mb-4">
+            <Pressable
+              onPress={onClose}
+              className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+            >
+              <X size={20} color="#374151" />
+            </Pressable>
+          </View>
 
-          <h2 className="font-bold text-lg">
-            Forward Meeting
-          </h2>
-
-          <button
-            onClick={onClose}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ padding: 16 }}
           >
-            ✕
-          </button>
+            {/* Meeting Preview */}
+            <View className="border border-gray-200 rounded-xl p-3 mb-4 bg-gray-50">
 
-        </div>
+              <View className="flex-row items-center gap-2">
+                {meeting.call_type === "video" ? (
+                  <Video size={21} color="#2563eb" />
+                ) : (
+                  <Phone size={21} color="#16a34a" />
+                )}
 
-        {/* Meeting Preview */}
+                <Text className="font-semibold text-gray-900">
+                  {meeting.call_type === "video"
+                    ? "Video Meeting"
+                    : "Audio Meeting"}
+                </Text>
+              </View>
 
-        <div className="
-  border
-  rounded-lg
-  p-3
-  mb-4
-  bg-gray-50
-">
+              <Text className="text-xs text-gray-500 mt-2">
+                Expires:{" "}
+                {meeting.expires_at
+                  ? new Date(meeting.expires_at).toLocaleString()
+                  : "Not specified"}
+              </Text>
 
-  <div className="
-    flex
-    items-center
-    gap-2
-  ">
+              {/* Meeting Link */}
+              <View className="mt-3 border border-gray-200 rounded-lg p-3 bg-white">
+                <Text className="text-xs text-gray-500 mb-2">
+                  Meeting Link
+                </Text>
 
-    {meeting?.call_type ===
-    "video" ? (
-      <span>📹</span>
-    ) : (
-      <span>📞</span>
-    )}
+                <Text
+                  selectable
+                  numberOfLines={2}
+                  className="text-xs text-gray-700 mb-3"
+                >
+                  {meetingLink || "Meeting link unavailable"}
+                </Text>
 
-    <span className="font-semibold">
-
-      {meeting?.call_type ===
-      "video"
-        ? "Video Meeting"
-        : "Audio Meeting"}
-
-    </span>
-
-  </div>
-
-  <div className="
-    text-xs
-    text-gray-500
-    mt-2
-  ">
-
-    Expires:
-
-    {" "}
-
-    {new Date(
-      meeting?.expires_at
-    ).toLocaleString()}
-
-  </div>
-
-  <div className="
-    mt-3
-    border
-    rounded-lg
-    p-2
-    bg-white
-  ">
-
-    <div className="
-      text-xs
-      text-gray-500
-      mb-1
-    ">
-      Meeting Link
-    </div>
-
-    <div className="
-      flex
-      items-center
-      gap-2
-    ">
-
-      <input
-        readOnly
-        value={`${window.location.origin}/meeting/${meeting?.room_id}`}
-        className="
-          flex-1
-          border
-          rounded
-          px-2
-          py-1
-          text-xs
-          bg-gray-50
-        "
-      />
-
-      <button
-        onClick={
-          handleCopyLink
-        }
-        className={`
-          px-3
-          py-1
-          rounded
-          text-white
-          text-xs
-          ${
-            copied
-              ? "bg-green-600"
-              : "bg-blue-600"
-          }
-        `}
-      >
-
-        {copied
-          ? "Copied!"
-          : "Copy"}
-
-      </button>
-
-    </div>
-
-  </div>
-
-</div>
-
-        <input
-          type="text"
-          placeholder="Search users or groups..."
-          value={search}
-          onChange={(e) =>
-            setSearch(
-              e.target.value
-            )
-          }
-          className="w-full border rounded p-2 mb-3"
-        />
-
-        <div className="max-h-60 overflow-y-auto scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin space-y-2">
-
-          {filteredTargets.map(
-            item => {
-
-              const targetId =
-              item.__type === "user"
-                ? item.user_id
-                : item.id;
-
-            const key = `${item.__type}-${targetId}`;
-
-            const selected = selectedTargets.includes(key);
-
-            
-              return (
-                <div
-                  key={key}
-                  onClick={() => toggleTarget(item)}
-                  className={`flex items-center justify-between border rounded-lg p-3 cursor-pointer transition-all ${
-                    selected
-                      ? "bg-green-100 border-green-500"
-                      : "bg-white border-gray-200 hover:bg-gray-50"
+                <Pressable
+                  onPress={handleCopyLink}
+                  disabled={!meetingLink}
+                  className={`flex-row items-center justify-center gap-2 py-2.5 rounded-lg ${
+                    copied ? "bg-green-600" : "bg-blue-600"
                   }`}
                 >
+                  {copied ? (
+                    <Check size={16} color="#ffffff" />
+                  ) : (
+                    <Copy size={16} color="#ffffff" />
+                  )}
 
-                  <div>
+                  <Text className="text-white text-sm font-semibold">
+                    {copied ? "Copied!" : "Copy Meeting Link"}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
 
-                    <div className="font-medium">
-                      {item.name}
-                    </div>
+            {/* Search */}
+            <View className="flex-row items-center border border-gray-300 rounded-lg px-3 mb-3">
+              <Search size={18} color="#9ca3af" />
 
-                    <div className="text-xs text-gray-500">
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search users or groups..."
+                placeholderTextColor="#9ca3af"
+                className="flex-1 py-3 px-2 text-gray-900"
+              />
+            </View>
 
-                      {item.__type ===
-                      "group"
-                        ? "Group"
-                        : "User"}
+            {/* Selected count */}
+            <View className="flex-row justify-between items-center mb-2">
+              <Text className="text-sm font-semibold text-gray-800">
+                Select recipients
+              </Text>
 
-                    </div>
+              <Text className="text-xs text-gray-500">
+                {selectedTargets.length} selected
+              </Text>
+            </View>
 
-                  </div>
+            {/* Recipients */}
+            <View className="max-h-64">
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator
+                keyboardShouldPersistTaps="handled"
+              >
+                {filteredTargets.length === 0 ? (
+                  <View className="items-center py-8">
+                    <Users size={30} color="#9ca3af" />
 
-                  <input
-                    type="checkbox"
-                    checked={
-                      selected
-                    }
-                    readOnly
-                  />
+                    <Text className="text-gray-500 text-sm mt-2">
+                      No users or groups found
+                    </Text>
+                  </View>
+                ) : (
+                  filteredTargets.map((item) => {
+                    const targetId =
+                      item.__type === "user"
+                        ? item.user_id
+                        : item.id;
 
-                </div>
-              );
-            }
-          )}
+                    const key = `${item.__type}-${targetId}`;
 
-        </div>
+                    const selected =
+                      selectedTargets.includes(key);
 
-        <button
-        onClick={handleForward}
-        disabled={
-            selectedTargets.length === 0 ||
-            sending
-        }
-        className="
-            w-full
-            mt-4
-            bg-green-600
-            text-white
-            py-3
-            rounded
-            disabled:opacity-50
-            disabled:cursor-not-allowed
-        "
-        >
-        {sending ? (
-            <div className="
-            flex
-            items-center
-            justify-center
-            gap-2
-            ">
-            <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " />
-                Forwarding Link
-            </div>
-        ) : (
-            <>
-            Forward Meeting Link
-            {selectedTargets.length > 0 &&
-                ` (${selectedTargets.length})`}
-            </>
-        )}
-        </button>
+                    return (
+                      <Pressable
+                        key={key}
+                        onPress={() => toggleTarget(item)}
+                        className={`flex-row items-center justify-between border rounded-xl p-3 mb-2 ${
+                          selected
+                            ? "bg-green-50 border-green-500"
+                            : "bg-white border-gray-200"
+                        }`}
+                      >
+                        <View className="flex-1">
+                          <Text className="font-medium text-gray-900">
+                            {item.name}
+                          </Text>
 
-      </div>
+                          <Text className="text-xs text-gray-500 mt-1">
+                            {item.__type === "group"
+                              ? "Group"
+                              : "User"}
+                          </Text>
+                        </View>
 
-    </div>
+                        <View
+                          className={`w-5 h-5 rounded border items-center justify-center ${
+                            selected
+                              ? "bg-green-600 border-green-600"
+                              : "border-gray-400 bg-white"
+                          }`}
+                        >
+                          {selected && (
+                            <Check size={14} color="#ffffff" />
+                          )}
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                )}
+              </ScrollView>
+            </View>
+
+            {/* Forward Button */}
+            <Pressable
+              onPress={handleForward}
+              disabled={
+                selectedTargets.length === 0 || sending
+              }
+              className={`flex-row items-center justify-center gap-2 mt-4 py-3.5 rounded-xl ${
+                selectedTargets.length === 0 || sending
+                  ? "bg-green-300"
+                  : "bg-green-600"
+              }`}
+            >
+              {sending ? (
+                <>
+                  <ActivityIndicator color="#ffffff" size="small" />
+
+                  <Text className="text-white font-semibold">
+                    Forwarding Link...
+                  </Text>
+                </>
+              ) : (
+                <Text className="text-white font-semibold">
+                  Forward Meeting Link
+                  {selectedTargets.length > 0
+                    ? ` (${selectedTargets.length})`
+                    : ""}
+                </Text>
+              )}
+            </Pressable>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

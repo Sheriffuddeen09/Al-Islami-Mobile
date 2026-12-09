@@ -1,4 +1,14 @@
+
 import { useEffect, useState } from "react";
+
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
 
 import {
   X,
@@ -9,10 +19,14 @@ import {
   QrCode,
   Hash,
   Smartphone,
-  Loader2,
-} from "lucide-react";
+  RefreshCw,
+} from "lucide-react-native";
 
-import { QRCodeCanvas } from "qrcode.react";
+import QRCode from "react-native-qrcode-svg";
+import * as SecureStore from "expo-secure-store";
+import * as Clipboard from "expo-clipboard";
+
+import Toast from "react-native-toast-message";
 
 import api from "../../Api/axios";
 
@@ -27,67 +41,43 @@ export default function EncryptionModal({
   chatId,
   activeChat,
 }) {
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState("pending");
 
-  const [loading, setLoading] =
-    useState(false);
+  const [verification, setVerification] = useState(null);
 
-  const [status, setStatus] =
-    useState("pending");
+  const [showQR, setShowQR] = useState(false);
+  const [showNumber, setShowNumber] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const [verification, setVerification] =
-    useState(null);
-
-  const [showQR, setShowQR] =
-    useState(false);
-
-  const [showNumber, setShowNumber] =
-    useState(false);
-
-  const [copied, setCopied] =
-    useState(false);
-
-  const [publicKey, setPublicKey] =
-    useState("");
-
-  const [privateKey, setPrivateKey] =
-    useState("");
-
-  const [securityNumber, setSecurityNumber] =
-    useState("");
+  const [publicKey, setPublicKey] = useState("");
+  const [securityNumber, setSecurityNumber] = useState("");
 
   // ============================================
   // SETUP ENCRYPTION
   // ============================================
 
-  useEffect(() => {
-
-    if (!open || !chatId) return;
-
-    setupEncryption();
-
-  }, [open, chatId]);
-
   const setupEncryption = async () => {
+    if (!chatId || loading) return;
 
     try {
-
       setLoading(true);
-
       setStatus("pending");
+
+      setShowQR(false);
+      setShowNumber(false);
+      setCopied(false);
 
       // ============================================
       // GENERATE DEVICE KEYS
       // ============================================
 
-      const keys =
-        await generateKeyPair();
+      const keys = await generateKeyPair();
 
       setPublicKey(keys.publicKey);
 
-      setPrivateKey(keys.privateKey);
-
-      // save private locally ONLY
-      localStorage.setItem(
+      // Save private key securely on the device only.
+      await SecureStore.setItemAsync(
         "private_key",
         keys.privateKey
       );
@@ -96,13 +86,9 @@ export default function EncryptionModal({
       // SAVE PUBLIC KEY
       // ============================================
 
-      await api.post(
-        "/api/save-public-key",
-        {
-          public_key:
-            keys.publicKey,
-        }
-      );
+      await api.post("/api/save-public-key", {
+        public_key: keys.publicKey,
+      });
 
       // ============================================
       // GENERATE CHAT KEY
@@ -123,12 +109,11 @@ export default function EncryptionModal({
       setVerification(res.data);
 
       // ============================================
-      // SECURITY NUMBER
+      // GENERATE SECURITY NUMBER
       // ============================================
 
       const number = await sha256(
-        keys.publicKey +
-        res.data.security_code
+        keys.publicKey + res.data.security_code
       );
 
       setSecurityNumber(number);
@@ -142,116 +127,147 @@ export default function EncryptionModal({
       );
 
       if (verify.data.verified) {
-
         setStatus("verified");
-
       } else {
-
         setStatus("failed");
       }
-
     } catch (err) {
-
-      console.error(err);
+      console.error(
+        "Encryption setup error:",
+        err.response?.data || err.message
+      );
 
       setStatus("failed");
-
     } finally {
-
       setLoading(false);
     }
   };
 
   // ============================================
+  // INITIALIZE
+  // ============================================
+
+  useEffect(() => {
+    if (open && chatId) {
+      setupEncryption();
+    }
+  }, [open, chatId]);
+
+  // ============================================
   // COPY SECURITY NUMBER
   // ============================================
 
-  const copySecurityNumber =
-    async () => {
-
+  const copySecurityNumber = async () => {
     if (!securityNumber) return;
 
-    await navigator.clipboard.writeText(
-      securityNumber
-    );
+    try {
+      await Clipboard.setStringAsync(securityNumber);
 
-    setCopied(true);
+      setCopied(true);
 
-    setTimeout(() => {
+      Toast.show({
+        type: "success",
+        text1: "Security number copied",
+      });
 
-      setCopied(false);
+      setTimeout(() => {
+        setCopied(false);
+      }, 2000);
+    } catch (error) {
+      console.error("Clipboard error:", error);
 
-    }, 2000);
+      Toast.show({
+        type: "error",
+        text1: "Could not copy security number",
+      });
+    }
   };
+
+  // ============================================
+  // SECURITY NUMBER GROUPING
+  // ============================================
+
+  const securityGroups =
+    securityNumber?.match(/.{1,5}/g) || [];
+
+  // ============================================
+  // QR DATA
+  // ============================================
+
+  const qrValue = JSON.stringify({
+    security_number: securityNumber,
+    chat_id: chatId,
+  });
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black/70 backdrop-blur-sm flex justify-center items-center sm:p-4">
-
-      <div className="w-full max-w-md sm:max-w-3xl sm:h-[600px] h-full rounded-xl scrollbar-thin bg-[#0b141a] text-white overflow-y-auto">
-
+    <Modal
+      visible={open}
+      animationType="fade"
+      presentationStyle="fullScreen"
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-[#0b141a]">
         {/* ============================================
             HEADER
         ============================================ */}
 
-        <div className="sticky top-0 z-50 bg-[#0b141a] border-b border-white/10">
+        <View className="flex-row items-center gap-4 px-4 py-4 border-b border-white/10">
+          <Pressable
+            onPress={onClose}
+            hitSlop={10}
+          >
+            <X size={26} color="white" />
+          </Pressable>
 
-          <div className="flex items-center gap-4 px-4 py-4">
+          <View className="flex-1">
+            <Text className="text-xl font-semibold text-white">
+              Encryption
+            </Text>
 
-            <button
-              onClick={onClose}
-              className="text-white"
-            >
-              <X size={26} />
-            </button>
-
-            <div>
-
-              <h2 className="text-xl font-semibold">
-                Encryption
-              </h2>
-
-              <p className="text-xs text-white mt02">
-                Messages and calls are end-to-end encrypted
-              </p>
-            </div>
-          </div>
-        </div>
+            <Text className="text-xs text-gray-400 mt-1">
+              Messages and calls are end-to-end encrypted
+            </Text>
+          </View>
+        </View>
 
         {/* ============================================
             BODY
         ============================================ */}
 
-        <div className="px-6 py-6">
-
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{
+            paddingHorizontal: 24,
+            paddingVertical: 28,
+            paddingBottom: 50,
+          }}
+          showsVerticalScrollIndicator={false}
+        >
           {/* ============================================
-              STATUS UI
+              PENDING
           ============================================ */}
 
           {status === "pending" && (
-
-            <div className="flex flex-col items-center text-center">
-
-              <div className="w-40 h-40 rounded-full border-4 border-dashed border-green-500 flex items-center justify-center animate-spin mb-8">
-
-                <div className="w-28 h-28 rounded-full bg-green-500/20 flex items-center justify-center">
-
-                  <Loader2
-                    size={60}
-                    className="animate-spin text-green-400"
+            <View className="items-center justify-center py-10">
+              <View className="w-40 h-40 rounded-full border-4 border-dashed border-green-500 items-center justify-center mb-8">
+                <View className="w-28 h-28 rounded-full bg-green-500/20 items-center justify-center">
+                  <ActivityIndicator
+                    size="large"
+                    color="#4ADE80"
                   />
-                </div>
-              </div>
+                </View>
+              </View>
 
-              <h2 className="text-2xl font-bold mb-3">
+              <Text className="text-2xl font-bold text-white mb-3 text-center">
                 Verifying Encryption
-              </h2>
+              </Text>
 
-              <p className="text-white  text-sm">
+              <Text className="text-gray-400 text-sm text-center">
                 Setting up secure encrypted communication...
-              </p>
-            </div>
+              </Text>
+            </View>
           )}
 
           {/* ============================================
@@ -259,261 +275,261 @@ export default function EncryptionModal({
           ============================================ */}
 
           {status === "verified" && (
+            <View className="items-center">
+              {/* VERIFICATION ILLUSTRATION */}
+              <View className="relative">
+                <View className="w-56 h-56 rounded-full bg-[#d9fdd3] items-center justify-center">
+                  <View className="flex-row items-center gap-4">
+                    {/* PHONE ONE */}
+                    <View className="w-16 h-32 bg-white rounded-xl border-4 border-black items-center pt-5">
+                      <View className="w-8 h-3 rounded bg-green-500" />
 
-            <div className="flex flex-col items-center">
+                      <View className="w-6 h-3 rounded bg-gray-300 mt-4" />
 
-              <div className="relative">
+                      <View className="w-6 h-1 rounded bg-black mt-auto mb-3" />
+                    </View>
 
-                <div className="w-56 h-56 rounded-full bg-[#d9fdd3] flex items-center justify-center">
+                    {/* PHONE TWO */}
+                    <View className="w-16 h-32 bg-white rounded-xl border-4 border-black items-center pt-5">
+                      <View className="w-8 h-3 rounded bg-gray-300" />
 
-                  <div className="flex items-center gap-4">
+                      <View className="w-6 h-3 rounded bg-green-500 mt-4" />
 
-                    <div className="w-16 h-32 bg-white rounded-xl border-4 border-black relative">
+                      <View className="w-6 h-1 rounded bg-black mt-auto mb-3" />
+                    </View>
+                  </View>
+                </View>
 
-                      <div className="absolute top-5 left-4 w-8 h-3 rounded bg-green-500"></div>
-
-                      <div className="absolute top-12 left-3 w-6 h-3 rounded bg-gray-300"></div>
-
-                      <div className="absolute bottom-3 left-5 w-6 h-1 rounded bg-black"></div>
-                    </div>
-
-                    <div className="w-16 h-32 bg-white rounded-xl border-4 border-black relative">
-
-                      <div className="absolute top-5 left-4 w-8 h-3 rounded bg-gray-300"></div>
-
-                      <div className="absolute top-12 left-3 w-6 h-3 rounded bg-green-500"></div>
-
-                      <div className="absolute bottom-3 left-5 w-6 h-1 rounded bg-black"></div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="absolute bottom-4 right-4 w-16 h-16 rounded-full bg-green-500 flex items-center justify-center border-4 border-[#0b141a]">
-
+                {/* VERIFIED BADGE */}
+                <View className="absolute bottom-4 right-4 w-16 h-16 rounded-full bg-green-500 items-center justify-center border-4 border-[#0b141a]">
                   <ShieldCheck
                     size={32}
-                    className="text-black"
+                    color="black"
                   />
-                </div>
-              </div>
+                </View>
+              </View>
 
-              <h2 className="mt-8 text-sm font-bold text-center">
+              {/* TITLE */}
+              <Text className="mt-8 text-base font-bold text-white text-center">
                 End-to-end encryption verified
-              </h2>
+              </Text>
 
-              <p className="text-white text-xs text-center mt-2">
+              <Text className="text-gray-400 text-xs text-center mt-2">
                 Your messages with{" "}
-                {activeChat?.name}
-                {" "}are secured with encryption.
-              </p>
+                {activeChat?.name || "this contact"} are
+                secured with encryption.
+              </Text>
 
               {/* ============================================
-                  SECURITY INFO
+                  ENCRYPTION DETAILS
               ============================================ */}
 
-              <div className="w-full mt-8 space-y-4">
-
-                <div className="bg-[#111b21] rounded-3xl p-5">
-
-                  <div className="flex items-center gap-3 mb-4">
-
+              <View className="w-full mt-8 gap-4">
+                <View className="bg-[#111b21] rounded-3xl p-5">
+                  <View className="flex-row items-center gap-3 mb-5">
                     <Lock
                       size={22}
-                      className="text-green-400"
+                      color="#4ADE80"
                     />
 
-                    <h3 className="font-semibold">
+                    <Text className="font-semibold text-white">
                       Encryption Details
-                    </h3>
-                  </div>
+                    </Text>
+                  </View>
 
-                  <div className="space-y-3 text-sm">
-
-                    <div className="flex justify-between">
-
-                      <span className="text-white">
+                  <View className="gap-4">
+                    <View className="flex-row justify-between items-center">
+                      <Text className="text-gray-400 text-sm">
                         Algorithm
-                      </span>
+                      </Text>
 
-                      <span>
+                      <Text className="text-white text-sm">
                         AES-256 + RSA
-                      </span>
-                    </div>
+                      </Text>
+                    </View>
 
-                    <div className="flex justify-between">
-
-                      <span className="text-white">
+                    <View className="flex-row justify-between items-center">
+                      <Text className="text-gray-400 text-sm">
                         Key Exchange
-                      </span>
+                      </Text>
 
-                      <span>
+                      <Text className="text-white text-sm">
                         Secure
-                      </span>
-                    </div>
+                      </Text>
+                    </View>
 
-                    <div className="flex justify-between">
-
-                      <span className="text-white ">
+                    <View className="flex-row justify-between items-center">
+                      <Text className="text-gray-400 text-sm">
                         Verification
-                      </span>
+                      </Text>
 
-                      <span className="text-green-400">
+                      <Text className="text-green-400 text-sm">
                         Verified
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                      </Text>
+                    </View>
+                  </View>
+                </View>
 
                 {/* ============================================
-                    QR SECTION
+                    QR CODE SECTION
                 ============================================ */}
 
-                <button
-                  onClick={() => {
-
-                    setShowQR(!showQR);
-
+                <Pressable
+                  onPress={() => {
+                    setShowQR((prev) => !prev);
                     setShowNumber(false);
                   }}
-                  className="w-full bg-[#111b21] rounded-3xl p-5 flex items-center justify-between"
+                  className="w-full bg-[#111b21] rounded-3xl p-5 flex-row items-center justify-between"
                 >
+                  <View className="flex-row items-center gap-4">
+                    <View className="w-14 h-14 rounded-2xl bg-black/20 items-center justify-center">
+                      <QrCode
+                        size={30}
+                        color="white"
+                      />
+                    </View>
 
-                  <div className="flex items-center gap-4">
-
-                    <div className="w-14 h-14 rounded-2xl bg-black/20 flex items-center justify-center">
-
-                      <QrCode size={30} />
-                    </div>
-
-                    <div className="text-left">
-
-                      <p className="font-semibold text-sm">
+                    <View>
+                      <Text className="font-semibold text-white text-sm">
                         Scan QR Code
-                      </p>
+                      </Text>
 
-                      <p className="text-sm text-white text-xs">
+                      <Text className="text-gray-400 text-xs mt-1">
                         Verify with another device
-                      </p>
-                    </div>
-                  </div>
+                      </Text>
+                    </View>
+                  </View>
 
-                  <Smartphone size={22} />
-                </button>
+                  <Smartphone
+                    size={22}
+                    color="white"
+                  />
+                </Pressable>
 
                 {showQR && (
+                  <View className="bg-white rounded-3xl p-6 items-center">
+                    {securityNumber ? (
+                      <>
+                        <QRCode
+                          value={qrValue}
+                          size={220}
+                          color="#000000"
+                          backgroundColor="#FFFFFF"
+                        />
 
-                  <div className="bg-white rounded-3xl p-6 flex justify-center">
-
-                    <QRCodeCanvas
-                      value={JSON.stringify({
-                        security_number:
-                          securityNumber,
-                        chat_id: chatId,
-                      })}
-                      size={240}
-                    />
-                  </div>
+                        <Text className="text-gray-500 text-xs mt-4 text-center">
+                          Scan this code to compare encryption
+                          verification details.
+                        </Text>
+                      </>
+                    ) : (
+                      <ActivityIndicator color="#16A34A" />
+                    )}
+                  </View>
                 )}
 
                 {/* ============================================
-                    SECURITY NUMBER
+                    SECURITY NUMBER SECTION
                 ============================================ */}
 
-                <button
-                  onClick={() => {
-
-                    setShowNumber(
-                      !showNumber
-                    );
-
+                <Pressable
+                  onPress={() => {
+                    setShowNumber((prev) => !prev);
                     setShowQR(false);
                   }}
-                  className="w-full bg-[#111b21] rounded-3xl p-5 flex items-center justify-between"
+                  className="w-full bg-[#111b21] rounded-3xl p-5 flex-row items-center justify-between"
                 >
+                  <View className="flex-row items-center gap-4">
+                    <View className="w-14 h-14 rounded-2xl bg-black/20 items-center justify-center">
+                      <Hash
+                        size={28}
+                        color="white"
+                      />
+                    </View>
 
-                  <div className="flex items-center gap-4">
-
-                    <div className="w-14 h-14 rounded-2xl bg-black/20 flex items-center justify-center">
-
-                      <Hash size={28} />
-                    </div>
-
-                    <div className="text-left">
-
-                      <p className="font-semibold text-sm">
+                    <View>
+                      <Text className="font-semibold text-white text-sm">
                         Security Number
-                      </p>
+                      </Text>
 
-                      <p className="text-sm text-white text-xs">
+                      <Text className="text-gray-400 text-xs mt-1">
                         Compare with recipient
-                      </p>
-                    </div>
-                  </div>
+                      </Text>
+                    </View>
+                  </View>
 
-                  <Lock size={22} />
-                </button>
+                  <Lock
+                    size={22}
+                    color="white"
+                  />
+                </Pressable>
 
                 {showNumber && (
-
-                  <div className="bg-[#111b21] rounded-3xl p-5">
-
-                    <div className="grid grid-cols-3 gap-3">
-
-                      {securityNumber
-                        ?.match(/.{1,5}/g)
-                        ?.map((num, index) => (
-
-                        <div
+                  <View className="bg-[#111b21] rounded-3xl p-5">
+                    <View className="flex-row flex-wrap gap-3">
+                      {securityGroups.map((number, index) => (
+                        <View
                           key={index}
-                          className="bg-[#202c33] rounded-2xl py-4 text-center font-semibold text-sm"
+                          className="w-[30%] bg-[#202c33] rounded-2xl py-4 items-center justify-center"
                         >
-                          {num}
-                        </div>
+                          <Text className="text-white font-semibold text-sm">
+                            {number}
+                          </Text>
+                        </View>
                       ))}
-                    </div>
+                    </View>
 
-                    <button
-                      onClick={
-                        copySecurityNumber
-                      }
-                      className="mt-5 flex items-center gap-2 text-sm text-gray-300"
+                    <Pressable
+                      onPress={copySecurityNumber}
+                      className="mt-5 flex-row items-center gap-2"
                     >
-
                       {copied ? (
                         <>
                           <Check
                             size={18}
-                            className="text-green-500"
+                            color="#22C55E"
                           />
-                          Copied
+
+                          <Text className="text-green-400 text-sm">
+                            Copied
+                          </Text>
                         </>
                       ) : (
                         <>
-                          <Copy size={18} />
-                          Copy Security Number
+                          <Copy
+                            size={18}
+                            color="#D1D5DB"
+                          />
+
+                          <Text className="text-gray-300 text-sm">
+                            Copy Security Number
+                          </Text>
                         </>
                       )}
-                    </button>
-                  </div>
+                    </Pressable>
+                  </View>
                 )}
 
                 {/* ============================================
                     PUBLIC KEY
                 ============================================ */}
 
-                <div className="bg-[#111b21] rounded-3xl p-5">
-
-                  <h3 className="font-semibold mb-3">
+                <View className="bg-[#111b21] rounded-3xl p-5">
+                  <Text className="font-semibold text-white mb-3">
                     Public Key
-                  </h3>
+                  </Text>
 
-                  <div className="bg-[#202c33] rounded-2xl p-4 break-all text-xs text-gray-300 max-h-40 overflow-y-auto no-scrollbar">
-
-                    {publicKey}
-                  </div>
-                </div>
-              </div>
-            </div>
+                  <View className="bg-[#202c33] rounded-2xl p-4">
+                    <Text
+                      selectable
+                      className="text-xs text-gray-300 leading-5"
+                    >
+                      {publicKey}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </View>
           )}
 
           {/* ============================================
@@ -521,45 +537,57 @@ export default function EncryptionModal({
           ============================================ */}
 
           {status === "failed" && (
-
-            <div className="flex flex-col items-center text-center">
-
-              <div className="w-40 h-40 rounded-full border-[10px] border-red-500/20 flex items-center justify-center mb-8">
-
+            <View className="items-center justify-center py-10">
+              <View className="w-40 h-40 rounded-full border-[10px] border-red-500/20 items-center justify-center mb-8">
                 <Lock
                   size={80}
-                  className="text-red-400"
+                  color="#F87171"
                 />
-              </div>
+              </View>
 
-              <h2 className="text-2xl font-bold mb-3">
+              <Text className="text-2xl font-bold text-white mb-3 text-center">
                 Verification Failed
-              </h2>
+              </Text>
 
-              <p className="text-white  text-sm">
+              <Text className="text-gray-400 text-sm text-center">
                 Could not verify encryption at this time.
-              </p>
+              </Text>
 
-              <button
-                onClick={setupEncryption}
-                className="mt-8 bg-green-500 text-black font-semibold px-8 py-3 rounded-full"
+              <Pressable
+                onPress={setupEncryption}
+                disabled={loading}
+                className="mt-8 bg-green-500 px-8 py-3 rounded-full flex-row items-center gap-2"
               >
-                Retry Verification
-              </button>
-            </div>
+                <RefreshCw
+                  size={17}
+                  color="black"
+                />
+
+                <Text className="text-black font-semibold">
+                  Retry Verification
+                </Text>
+              </Pressable>
+            </View>
           )}
 
           {/* ============================================
-              LOADING
+              LOADING MESSAGE
           ============================================ */}
 
-          {loading && (
-            <div className="mt-6 text-center text-white  text-sm">
-              Preparing secure encrypted session...
-            </div>
+          {loading && status !== "pending" && (
+            <View className="mt-6 flex-row items-center justify-center gap-2">
+              <ActivityIndicator
+                size="small"
+                color="#4ADE80"
+              />
+
+              <Text className="text-gray-400 text-sm">
+                Preparing secure encrypted session...
+              </Text>
+            </View>
           )}
-        </div>
-      </div>
-    </div>
+        </ScrollView>
+      </View>
+    </Modal>
   );
 }

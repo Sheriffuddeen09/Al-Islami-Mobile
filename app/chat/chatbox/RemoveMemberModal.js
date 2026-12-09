@@ -1,35 +1,48 @@
-import { useState, useMemo } from "react";
+
+import { useState, useMemo, useEffect } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+import { X, UserMinus } from "lucide-react-native";
+import Toast from "react-native-toast-message";
 import api from "../../Api/axios";
-import { toast } from "react-hot-toast";
-import { Loader2, X } from "lucide-react";
 
 export default function RemoveMemberModal({
   chat,
   onClose,
   currentUserId,
-  setActiveChat
+  setActiveChat,
 }) {
-  const [members, setMembers] = useState(chat.members || []);
+  const [members, setMembers] = useState(chat?.members || []);
   const [loadingId, setLoadingId] = useState(null);
 
+  // Keep members synchronized if the active chat changes.
+  useEffect(() => {
+    setMembers(chat?.members || []);
+  }, [chat?.id, chat?.members]);
 
   const colors = [
-      "bg-orange-500",
-      "bg-blue-500",
-      "bg-green-500",
-      "bg-purple-500",
-      "bg-pink-500"
-    ];
-  
-    const getColor = (name = "") => {
-      const index = name.charCodeAt(0) % colors.length;
-      return colors[index];
-    };
-  
-    const getInitial = (name) => {
-      if (!name) return "?";
-      return name.charAt(0).toUpperCase();
-    };
+    "#F97316",
+    "#3B82F6",
+    "#22C55E",
+    "#A855F7",
+    "#EC4899",
+  ];
+
+  const getColor = (name = "") => {
+    const index = name.charCodeAt(0) % colors.length;
+    return colors[index];
+  };
+
+  const getInitial = (name) => {
+    if (!name) return "?";
+    return name.charAt(0).toUpperCase();
+  };
 
   const removeMember = async (userId) => {
     try {
@@ -39,9 +52,13 @@ export default function RemoveMemberModal({
         user_id: userId,
       });
 
-      setMembers((prev) => prev.filter((m) => m.id !== userId));
+      setMembers((prev) =>
+        prev.filter((member) => member.id !== userId)
+      );
+
       setActiveChat((prev) => {
         if (!prev) return prev;
+
         return {
           ...prev,
           members: (prev.members || []).filter(
@@ -49,94 +66,151 @@ export default function RemoveMemberModal({
           ),
         };
       });
-      toast.success("Member removed");
+
+      Toast.show({
+        type: "success",
+        text1: "Member removed",
+      });
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to remove member");
+      console.error("Remove member error:", err);
+
+      Toast.show({
+        type: "error",
+        text1: "Failed to remove member",
+      });
     } finally {
       setLoadingId(null);
     }
   };
 
-  
   const filteredMembers = useMemo(() => {
-    return members.filter((m) => {
+    return members.filter((member) => {
       return (
-        m.id !== currentUserId &&
-        (m.role ?? "member") !== "admin"
+        member.id !== currentUserId &&
+        (member.role ?? "member") !== "admin"
       );
     });
   }, [members, currentUserId]);
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-md flex justify-center items-center z-50">
+    <Modal
+      visible={!!chat}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/40 justify-center items-center px-5">
+        <Pressable
+          className="absolute inset-0"
+          onPress={onClose}
+        />
 
-      <div className="bg-white w-80 rounded-lg shadow-lg flex flex-col max-h-[400px]">
+        <View className="bg-white w-full max-w-sm rounded-xl shadow-xl overflow-hidden max-h-[400px]">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between p-4 border-b border-gray-200">
+            <Text className="font-bold text-base text-gray-900">
+              Remove Member
+            </Text>
 
-        {/* HEADER */}
-        <div className="flex items-center justify-between p-3 border-b">
-          <h3 className="font-bold">Remove Member</h3>
+            <Pressable
+              onPress={onClose}
+              className="p-1 rounded-full active:bg-gray-100"
+              hitSlop={8}
+            >
+              <X size={24} color="#374151" />
+            </Pressable>
+          </View>
 
-          <button
-            onClick={onClose}
-            className="p-1 rounded hover:bg-gray-100"
+          {/* CONTENT */}
+          <ScrollView
+            className="flex-1 p-3"
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
-            <X size={24} />
-          </button>
-        </div>
+            {filteredMembers.length === 0 ? (
+              <View className="py-8 items-center">
+                <UserMinus size={30} color="#9CA3AF" />
 
-        {/* CONTENT (SCROLLABLE) */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                <Text className="text-sm text-gray-400 mt-3">
+                  No members available
+                </Text>
+              </View>
+            ) : (
+              filteredMembers.map((member) => {
+                const isLoading = loadingId === member.id;
 
-          {filteredMembers.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center">
-              No members available
-            </p>
-          ) : (
-            filteredMembers.map((member) => (
-              <div
-                key={member.id}
-                className="flex justify-between items-center py-2 border-b"
-              >
-               <div className="flex items-center gap-3">
-                
-                <div
-                className={`w-10 h-10 rounded-full text-white flex items-center justify-center font-bold ${getColor(
-                    member?.first_name
-                )}`}
-                >
-                {getInitial(`${member?.first_name} ${member?.last_name}`)}
-                </div>
+                const fullName = [
+                  member?.first_name,
+                  member?.last_name,
+                ]
+                  .filter(Boolean)
+                  .join(" ");
 
-                <span className="text-sm">
-                {member.first_name} {member.last_name}
-                </span>
-            </div>
+                return (
+                  <View
+                    key={member.id}
+                    className="flex-row justify-between items-center py-3 border-b border-gray-100"
+                  >
+                    {/* MEMBER INFO */}
+                    <View className="flex-row items-center gap-3 flex-1">
+                      <View
+                        style={{
+                          backgroundColor: getColor(
+                            member?.first_name || ""
+                          ),
+                        }}
+                        className="w-10 h-10 rounded-full items-center justify-center"
+                      >
+                        <Text className="text-white font-bold text-base">
+                          {getInitial(fullName)}
+                        </Text>
+                      </View>
 
-                <button
-                  onClick={() => removeMember(member.id)}
-                  disabled={loadingId === member.id}
-                  className={`text-sm px-3 py-1 rounded transition ${
-                    loadingId === member.id
-                      ? "bg-gray-300 text-gray-600"
-                      : "text-red-500 hover:text-red-700"
-                  }`}
-                >
-                  {loadingId === member.id ? (
-                    <span className="flex items-center gap-1">
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Removing
-                    </span>
-                  ) : (
-                    "Remove"
-                  )}
-                </button>
-              </div>
-            ))
-          )}
+                      <Text
+                        className="text-sm text-gray-800 flex-1"
+                        numberOfLines={1}
+                      >
+                        {fullName || "Unknown member"}
+                      </Text>
+                    </View>
 
-        </div>
-      </div>
-    </div>
+                    {/* REMOVE BUTTON */}
+                    <Pressable
+                      onPress={() => removeMember(member.id)}
+                      disabled={loadingId !== null}
+                      className={`flex-row items-center justify-center px-3 py-2 rounded-lg ml-2 ${
+                        isLoading
+                          ? "bg-gray-300"
+                          : loadingId !== null
+                            ? "opacity-40"
+                            : "bg-red-50 active:bg-red-100"
+                      }`}
+                    >
+                      {isLoading ? (
+                        <>
+                          <ActivityIndicator
+                            size="small"
+                            color="#4B5563"
+                          />
+
+                          <Text className="text-xs text-gray-600 ml-2">
+                            Removing
+                          </Text>
+                        </>
+                      ) : (
+                        <Text className="text-sm text-red-500 font-medium">
+                          Remove
+                        </Text>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

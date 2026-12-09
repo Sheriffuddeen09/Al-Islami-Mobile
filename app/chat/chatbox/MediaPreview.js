@@ -1,2994 +1,1446 @@
-import { useEffect, useRef, useState } from "react";
-import toast from "react-hot-toast";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+
+import {
+  VideoView,
+  useVideoPlayer,
+} from "expo-video";
+
+import Slider from "@react-native-community/slider";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Clipboard from "expo-clipboard";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+
+import Toast from "react-native-toast-message";
+
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  Gauge,
+  Maximize,
+  MoreVertical,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react-native";
+
 import ReactionMediaPopup from "./ReactionMediaPopup";
 import DeleteModal from "../chatcomponent/DeleteModal";
 import { ReportModal } from "../chatcomponent/ReportModal";
-import { useAuth } from "../../layout/AuthProvider";
 import PreviewMessageText from "./PreviewMessageText";
+
+import { useAuth } from "../../layout/AuthProvider";
 import api from "../../Api/axios";
 
-// Delete
+
+// ------------------------------------------------------
+// HELPERS
+// ------------------------------------------------------
+
+const API_BASE = (
+  api.defaults.baseURL ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  "http://10.0.2.2:8000"
+).replace(/\/api\/?$/, "").replace(/\/$/, "");
+
+const AVATAR_COLORS = [
+  "#2563eb",
+  "#7c3aed",
+  "#db2777",
+  "#ea580c",
+  "#059669",
+  "#0891b2",
+  "#4f46e5",
+  "#be123c",
+];
+
+const getColor = (name = "") => {
+  const value = String(name || "A");
+  const index = value.charCodeAt(0) % AVATAR_COLORS.length;
+
+  return {
+    backgroundColor: AVATAR_COLORS[index],
+  };
+};
+
+const getInitial = (name = "") => {
+  return String(name || "U").trim().charAt(0).toUpperCase();
+};
+
+const formatTime = (seconds = 0) => {
+  const value = Number(seconds) || 0;
+
+  if (!Number.isFinite(value)) return "0:00";
+
+  const mins = Math.floor(value / 60);
+  const secs = Math.floor(value % 60);
+
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+};
+
+const getFileExtension = (type = "") => {
+  const value = String(type).toLowerCase();
+
+  if (value.includes("video")) return ".mp4";
+  if (value.includes("image")) return ".jpg";
+  if (value.includes("audio")) return ".mp3";
+
+  return ".file";
+};
+
+
+// ------------------------------------------------------
+// COMPONENT
+// ------------------------------------------------------
+
 export default function MediaPreview({
-    preview,
-    setPreview,
-    activeChat,
-    msg,
-    react,
-    setSelectedMessages,
-    setUiState,
-    isMine,
-    setSelectedMsg,
-    messages,
-    selectedMessages,
-    setForwardMessage,
-    togglePin,
-    setMessages,
-    setActiveMenuId,
+  preview,
+  setPreview,
+  activeChat,
+  react,
+  setSelectedMessages,
+  setUiState,
+  isMine,
+  setSelectedMsg,
+  messages = [],
+  selectedMessages = [],
+  setForwardMessage,
+  togglePin,
+  setMessages,
+  setActiveMenuId,
 }) {
-    const { user } = useAuth();
+  const { user } = useAuth();
 
-    const { items = [], index = 0 } = preview || {};
+  // ----------------------------------------------------
+  // PREVIEW DATA
+  // ----------------------------------------------------
 
-    const current = items[index];
+  const items = preview?.items || [];
+  const index = preview?.index ?? 0;
+  const current = items[index];
 
-    /* =========================================================
-       GENERAL STATE
-    ========================================================= */
+  // Find the original chat message associated with this
+  // media item. MediaGrid items may have their own file ID.
+  const msg = useMemo(() => {
+    if (preview?.message) return preview.message;
+    if (preview?.msg) return preview.msg;
 
-    const [showMenu, setShowMenu] = useState(false);
-    const [showReactionPopupId, setShowReactionPopupId] =
-        useState(null);
+    const found = messages.find(message => {
+      if (message.id === current?.message_id) return true;
+      if (message.id === current?.id) return true;
 
-    const [openDelete, setOpenDelete] = useState(false);
-    const [reportMessage, setReportMessage] =
-        useState(false);
+      return message.files?.some(file =>
+        file.id === current?.id
+      );
+    });
 
-    /* =========================================================
-       PIN
-    ========================================================= */
+    return found || current || null;
+  }, [preview, messages, current]);
 
-    const [showPinDuration, setShowPinDuration] =
-        useState(false);
+  const currentType = String(
+    current?.type ||
+    current?.media_type ||
+    current?.mime_type ||
+    ""
+  ).toLowerCase();
 
-    const [pinningMessage, setPinningMessage] =
-        useState(null);
+  const isVideo =
+    currentType === "video" ||
+    currentType === "video_message" ||
+    currentType.startsWith("video/");
 
-    const [pinLoading, setPinLoading] =
-        useState(false);
+  const isImage =
+    currentType === "image" ||
+    currentType.startsWith("image/");
 
-    /* =========================================================
-       MEDIA LOADING
-    ========================================================= */
+  const isGroup = activeChat?.type === "group";
 
-    const [mediaLoading, setMediaLoading] =
-        useState(true);
+  const hasPrevious = index > 0;
+  const hasNext = index < items.length - 1;
 
-    const [videoLoading, setVideoLoading] =
-        useState(false);
+  // ----------------------------------------------------
+  // MEDIA URL
+  // ----------------------------------------------------
 
-    const [imageLoading, setImageLoading] =
-        useState(false);
+  const mediaUrl = useMemo(() => {
+    if (!current) return null;
 
-    /* =========================================================
-       VIDEO
-    ========================================================= */
+    const file =
+      current.file ||
+      current.file_url ||
+      current.url ||
+      current.path;
 
-    const videoRef = useRef(null);
-    const videoContainerRef = useRef(null);
+    if (!file || typeof file !== "string") return null;
 
-    const [isPlaying, setIsPlaying] =
-        useState(false);
+    if (
+      file.startsWith("http://") ||
+      file.startsWith("https://")
+    ) {
+      return file;
+    }
 
-    const [isMuted, setIsMuted] =
-        useState(false);
+    if (file.startsWith("file://")) {
+      return file;
+    }
 
-    const [volume, setVolume] =
-        useState(1);
+    if (file.startsWith("/")) {
+      return `${API_BASE}${file}`;
+    }
 
-    const [playbackRate, setPlaybackRate] =
-        useState(1);
+    if (file.startsWith("storage/")) {
+      return `${API_BASE}/${file}`;
+    }
 
-    const [showSpeed, setShowSpeed] =
-        useState(false);
+    return `${API_BASE}/storage/${file}`;
+  }, [current]);
 
-    const [showOverlay, setShowOverlay] =
-        useState(true);
+  // ----------------------------------------------------
+  // STATE
+  // ----------------------------------------------------
 
-    const [currentTime, setCurrentTime] =
-        useState(0);
+  const [showMenu, setShowMenu] = useState(null);
 
-    const [duration, setDuration] =
-        useState(0);
+  const [showReactionPopupId, setShowReactionPopupId] =
+    useState(null);
 
-    const hideControlsTimer =
-        useRef(null);
+  const [openDelete, setOpenDelete] = useState(false);
+  const [reportMessage, setReportMessage] = useState(false);
 
-    const navigationLockRef =
-        useRef(false);
+  const [showPinDuration, setShowPinDuration] =
+    useState(false);
 
-    /* =========================================================
-       SWIPE
-    ========================================================= */
+  const [pinningMessage, setPinningMessage] = useState(null);
+  const [pinLoading, setPinLoading] = useState(false);
 
-    const touchStartX =
-        useRef(0);
+  const [mediaLoading, setMediaLoading] = useState(true);
+  const [imageLoading, setImageLoading] = useState(false);
+  const [videoLoading, setVideoLoading] = useState(false);
 
-    const touchStartY =
-        useRef(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [playbackRate, setPlaybackRate] = useState(1);
 
-    const touchEndX =
-        useRef(0);
+  const [showSpeed, setShowSpeed] = useState(false);
+  const [showOverlay, setShowOverlay] = useState(true);
 
-    const touchEndY =
-        useRef(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
 
-    /* =========================================================
-       TYPE
-    ========================================================= */
+  const [copied, setCopied] = useState(false);
+  const [seeking, setSeeking] = useState(false);
 
-    const isGroup =
-        activeChat?.type === "group";
+  // ----------------------------------------------------
+  // REFS
+  // ----------------------------------------------------
 
-    const currentType =
-        String(
-            current?.type ||
-                current?.media_type ||
-                current?.mime_type ||
-                ""
-        ).toLowerCase();
+  const videoViewRef = useRef(null);
+  const hideControlsTimer = useRef(null);
 
-    const isVideo =
-        currentType === "video" ||
-        currentType === "video_message" ||
-        currentType.startsWith("video/");
+  const touchStart = useRef({
+    x: 0,
+    y: 0,
+  });
 
-    const isImage =
-        currentType === "image" ||
-        currentType.startsWith("image/");
+  const navigationLockRef = useRef(false);
 
-    /* =========================================================
-       NAVIGATION
-    ========================================================= */
+  // ----------------------------------------------------
+  // VIDEO PLAYER
+  // ----------------------------------------------------
 
-    const hasPrevious =
-        index > 0;
+  const player = useVideoPlayer(
+    isVideo && mediaUrl ? { uri: mediaUrl } : null,
+    videoPlayer => {
+      videoPlayer.loop = false;
+      videoPlayer.muted = false;
+      videoPlayer.volume = 1;
+      videoPlayer.playbackRate = 1;
+    }
+  );
 
-    const hasNext =
-        index < items.length - 1;
+  // ----------------------------------------------------
+  // DISPLAY NAME
+  // ----------------------------------------------------
 
-    const next = () => {
-        if (
-            navigationLockRef.current ||
-            !hasNext
-        ) {
-            return;
+  const displayName = useMemo(() => {
+    if (isGroup) {
+      return activeChat?.name || "Group";
+    }
+
+    const otherUser =
+      activeChat?.other_user ||
+      activeChat?.recipient ||
+      activeChat?.user;
+
+    if (otherUser) {
+      const name = [
+        otherUser.first_name,
+        otherUser.last_name,
+      ].filter(Boolean).join(" ");
+
+      return name || otherUser.name || "User";
+    }
+
+    return activeChat?.name || "Media";
+  }, [activeChat, isGroup]);
+
+  const avatarName = displayName;
+
+  // ----------------------------------------------------
+  // NAVIGATION
+  // ----------------------------------------------------
+
+  const onBack = useCallback(() => {
+    try {
+      player.pause();
+    } catch {}
+
+    if (hideControlsTimer.current) {
+      clearTimeout(hideControlsTimer.current);
+    }
+
+    setPreview(null);
+  }, [player, setPreview]);
+
+  const prev = useCallback(() => {
+    if (!hasPrevious || navigationLockRef.current) return;
+
+    setShowMenu(null);
+    setShowSpeed(false);
+    setShowOverlay(true);
+
+    setPreview(old => ({
+      ...old,
+      index: Math.max(0, (old?.index ?? 0) - 1),
+    }));
+  }, [hasPrevious, setPreview]);
+
+  const next = useCallback(() => {
+    if (!hasNext || navigationLockRef.current) return;
+
+    setShowMenu(null);
+    setShowSpeed(false);
+    setShowOverlay(true);
+
+    setPreview(old => ({
+      ...old,
+      index: Math.min(
+        (old?.index ?? 0) + 1,
+        (old?.items?.length ?? 1) - 1
+      ),
+    }));
+  }, [hasNext, setPreview]);
+
+  // ----------------------------------------------------
+  // BACK BUTTON
+  // ----------------------------------------------------
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        onBack();
+        return true;
+      }
+    );
+
+    return () => subscription.remove();
+  }, [onBack]);
+
+  // ----------------------------------------------------
+  // RESET WHEN MEDIA CHANGES
+  // ----------------------------------------------------
+
+  useEffect(() => {
+    setMediaLoading(true);
+    setImageLoading(isImage);
+    setVideoLoading(isVideo);
+
+    setIsPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+
+    setShowSpeed(false);
+    setShowOverlay(true);
+    setShowMenu(null);
+
+    navigationLockRef.current = isVideo;
+
+    if (hideControlsTimer.current) {
+      clearTimeout(hideControlsTimer.current);
+    }
+
+    if (!mediaUrl) {
+      setMediaLoading(false);
+      setImageLoading(false);
+      setVideoLoading(false);
+      navigationLockRef.current = false;
+    }
+
+    return () => {
+      if (hideControlsTimer.current) {
+        clearTimeout(hideControlsTimer.current);
+      }
+    };
+  }, [index, mediaUrl, isImage, isVideo]);
+
+  // ----------------------------------------------------
+  // VIDEO PLAYER STATUS
+  // ----------------------------------------------------
+
+  useEffect(() => {
+    if (!isVideo || !mediaUrl || !player) return;
+
+    let active = true;
+
+    const updatePlayer = () => {
+      if (!active) return;
+
+      try {
+        const status = player.status;
+
+        if (status === "readyToPlay") {
+          setVideoLoading(false);
+          setMediaLoading(false);
+          navigationLockRef.current = false;
+
+          setDuration(Number(player.duration) || 0);
         }
 
-        setPreview((p) => ({
-            ...p,
-            index: p.index + 1,
-        }));
+        if (status === "error") {
+          setVideoLoading(false);
+          setMediaLoading(false);
+          navigationLockRef.current = false;
+
+          Toast.show({
+            type: "error",
+            text1: "Video could not be loaded",
+          });
+        }
+
+        setIsPlaying(Boolean(player.playing));
+
+        if (!seeking) {
+          setCurrentTime(Number(player.currentTime) || 0);
+        }
+
+        const videoDuration = Number(player.duration) || 0;
+
+        if (videoDuration > 0) {
+          setDuration(videoDuration);
+        }
+      } catch {}
     };
 
-    const prev = () => {
-        if (
-            navigationLockRef.current ||
-            !hasPrevious
-        ) {
-            return;
-        }
+    updatePlayer();
 
-        setPreview((p) => ({
-            ...p,
-            index: p.index - 1,
-        }));
+    const interval = setInterval(updatePlayer, 400);
+
+    return () => {
+      active = false;
+      clearInterval(interval);
     };
+  }, [player, isVideo, mediaUrl, seeking]);
 
-    /* =========================================================
-       PIN
-    ========================================================= */
+  // ----------------------------------------------------
+  // PLAYER CLEANUP
+  // ----------------------------------------------------
 
-    const openPinDuration = (message) => {
-        if (message.is_pinned) {
-            togglePin(message);
-            return;
-        }
+  useEffect(() => {
+    return () => {
+      if (hideControlsTimer.current) {
+        clearTimeout(hideControlsTimer.current);
+      }
 
-        setPinningMessage(message);
-        setShowPinDuration(true);
+      try {
+        player.pause();
+      } catch {}
     };
+  }, [player]);
 
-    const confirmPin = async (days) => {
-        if (
-            !pinningMessage ||
-            pinLoading
-        ) {
-            return;
+  // ----------------------------------------------------
+  // IMAGE EVENTS
+  // ----------------------------------------------------
+
+  const handleImageLoad = () => {
+    setImageLoading(false);
+    setMediaLoading(false);
+    navigationLockRef.current = false;
+  };
+
+  const handleImageError = () => {
+    setImageLoading(false);
+    setMediaLoading(false);
+    navigationLockRef.current = false;
+
+    Toast.show({
+      type: "error",
+      text1: "Unable to load image",
+    });
+  };
+
+  // ----------------------------------------------------
+  // VIDEO CONTROLS
+  // ----------------------------------------------------
+
+  const showVideoControls = useCallback(() => {
+    setShowOverlay(true);
+
+    if (hideControlsTimer.current) {
+      clearTimeout(hideControlsTimer.current);
+    }
+
+    if (isPlaying) {
+      hideControlsTimer.current = setTimeout(() => {
+        setShowOverlay(false);
+        setShowSpeed(false);
+      }, 3000);
+    }
+  }, [isPlaying]);
+
+  const togglePlay = useCallback(() => {
+    if (!player || videoLoading) return;
+
+    try {
+      if (player.playing) {
+        player.pause();
+        setIsPlaying(false);
+        setShowOverlay(true);
+      } else {
+        player.play();
+        setIsPlaying(true);
+        showVideoControls();
+      }
+    } catch {
+      Toast.show({
+        type: "error",
+        text1: "Unable to play this video",
+      });
+    }
+  }, [player, videoLoading, showVideoControls]);
+
+  const toggleMute = () => {
+    const nextMuted = !isMuted;
+
+    setIsMuted(nextMuted);
+
+    try {
+      player.muted = nextMuted;
+    } catch {}
+  };
+
+  const handleVolumeChange = value => {
+    const nextVolume = Math.max(0, Math.min(1, value));
+
+    setVolume(nextVolume);
+
+    const muted = nextVolume === 0;
+
+    setIsMuted(muted);
+
+    try {
+      player.volume = nextVolume;
+      player.muted = muted;
+    } catch {}
+  };
+
+  const handleSpeedChange = value => {
+    const nextRate = Number(value);
+
+    setPlaybackRate(nextRate);
+
+    try {
+      player.playbackRate = nextRate;
+    } catch {}
+  };
+
+  const handleSeekStart = () => {
+    setSeeking(true);
+  };
+
+  const handleSeekChange = value => {
+    setCurrentTime(Number(value));
+  };
+
+  const handleSeekEnd = value => {
+    const seekTo = Number(value);
+
+    try {
+      player.currentTime = seekTo;
+    } catch {}
+
+    setCurrentTime(seekTo);
+    setSeeking(false);
+    showVideoControls();
+  };
+
+  const goFullScreen = async () => {
+    try {
+      await videoViewRef.current?.enterFullscreen();
+    } catch {
+      Toast.show({
+        type: "info",
+        text1: "Fullscreen is not available on this device",
+      });
+    }
+  };
+
+  // ----------------------------------------------------
+  // SWIPE NAVIGATION
+  // ----------------------------------------------------
+
+  const handleTouchStart = event => {
+    const touch = event.nativeEvent.touches?.[0];
+
+    if (!touch) return;
+
+    touchStart.current = {
+      x: touch.pageX,
+      y: touch.pageY,
+    };
+  };
+
+  const handleTouchEnd = event => {
+    const touch = event.nativeEvent.changedTouches?.[0];
+
+    if (!touch) return;
+
+    const dx = touch.pageX - touchStart.current.x;
+    const dy = touch.pageY - touchStart.current.y;
+
+    const threshold = 65;
+
+    if (isVideo) {
+      if (Math.abs(dy) < threshold) return;
+
+      if (Math.abs(dy) > Math.abs(dx)) {
+        if (dy < 0) {
+          next();
+        } else {
+          prev();
         }
+      }
 
-        setPinLoading(true);
+      return;
+    }
 
-        try {
-            await api.put(
-                "/api/messages/pin",
-                {
-                    message_id:
-                        pinningMessage.id,
-                    days,
-                }
-            );
+    if (Math.abs(dx) < threshold) return;
 
-            setMessages((prev) =>
-                prev.map((m) =>
-                    Number(m.id) ===
-                    Number(
-                        pinningMessage.id
-                    )
-                        ? {
-                              ...m,
-                              is_pinned:
-                                  true,
-                              pin_expires_at:
-                                  new Date(
-                                      Date.now() +
-                                          days *
-                                              24 *
-                                              60 *
-                                              60 *
-                                              1000
-                                  ).toISOString(),
-                          }
-                        : m
-                )
-            );
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) {
+        next();
+      } else {
+        prev();
+      }
+    }
+  };
+
+  // ----------------------------------------------------
+  // COPY
+  // ----------------------------------------------------
+
+  const copyText = async () => {
+    const text = msg?.message || msg?.description;
+
+    if (!text) return;
+
+    try {
+      await Clipboard.setStringAsync(String(text));
+
+      setCopied(true);
+
+      Toast.show({
+        type: "success",
+        text1: "Text copied",
+      });
+
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      Toast.show({
+        type: "error",
+        text1: "Unable to copy text",
+      });
+    }
+  };
+
+  const copyMediaLink = async () => {
+    if (!mediaUrl) return;
+
+    try {
+      await Clipboard.setStringAsync(mediaUrl);
+
+      Toast.show({
+        type: "success",
+        text1: "Media link copied",
+      });
+    } catch {
+      Toast.show({
+        type: "error",
+        text1: "Unable to copy link",
+      });
+    }
+  };
+
+  // ----------------------------------------------------
+  // DOWNLOAD / SHARE
+  // ----------------------------------------------------
+
+  const handleDownload = async (type, message) => {
+    if (!message?.id) {
+      Toast.show({
+        type: "error",
+        text1: "Unable to identify this media",
+      });
+      return;
+    }
+
+    try {
+      const token = await AsyncStorage.getItem("token");
+
+      const downloadUrl =
+        `${API_BASE}/api/messages/download/` +
+        `${encodeURIComponent(type || "file")}/` +
+        `${message.id}`;
+
+      const extension = getFileExtension(type);
+
+      const filename =
+        `al-islami-${message.id}-${Date.now()}${extension}`;
+
+      const directory =
+        FileSystem.cacheDirectory || FileSystem.documentDirectory;
+
+      if (!directory) {
+        throw new Error("Storage directory unavailable");
+      }
+
+      const destination = `${directory}${filename}`;
+
+      Toast.show({
+        type: "info",
+        text1: "Preparing media...",
+      });
+
+      const result = await FileSystem.downloadAsync(
+        downloadUrl,
+        destination,
+        {
+          headers: {
+            Accept: "*/*",
+            ...(token
+              ? { Authorization: `Bearer ${token}` }
+              : {}),
+          },
+        }
+      );
+
+      if (result.status < 200 || result.status >= 300) {
+        throw new Error("Download failed");
+      }
+
+      const canShare = await Sharing.isAvailableAsync();
+
+      if (canShare) {
+        await Sharing.shareAsync(result.uri);
+      } else {
+        Toast.show({
+          type: "success",
+          text1: "Media downloaded",
+        });
+      }
+    } catch (error) {
+      console.error("Media download error:", error);
+
+      Toast.show({
+        type: "error",
+        text1: "Download failed",
+        text2: error?.message || "Please try again",
+      });
+    }
+  };
+
+  // ----------------------------------------------------
+  // FORWARD
+  // ----------------------------------------------------
+
+  const handleForward = () => {
+    const selected = selectedMessages?.length
+      ? messages.filter(message =>
+          selectedMessages.some(
+            selectedMessage =>
+              selectedMessage.id === message.id ||
+              selectedMessage === message.id
+          )
+        )
+      : [msg].filter(Boolean);
+
+    if (!selected.length) {
+      Toast.show({
+        type: "error",
+        text1: "No messages selected",
+      });
+      return;
+    }
+
+    setForwardMessage?.({
+      open: true,
+      messages: selected,
+    });
+
+    setSelectedMessages?.([]);
+    setShowMenu(null);
+  };
+
+  // ----------------------------------------------------
+  // PIN
+  // ----------------------------------------------------
+
+  const openPinDuration = message => {
+    if (message?.is_pinned) {
+      togglePin?.(message);
+      setShowMenu(null);
+      return;
+    }
+
+    setPinningMessage(message);
+    setShowPinDuration(true);
+    setShowMenu(null);
+  };
+
+  const confirmPin = async days => {
+    if (!pinningMessage?.id || pinLoading) return;
+
+    try {
+      setPinLoading(true);
+
+      await api.put("/api/messages/pin", {
+        message_id: pinningMessage.id,
+        days,
+      });
+
+      setMessages?.(previous =>
+        previous.map(message =>
+          message.id === pinningMessage.id
+            ? {
+                ...message,
+                is_pinned: true,
+                pin_expires_at: new Date(
+                  Date.now() + days * 24 * 60 * 60 * 1000
+                ).toISOString(),
+              }
+            : message
+        )
+      );
+
+      setShowPinDuration(false);
+      setPinningMessage(null);
+
+      Toast.show({
+        type: "success",
+        text1: `Message pinned for ${days} days`,
+      });
+    } catch (error) {
+      Toast.show({
+        type: "error",
+        text1:
+          error?.response?.data?.message ||
+          "Unable to pin message",
+      });
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  // ----------------------------------------------------
+  // ACTIONS
+  // ----------------------------------------------------
+
+  const actions = useMemo(() => {
+    const result = [];
+
+    const type = String(msg?.type || "").toLowerCase();
+
+    if (
+      msg?.message ||
+      msg?.description
+    ) {
+      result.push({
+        label: copied ? "Copied" : "Copy text",
+        onClick: copyText,
+      });
+    }
+
+    if (
+      ["image", "video", "audio", "file", "document"].includes(type) ||
+      isImage ||
+      isVideo
+    ) {
+      result.push({
+        label: "Copy media link",
+        onClick: copyMediaLink,
+      });
+    }
+
+    result.push({
+      label: "Forward",
+      onClick: handleForward,
+    });
+
+    if (isMine) {
+      result.push({
+        label: msg?.is_pinned ? "Unpin message" : "Pin message",
+        onClick: () => openPinDuration(msg),
+      });
+
+      result.push({
+        label: "Delete",
+        onClick: () => setOpenDelete(true),
+      });
+    } else {
+      result.push({
+        label: "Report",
+        onClick: () => setReportMessage(true),
+      });
+    }
+
+    return result;
+  }, [
+    msg,
+    copied,
+    isMine,
+    isImage,
+    isVideo,
+    selectedMessages,
+    messages,
+  ]);
+
+  // ----------------------------------------------------
+  // EMPTY STATE
+  // ----------------------------------------------------
+
+  if (!items.length || !current) {
+    return null;
+  }
+
+  // ----------------------------------------------------
+  // RENDER
+  // ----------------------------------------------------
+
+  return (
+    <View className="flex-1 bg-black">
+      {/* HEADER */}
+      <View className="flex-row items-center justify-between px-4 py-3 border-b border-white/10">
+        <View className="flex-row items-center flex-1 gap-3">
+          <Pressable onPress={onBack} className="p-1">
+            <ArrowLeft color="white" size={25} />
+          </Pressable>
+
+          <View
+            style={getColor(avatarName)}
+            className="w-10 h-10 rounded-full overflow-hidden items-center justify-center"
+          >
+            {isGroup && activeChat?.image_url ? (
+              <Image
+                source={{ uri: activeChat.image_url }}
+                className="w-full h-full"
+                resizeMode="cover"
+              />
+            ) : (
+              <Text className="text-white font-bold text-lg">
+                {getInitial(avatarName)}
+              </Text>
+            )}
+          </View>
+
+          <View className="flex-1">
+            <Text
+              numberOfLines={1}
+              className="text-white font-bold text-base"
+            >
+              {displayName}
+            </Text>
+
+            {isGroup && (
+              <Text className="text-white/60 text-xs">
+                {activeChat.members_count ||
+                  activeChat.members?.length ||
+                  0}{" "}
+                members
+              </Text>
+            )}
+          </View>
+        </View>
+
+        <View className="flex-row items-center gap-4">
+          <Pressable
+            onPress={() => handleDownload(msg?.type, msg)}
+          >
+            <Download color="white" size={23} />
+          </Pressable>
+
+          <Pressable
+            onPress={() =>
+              setShowMenu(previous =>
+                previous === msg?.id ? null : msg?.id
+              )
+            }
+          >
+            <MoreVertical color="white" size={24} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* ACTION MENU */}
+      {showMenu === msg?.id && (
+        <View className="absolute top-16 right-3 z-50 w-48 rounded-xl bg-[#1d1d1d] overflow-hidden">
+          {actions.map((action, i) => (
+            <Pressable
+              key={i}
+              onPress={() => {
+                action.onClick();
+                setShowMenu(null);
+              }}
+              className="px-4 py-3 border-b border-white/5"
+            >
+              <Text className="text-white text-sm">
+                {action.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+
+      {/* MEDIA AREA */}
+      <View className="flex-1 bg-black items-center justify-center">
+        <View
+          className="w-full flex-1 items-center justify-center overflow-hidden bg-neutral-900"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+        >
+          {/* PREVIOUS */}
+          {hasPrevious && (
+            <Pressable
+              onPress={prev}
+              disabled={navigationLockRef.current}
+              className="absolute left-3 top-1/2 z-20 p-2 rounded-full bg-black/60"
+            >
+              <ChevronUp color="white" size={30} />
+            </Pressable>
+          )}
+
+          {/* NEXT */}
+          {hasNext && (
+            <Pressable
+              onPress={next}
+              disabled={navigationLockRef.current}
+              className="absolute right-3 top-1/2 z-20 p-2 rounded-full bg-black/60"
+            >
+              <ChevronDown color="white" size={30} />
+            </Pressable>
+          )}
+
+          {/* IMAGE */}
+          {isImage && mediaUrl && (
+            <Image
+              source={{ uri: mediaUrl }}
+              resizeMode="contain"
+              onLoad={handleImageLoad}
+              onError={handleImageError}
+              className="w-full h-full"
+            />
+          )}
+
+          {/* VIDEO */}
+          {isVideo && mediaUrl && (
+            <View className="w-full h-full items-center justify-center">
+              <VideoView
+                ref={videoViewRef}
+                player={player}
+                style={{
+                  width: "100%",
+                  height: "100%",
+                }}
+                contentFit="contain"
+                nativeControls={false}
+                allowsFullscreen
+              />
+
+              {/* VIDEO TAP AREA */}
+              <Pressable
+                onPress={showVideoControls}
+                className="absolute inset-0"
+              />
+
+              {/* PLAY / PAUSE */}
+              {showOverlay && (
+                <Pressable
+                  onPress={togglePlay}
+                  disabled={videoLoading}
+                  className="absolute w-16 h-16 rounded-full bg-black/50 items-center justify-center"
+                >
+                  {isPlaying ? (
+                    <Pause color="white" size={30} />
+                  ) : (
+                    <Play color="white" size={30} />
+                  )}
+                </Pressable>
+              )}
+
+              {/* VIDEO TOP CONTROLS */}
+              {showOverlay && (
+                <View className="absolute top-4 right-3 flex-row items-center gap-3">
+                  <Pressable
+                    onPress={goFullScreen}
+                    className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                  >
+                    <Maximize color="white" size={20} />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() =>
+                      setShowSpeed(previous => !previous)
+                    }
+                    className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                  >
+                    <Gauge color="white" size={20} />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={toggleMute}
+                    className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                  >
+                    {isMuted || volume === 0 ? (
+                      <VolumeX color="white" size={20} />
+                    ) : (
+                      <Volume2 color="white" size={20} />
+                    )}
+                  </Pressable>
+                </View>
+              )}
+
+              {/* SPEED CONTROL */}
+              {showSpeed && showOverlay && (
+                <View className="absolute top-16 right-3 w-52 rounded-xl bg-black/90 p-3">
+                  <View className="flex-row justify-between mb-2">
+                    <Text className="text-white text-xs">
+                      Playback speed
+                    </Text>
+
+                    <Text className="text-white text-xs font-bold">
+                      {playbackRate}x
+                    </Text>
+                  </View>
+
+                  <Slider
+                    minimumValue={0.5}
+                    maximumValue={2}
+                    step={0.25}
+                    value={playbackRate}
+                    minimumTrackTintColor="#ffffff"
+                    maximumTrackTintColor="#666666"
+                    thumbTintColor="#ffffff"
+                    onValueChange={handleSpeedChange}
+                  />
+
+                  <View className="flex-row justify-between">
+                    {["0.5x", "1x", "1.5x", "2x"].map(speed => (
+                      <Text
+                        key={speed}
+                        className="text-white/50 text-xs"
+                      >
+                        {speed}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              {/* VOLUME CONTROL */}
+              {showOverlay && (
+                <View className="absolute top-16 left-3 right-3 rounded-xl bg-black/80 p-2 flex-row items-center">
+                  <Volume2 color="white" size={18} />
+
+                  <View className="flex-1 ml-2">
+                    <Slider
+                      minimumValue={0}
+                      maximumValue={1}
+                      step={0.01}
+                      value={isMuted ? 0 : volume}
+                      minimumTrackTintColor="#ffffff"
+                      maximumTrackTintColor="#666666"
+                      thumbTintColor="#ffffff"
+                      onValueChange={handleVolumeChange}
+                    />
+                  </View>
+                </View>
+              )}
+
+              {/* VIDEO PROGRESS */}
+              {showOverlay && (
+                <View className="absolute bottom-4 left-3 right-3 flex-row items-center gap-2">
+                  <Text className="text-white text-xs">
+                    {formatTime(currentTime)}
+                  </Text>
+
+                  <View className="flex-1">
+                    <Slider
+                      minimumValue={0}
+                      maximumValue={duration > 0 ? duration : 1}
+                      value={
+                        duration > 0
+                          ? Math.min(currentTime, duration)
+                          : 0
+                      }
+                      disabled={!duration}
+                      minimumTrackTintColor="#ffffff"
+                      maximumTrackTintColor="#777777"
+                      thumbTintColor="#ffffff"
+                      onSlidingStart={handleSeekStart}
+                      onValueChange={handleSeekChange}
+                      onSlidingComplete={handleSeekEnd}
+                    />
+                  </View>
+
+                  <Text className="text-white text-xs">
+                    {formatTime(duration)}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* NO MEDIA */}
+          {!mediaUrl && (
+            <View className="flex-1 items-center justify-center">
+              <Text className="text-white/70 text-sm">
+                No media available
+              </Text>
+            </View>
+          )}
+
+          {/* LOADING */}
+          {(mediaLoading || imageLoading || videoLoading) && (
+            <View className="absolute inset-0 items-center justify-center bg-black/30">
+              <ActivityIndicator size="large" color="white" />
+            </View>
+          )}
+
+          {/* SWIPE HINT */}
+          {items.length > 1 && (
+            <View className="absolute bottom-3 self-center">
+              <Text className="text-white/50 text-xs">
+                {isVideo
+                  ? "Swipe up / down"
+                  : "Swipe left / right"}
+              </Text>
+            </View>
+          )}
+        </View>
+      </View>
+
+      {/* BOTTOM INFORMATION */}
+      <View className="bg-[#0c0c0c] px-4 py-3 border-t border-white/10">
+        <View className="flex-row items-center justify-center gap-3">
+          <View className="bg-[#1d1d1d] rounded-full px-3 py-2">
+            {msg?.reactions?.length ? (
+              <View className="flex-row flex-wrap">
+                {Object.values(
+                  msg.reactions.reduce((acc, reaction) => {
+                    if (!acc[reaction.emoji]) {
+                      acc[reaction.emoji] = {
+                        emoji: reaction.emoji,
+                        count: 0,
+                      };
+                    }
+
+                    acc[reaction.emoji].count++;
+                    return acc;
+                  }, {})
+                ).map((reaction, i) => (
+                  <Text
+                    key={i}
+                    className="text-white mr-2"
+                  >
+                    {reaction.emoji}
+                    {reaction.count > 1
+                      ? ` ${reaction.count}`
+                      : ""}
+                  </Text>
+                ))}
+              </View>
+            ) : (
+              <Text className="text-white text-sm">
+                No reaction
+              </Text>
+            )}
+          </View>
+
+          {/* REACTION BUTTON */}
+          <Pressable
+            onPress={() =>
+              setShowReactionPopupId(previous =>
+                previous === msg?.id ? null : msg?.id
+              )
+            }
+            className="w-10 h-10 rounded-full bg-[#1d1d1d] items-center justify-center"
+          >
+            <Text className="text-xl">😊</Text>
+          </Pressable>
+
+          {/* MEDIA COUNTER */}
+          {items.length > 1 && (
+            <View className="w-12 h-10 rounded-full bg-[#1d1d1d] items-center justify-center">
+              <Text className="text-white text-xs">
+                {index + 1} / {items.length}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        {/* REACTION POPUP */}
+        {showReactionPopupId === msg?.id && (
+          <View className="mt-3 items-center">
+            <ReactionMediaPopup
+              onReact={react}
+              setShowReactions={setShowReactionPopupId}
+              message={msg}
+              showReactions={showReactionPopupId}
+              setSelectedMessages={setSelectedMessages}
+              setSelectedMsg={setSelectedMsg}
+              isMine={isMine}
+              setUiState={setUiState}
+            />
+          </View>
+        )}
+
+        {/* MESSAGE DESCRIPTION */}
+        {(msg?.message ||
+          msg?.description ||
+          current?.description ||
+          msg?.files?.some(file =>
+            typeof file?.description === "string" &&
+            file.description.trim() !== ""
+          )) && (
+          <View className="px-5 py-3 w-full max-w-md self-center">
+            <PreviewMessageText
+              msg={{
+                ...msg,
+                description:
+                  current?.description ||
+                  msg?.description ||
+                  "",
+                files: msg?.files || [],
+              }}
+            />
+          </View>
+        )}
+      </View>
+
+      {/* DELETE MODAL */}
+      {openDelete && (
+        <DeleteModal
+          message={msg}
+          onClose={() => setOpenDelete(false)}
+          setMessages={setMessages}
+          currentUserId={user?.id}
+        />
+      )}
+
+      {/* REPORT MODAL */}
+      {reportMessage && (
+        <ReportModal
+          activeChat={activeChat}
+          onClose={() => setReportMessage(false)}
+        />
+      )}
+
+      {/* PIN DURATION MODAL */}
+      <Modal
+        visible={showPinDuration}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (pinLoading) return;
+
+          setShowPinDuration(false);
+          setPinningMessage(null);
+        }}
+      >
+        <Pressable
+          onPress={() => {
+            if (pinLoading) return;
 
             setShowPinDuration(false);
             setPinningMessage(null);
-
-            toast.success(
-                `Message pinned for ${days} days`
-            );
-        } catch (err) {
-            console.error(
-                "Pin error:",
-                err
-            );
-
-            toast.error(
-                "Failed to pin message"
-            );
-        } finally {
-            setPinLoading(false);
-        }
-    };
- 
-
-    const displayName = isGroup
-        ? activeChat?.group_name ||
-          activeChat?.name ||
-          "Unnamed Group"
-        : `${activeChat?.other_user?.first_name || ""} ${
-              activeChat?.other_user?.last_name || ""
-          }`;
-
-    const avatarName = isGroup
-        ? displayName
-        : activeChat?.other_user
-              ?.first_name;
-
-    /* =========================================================
-       MEDIA URL
-    ========================================================= */
-
-    const getMediaUrl = (message) => {
-        if (
-            message?.url
-        ) {
-            return message.url;
-        }
-
-        if (
-            message?.file_url
-        ) {
-            return message.file_url;
-        }
-
-        if (
-            message?.files?.length > 0
-        ) {
-            return (
-                message.files[0]
-                    ?.file_url ||
-                message.files[0]
-                    ?.url ||
-                null
-            );
-        }
-
-        if (message?.file) {
-            if (
-                message.file.startsWith(
-                    "http://"
-                ) ||
-                message.file.startsWith(
-                    "https://"
-                ) ||
-                message.file.startsWith(
-                    "blob:"
-                )
-            ) {
-                return message.file;
-            }
-
-            if (
-                message.file.startsWith(
-                    "/storage/"
-                )
-            ) {
-                return `http://127.0.0.1:8000${message.file}`;
-            }
-
-            return `http://127.0.0.1:8000/storage/${message.file}`;
-        }
-
-        return null;
-    };
-
-    const mediaUrl =
-        getMediaUrl(current);
-
-    /* =========================================================
-       MEDIA LOAD RESET
-    ========================================================= */
-
-    useEffect(() => {
-        setMediaLoading(true);
-
-        setImageLoading(isImage);
-        setVideoLoading(isVideo);
-
-        setIsPlaying(false);
-        setCurrentTime(0);
-        setDuration(0);
-
-        setShowSpeed(false);
-        setShowOverlay(true);
-
-        navigationLockRef.current =
-            true;
-
-        if (
-            !isVideo
-        ) {
-            navigationLockRef.current =
-                false;
-        }
-
-        clearHideControlsTimer();
-    }, [
-        index,
-        isImage,
-        isVideo,
-        mediaUrl,
-    ]);
-
-    /* =========================================================
-       HIDE VIDEO CONTROLS
-    ========================================================= */
-
-    const clearHideControlsTimer =
-        () => {
-            if (
-                hideControlsTimer.current
-            ) {
-                clearTimeout(
-                    hideControlsTimer.current
-                );
-
-                hideControlsTimer.current =
-                    null;
-            }
-        };
-
-    const showVideoControls = () => {
-        setShowOverlay(true);
-
-        clearHideControlsTimer();
-
-        /*
-         * Don't hide while video is paused
-         * or loading.
-         */
-        if (
-            !isPlaying ||
-            videoLoading
-        ) {
-            return;
-        }
-
-        hideControlsTimer.current =
-            setTimeout(() => {
-                setShowOverlay(false);
-            }, 2500);
-    };
-
-    const hideVideoControls = () => {
-        if (
-            !isPlaying ||
-            videoLoading
-        ) {
-            return;
-        }
-
-        clearHideControlsTimer();
-
-        hideControlsTimer.current =
-            setTimeout(() => {
-                setShowOverlay(false);
-            }, 1200);
-    };
-
-    /* =========================================================
-       MOUSE MOVE
-    ========================================================= */
-
-    const handleMouseMove = () => {
-        if (!isVideo) return;
-
-        showVideoControls();
-    };
-
-    /* =========================================================
-       IMAGE LOADED
-    ========================================================= */
-
-    const handleImageLoad = () => {
-        setImageLoading(false);
-        setMediaLoading(false);
-
-        navigationLockRef.current =
-            false;
-    };
-
-    const handleImageError = () => {
-        setImageLoading(false);
-        setMediaLoading(false);
-
-        navigationLockRef.current =
-            false;
-
-        toast.error(
-            "Failed to load image"
-        );
-    };
-
-     
- 
-
-    useEffect(() => {
-        if (
-            !isVideo ||
-            !mediaUrl
-        ) {
-            return;
-        }
-
-        const video =
-            videoRef.current;
-
-        if (!video) {
-            return;
-        }
-
-        video.currentTime = 0;
-
-        video.volume =
-            volume;
-
-        video.muted =
-            isMuted;
-
-        video.playbackRate =
-            playbackRate;
-
-        setCurrentTime(0);
-        setIsPlaying(false);
-
-        /*
-         * Browser needs the source to be
-         * attached before play().
-         */
-        const timer =
-            setTimeout(async () => {
-                try {
-                    await video.play();
-
-                    setIsPlaying(true);
-                } catch (err) {
-                    try {
-                        video.muted =
-                            true;
-
-                        setIsMuted(
-                            true
-                        );
-
-                        await video.play();
-
-                        setIsPlaying(
-                            true
-                        );
-                    } catch (
-                        autoplayError
-                    ) {
-                        setIsPlaying(
-                            false
-                        );
-                    }
-                }
-            }, 100);
-
-        return () => {
-            clearTimeout(
-                timer
-            );
-
-            try {
-                video.pause();
-            } catch {}
-        };
-    }, [
-        index,
-        mediaUrl,
-        isVideo,
-    ]);
-
-    /* =========================================================
-       PLAY / PAUSE
-    ========================================================= */
-
-    const togglePlay = (
-        e
-    ) => {
-        e?.stopPropagation();
-
-        if (
-            !videoRef.current ||
-            videoLoading
-        ) {
-            return;
-        }
-
-        if (
-            videoRef.current.paused
-        ) {
-            videoRef.current
-                .play()
-                .then(() => {
-                    setIsPlaying(
-                        true
-                    );
-
-                    showVideoControls();
-                })
-                .catch(() => {});
-        } else {
-            videoRef.current.pause();
-
-            setIsPlaying(false);
-
-            setShowOverlay(true);
-
-            clearHideControlsTimer();
-        }
-    };
-
-    /* =========================================================
-       MUTE
-    ========================================================= */
-
-    const toggleMute = (
-        e
-    ) => {
-        e?.stopPropagation();
-
-        if (
-            !videoRef.current
-        ) {
-            return;
-        }
-
-        const nextMuted =
-            !videoRef.current
-                .muted;
-
-        videoRef.current.muted =
-            nextMuted;
-
-        setIsMuted(
-            nextMuted
-        );
-
-        showVideoControls();
-    };
-
-    /* =========================================================
-       VOLUME
-    ========================================================= */
-
-    const handleVolumeChange =
-        (e) => {
-            e.stopPropagation();
-
-            const value =
-                Number(
-                    e.target.value
-                );
-
-            setVolume(value);
-
-            if (
-                videoRef.current
-            ) {
-                videoRef.current.volume =
-                    value;
-
-                if (
-                    value > 0
-                ) {
-                    videoRef.current.muted =
-                        false;
-
-                    setIsMuted(
-                        false
-                    );
-                } else {
-                    videoRef.current.muted =
-                        true;
-
-                    setIsMuted(
-                        true
-                    );
-                }
-            }
-
-            showVideoControls();
-        };
-
-    /* =========================================================
-       SPEED
-    ========================================================= */
-
-    const handleSpeedChange =
-        (e) => {
-            e.stopPropagation();
-
-            const value =
-                Number(
-                    e.target.value
-                );
-
-            setPlaybackRate(
-                value
-            );
-
-            if (
-                videoRef.current
-            ) {
-                videoRef.current.playbackRate =
-                    value;
-            }
-
-            showVideoControls();
-        };
-
-   const handleLoadedMetadata = (e) => {
-    const video = e.currentTarget;
-
-    const videoDuration = video.duration;
-
-    if (
-        Number.isFinite(videoDuration) &&
-        videoDuration > 0
-    ) {
-        setDuration(videoDuration);
-    }
-
-    setCurrentTime(video.currentTime || 0);
-    setVideoLoading(false);
-};
-
-const handleVideoCanPlay = (e) => {
-    const video = e.currentTarget;
-
-    // Some browsers don't give duration reliably
-    // until canplay/loadeddata.
-    if (
-        Number.isFinite(video.duration) &&
-        video.duration > 0
-    ) {
-        setDuration(video.duration);
-    }
-
-    setVideoLoading(false);
-};
-
-const handleVideoPlaying = (e) => {
-    const video = e.currentTarget;
-
-    if (
-        Number.isFinite(video.duration) &&
-        video.duration > 0
-    ) {
-        setDuration(video.duration);
-    }
-
-    setIsPlaying(true);
-    setVideoLoading(false);
-};
-
-const handleVideoWaiting = () => {
-    setVideoLoading(true);
-};
-
-const handleVideoPause = () => {
-    setIsPlaying(false);
-};
-
-const handleTimeUpdate = (e) => {
-    const video = e.currentTarget;
-
-    setCurrentTime(video.currentTime || 0);
-
-    // Keep duration synchronized with the real video.
-    if (
-        Number.isFinite(video.duration) &&
-        video.duration > 0
-    ) {
-        setDuration(video.duration);
-    }
-};
-
-const handleVideoEnded = (e) => {
-    const video = e.currentTarget;
-
-    setCurrentTime(video.duration || 0);
-    setIsPlaying(false);
-
-    if (
-        Number.isFinite(video.duration) &&
-        video.duration > 0
-    ) {
-        setDuration(video.duration);
-    }
-};
-
-    const handleSeekStart =
-        (e) => {
-            e.stopPropagation();
-
-            clearHideControlsTimer();
-
-            setShowOverlay(true);
-        };
- 
-    const handleSeekEnd =
-        (e) => {
-            e.stopPropagation();
-
-            showVideoControls();
-        };
-
-   const handleSeekChange = (e) => {
-    const value = Number(e.target.value);
-
-    if (!Number.isFinite(value)) {
-        return;
-    }
-
-    setCurrentTime(value);
-
-    if (videoRef.current) {
-        videoRef.current.currentTime = value;
-    }
-
-    showVideoControls();
-};
-
-
-    const goFullScreen =
-        async (e) => {
-            e?.stopPropagation();
-
-            try {
-                if (
-                    !videoContainerRef.current
-                ) {
-                    return;
-                }
-
-                if (
-                    document.fullscreenElement
-                ) {
-                    await document.exitFullscreen();
-                } else {
-                    await videoContainerRef.current.requestFullscreen();
-                }
-            } catch (err) {
-                console.error(
-                    "Fullscreen error:",
-                    err
-                );
-            }
-
-            showVideoControls();
-        };
-
-    /* =========================================================
-       FORMAT TIME
-    ========================================================= */
-
-    const formatTime = (
-        seconds
-    ) => {
-        if (
-            !Number.isFinite(
-                seconds
-            )
-        ) {
-            return "0:00";
-        }
-
-        const mins =
-            Math.floor(
-                seconds / 60
-            );
-
-        const secs =
-            Math.floor(
-                seconds % 60
-            );
-
-        return `${mins}:${secs
-            .toString()
-            .padStart(2, "0")}`;
-    };
-
-    /* =========================================================
-       TOUCH
-    ========================================================= */
-
-    const handleVideoTouch =
-        () => {
-            if (isVideo) {
-                showVideoControls();
-            }
-        };
-
-    const handleTouchStart =
-        (e) => {
-            if (
-                !e.changedTouches
-                    ?.length
-            ) {
-                return;
-            }
-
-            const touch =
-                e.changedTouches[0];
-
-            touchStartX.current =
-                touch.screenX;
-
-            touchStartY.current =
-                touch.screenY;
-
-            touchEndX.current =
-                touch.screenX;
-
-            touchEndY.current =
-                touch.screenY;
-
-            if (isVideo) {
-                showVideoControls();
-            }
-        };
-
-    const handleTouchMove =
-        (e) => {
-            if (
-                !e.changedTouches
-                    ?.length
-            ) {
-                return;
-            }
-
-            const touch =
-                e.changedTouches[0];
-
-            touchEndX.current =
-                touch.screenX;
-
-            touchEndY.current =
-                touch.screenY;
-
-            if (isVideo) {
-                showVideoControls();
-            }
-        };
-
-    const handleTouchEnd =
-        (e) => {
-            if (
-                !e.changedTouches
-                    ?.length
-            ) {
-                return;
-            }
-
-            if (
-                navigationLockRef.current
-            ) {
-                return;
-            }
-
-            const touch =
-                e.changedTouches[0];
-
-            touchEndX.current =
-                touch.screenX;
-
-            touchEndY.current =
-                touch.screenY;
-
-            const diffX =
-                touchStartX.current -
-                touchEndX.current;
-
-            const diffY =
-                touchStartY.current -
-                touchEndY.current;
-
-            const absX =
-                Math.abs(diffX);
-
-            const absY =
-                Math.abs(diffY);
-
-            const threshold =
-                60;
-
-            /*
-             * VIDEO
-             *
-             * Swipe UP = next
-             * Swipe DOWN = previous
-             */
-            if (isVideo) {
-                if (
-                    absY <
-                        threshold ||
-                    absY <= absX
-                ) {
-                    return;
-                }
-
-                if (diffY > 0) {
-                    next();
-                } else {
-                    prev();
-                }
-
-                return;
-            }
-
-            /*
-             * IMAGE
-             *
-             * Swipe LEFT = next
-             * Swipe RIGHT = previous
-             */
-            if (isImage) {
-                if (
-                    absX <
-                        threshold ||
-                    absX <= absY
-                ) {
-                    return;
-                }
-
-                if (diffX > 0) {
-                    next();
-                } else {
-                    prev();
-                }
-            }
-        };
-
-    /* =========================================================
-       COPY
-    ========================================================= */
-
-    const [copied, setCopied] =
-        useState(false);
-
-    const handleCopy =
-        async () => {
-            try {
-                await navigator.clipboard.writeText(
-                    msg.message || ""
-                );
-
-                setCopied(true);
-
-                setTimeout(
-                    () =>
-                        setCopied(
-                            false
-                        ),
-                    1500
-                );
-            } catch {
-                toast.error(
-                    "Failed to copy"
-                );
-            }
-        };
-
-    /* =========================================================
-       DELETE
-    ========================================================= */
-
-    const handleDeletePop =
-        () => {
-            setOpenDelete(true);
-        };
-
-    /* =========================================================
-       ACTIONS
-    ========================================================= */
-
-    const actions = [
-        {
-            label: copied
-                ? "Copied ✓"
-                : "Copy Text",
-
-            show:
-                msg.type ===
-                    "text" ||
-                ([
-                    "image",
-                    "video",
-                    "audio",
-                    "file",
-                ].includes(
-                    msg.type
-                ) &&
-                    msg.message),
-
-            onClick: () => {
-                handleCopy();
-
-                setActiveMenuId(
-                    null
-                );
-            },
-        },
-
-        {
-            label: "Copy Link",
-
-            show: [
-                "image",
-                "video",
-                "audio",
-                "file",
-            ].includes(
-                msg.type
-            ),
-
-            onClick:
-                async () => {
-                    try {
-                        const url =
-                            getMediaUrl(
-                                msg
-                            );
-
-                        if (!url) {
-                            toast.error(
-                                "No media link found"
-                            );
-
-                            return;
-                        }
-
-                        await navigator.clipboard.writeText(
-                            url
-                        );
-
-                        toast.success(
-                            "Link copied"
-                        );
-                    } catch {
-                        toast.error(
-                            "Failed to copy link"
-                        );
-                    }
-
-                    setActiveMenuId(
-                        null
-                    );
-                },
-        },
-
-        {
-            label: "Delete",
-            show: true,
-
-            onClick:
-                handleDeletePop,
-        },
-
-        {
-            label: "Forward",
-            show: true,
-
-            onClick: (m) => {
-                const safeMsg =
-                    m || msg;
-
-                let messagesToForward =
-                    [];
-
-                if (
-                    selectedMessages.length >
-                    0
-                ) {
-                    messagesToForward =
-                        messages.filter(
-                            (x) =>
-                                selectedMessages.includes(
-                                    x.id
-                                )
-                        );
-                } else if (
-                    safeMsg
-                ) {
-                    messagesToForward =
-                        [safeMsg];
-                }
-
-                setForwardMessage(
-                    {
-                        open: true,
-                        messages:
-                            messagesToForward.filter(
-                                Boolean
-                            ),
-                    }
-                );
-
-                setSelectedMessages(
-                    []
-                );
-            },
-        },
-
-        {
-            label: msg.is_pinned
-                ? "Unpin"
-                : "Pin",
-
-            show: isMine,
-
-            onClick: () => {
-                openPinDuration(
-                    msg
-                );
-
-                setShowMenu(
-                    false
-                );
-            },
-        },
-
-        {
-            label: "Report",
-
-            show: !isMine,
-
-            onClick: () =>
-                setReportMessage(
-                    true
-                ),
-        },
-    ].filter(
-        (a) => a.show
-    );
-
-    /* =========================================================
-       KEYBOARD
-    ========================================================= */
-
-    useEffect(() => {
-        const handleKey =
-            (e) => {
-                if (
-                    e.key ===
-                    "Escape"
-                ) {
-                    setPreview({
-                        items: [],
-                        index: 0,
-                    });
-
-                    return;
-                }
-
-                if (
-                    e.key ===
-                    "ArrowRight"
-                ) {
-                    next();
-                }
-
-                if (
-                    e.key ===
-                    "ArrowLeft"
-                ) {
-                    prev();
-                }
-
-                /*
-                 * Video keyboard navigation
-                 */
-                if (
-                    isVideo &&
-                    e.key ===
-                        "ArrowUp"
-                ) {
-                    prev();
-                }
-
-                if (
-                    isVideo &&
-                    e.key ===
-                        "ArrowDown"
-                ) {
-                    next();
-                }
-            };
-
-        window.addEventListener(
-            "keydown",
-            handleKey
-        );
-
-        return () =>
-            window.removeEventListener(
-                "keydown",
-                handleKey
-            );
-    }, [
-        index,
-        items.length,
-        isVideo,
-    ]);
-
-    /* =========================================================
-       CLEANUP
-    ========================================================= */
-
-    useEffect(() => {
-        return () => {
-            clearHideControlsTimer();
-
-            try {
-                videoRef.current?.pause();
-            } catch {}
-        };
-    }, []);
-
-       
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-    const getColor = (
-        name = ""
-    ) => {
-        if (!name) {
-            return colors[0];
-        }
-
-        return colors[
-            name.charCodeAt(0) %
-                colors.length
-        ];
-    };
-
-    const getInitial = (
-        name
-    ) => {
-        if (!name) {
-            return "?";
-        }
-
-        return name
-            .charAt(0)
-            .toUpperCase();
-    };
-
-    /* =========================================================
-       DOWNLOAD
-    ========================================================= */
-
-    const handleDownload =
-        async (
-            type,
-            message
-        ) => {
-            try {
-                const token =
-                    localStorage.getItem(
-                        "token"
-                    );
-
-                const res =
-                    await fetch(
-                        `http://127.0.0.1:8000/api/messages/download/${type}/${message.id}`,
-                        {
-                            headers:
-                                {
-                                    Authorization: `Bearer ${token}`,
-                                },
-                        }
-                    );
-
-                if (!res.ok) {
-                    throw new Error(
-                        "Download failed"
-                    );
-                }
-
-                const blob =
-                    await res.blob();
-
-                const url =
-                    window.URL.createObjectURL(
-                        blob
-                    );
-
-                const link =
-                    document.createElement(
-                        "a"
-                    );
-
-                link.href = url;
-
-                const extMap = {
-                    video: "mp4",
-                    image: "jpg",
-                    audio: "mp3",
-                    file: "pdf",
-                };
-
-                link.download = `${
-                    message.id
-                }.${
-                    extMap[type] ||
-                    "bin"
-                }`;
-
-                document.body.appendChild(
-                    link
-                );
-
-                link.click();
-
-                link.remove();
-
-                window.URL.revokeObjectURL(
-                    url
-                );
-
-                toast.success(
-                    `${type} downloading...`
-                );
-            } catch (err) {
-                console.error(err);
-
-                toast.error(
-                    `Failed to download ${type}`
-                );
-            }
-        };
-
-    /* =========================================================
-       BACK
-    ========================================================= */
-
-    const onBack = () => {
-        setPreview(null);
-    };
-
-    /* =========================================================
-       NO PREVIEW
-    ========================================================= */
-
-    if (
-        !items.length ||
-        !current
-    ) {
-        return null;
-    }
-
-    return (
-        <div
-            className="
-                fixed
-                inset-0
-                bg-black/95
-                backdrop-blur-md
-                z-[300]
-                flex
-                w-full 
-                flex-col
-                overflow-hidden
-                text-white
-            "
+          }}
+          className="flex-1 bg-black/60 items-center justify-center px-4"
         >
-            {/* =====================================================
-                HEADER
-            ====================================================== */}
+          <Pressable
+            onPress={() => {}}
+            className="w-full max-w-sm rounded-2xl bg-[#202020] p-5"
+          >
+            <View className="flex-row items-center justify-between mb-4">
+              <Text className="text-white font-semibold text-lg">
+                Pin message
+              </Text>
 
-            <div
-                className="
-                    flex
-                    items-center
-                    justify-between
-                    px-4
-                    py-3
-                    w-full 
-                    border-b
-                    border-white/10
-                    shrink-0
-                    z-[200]
-                "
-            >
-                {/* LEFT */}
+              <Pressable
+                disabled={pinLoading}
+                onPress={() => {
+                  setShowPinDuration(false);
+                  setPinningMessage(null);
+                }}
+              >
+                <X color="white" size={22} />
+              </Pressable>
+            </View>
 
-                <div
-                    className="
-                        flex
-                        items-center
-                        gap-3
-                        min-w-0
-                    "
-                >
-                    <button
-                        type="button"
-                        onClick={
-                            onBack
-                        }
-                        className="
-                            shrink-0
-                            hover:opacity-70
-                            transition
-                        "
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.7"
-                            stroke="currentColor"
-                            className="w-6 h-6"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
-                            />
-                        </svg>
-                    </button>
+            <Text className="text-white/70 text-sm mb-4">
+              How long should this message stay pinned?
+            </Text>
 
-                    <div
-                        className={`
-                            w-10
-                            h-10
-                            rounded-full
-                            overflow-hidden
-                            flex
-                            items-center
-                            justify-center
-                            font-bold
-                            text-lg
-                            shrink-0
-                            ${getColor(
-                                avatarName
-                            )}
-                        `}
-                    >
-                        {isGroup &&
-                        activeChat?.image_url ? (
-                            <img
-                                src={
-                                    activeChat
-                                        .image_url
-                                }
-                                alt=""
-                                className="
-                                    w-full
-                                    h-full
-                                    object-cover
-                                "
-                            />
-                        ) : (
-                            getInitial(
-                                avatarName
-                            )
-                        )}
-                    </div>
+            {[7, 14, 30].map(days => (
+              <Pressable
+                key={days}
+                disabled={pinLoading}
+                onPress={() => confirmPin(days)}
+                className="border border-white/20 rounded-xl p-4 mb-2"
+              >
+                <Text className="text-white font-medium">
+                  {days} days
+                </Text>
 
-                    <div className="min-w-0">
-                        <h3
-                            className="
-                                hidden
-                                sm:block
-                                font-bold
-                                text-lg
-                                truncate
-                            "
-                        >
-                            {
-                                displayName
-                            }
-                        </h3>
+                <Text className="text-white/50 text-xs mt-1">
+                  Expires after {days} days
+                </Text>
+              </Pressable>
+            ))}
 
-                        <h3
-                            className="
-                                block
-                                sm:hidden
-                                font-bold
-                                text-lg
-                            "
-                        >
-                            {displayName?.length >
-                            9
-                                ? `${displayName.slice(
-                                      0,
-                                      9
-                                  )}...`
-                                : displayName}
-                        </h3>
-
-                        {isGroup && (
-                            <p className="text-[11px] text-white/60">
-                                {activeChat.members_count ||
-                                    activeChat
-                                        .members
-                                        ?.length ||
-                                    0}{" "}
-                                members
-                            </p>
-                        )}
-                    </div>
-                </div>
-
-                {/* RIGHT */}
-
-                <div
-                    className="
-                        flex
-                        items-center
-                        gap-3
-                    "
-                >
-                    <button
-                        type="button"
-                        onClick={() =>
-                            handleDownload(
-                                msg.type,
-                                msg
-                            )
-                        }
-                        className="
-                            hover:opacity-70
-                            transition
-                        "
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.6"
-                            stroke="currentColor"
-                            className="w-6 h-6"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M12 16.5v-9m0 9-3-3m3 3 3-3M3.75 15v3A2.25 2.25 0 0 0 6 20.25h12A2.25 2.25 0 0 0 20.25 18v-3"
-                            />
-                        </svg>
-                    </button>
-
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setShowMenu(
-                                    (prev) =>
-                                        prev ===
-                                        msg.id
-                                            ? null
-                                            : msg.id
-                                )
-                            }
-                            className="
-                                hover:opacity-70
-                                transition
-                            "
-                        >
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                strokeWidth="1.6"
-                                stroke="currentColor"
-                                className="w-6 h-6"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M12 6.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 6a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm0 6a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Z"
-                                />
-                            </svg>
-                        </button>
-
-                        {showMenu ===
-                            msg.id && (
-                            <div
-                                className="
-                                    absolute
-                                    right-0
-                                    mt-2
-                                    w-44
-                                    rounded-xl
-                                    bg-[#1d1d1d]
-                                    shadow-2xl
-                                    overflow-hidden
-                                    z-[300]
-                                "
-                            >
-                                {actions.map(
-                                    (
-                                        action,
-                                        i
-                                    ) => (
-                                        <button
-                                            key={
-                                                i
-                                            }
-                                            type="button"
-                                            onClick={() => {
-                                                action.onClick(
-                                                    msg
-                                                );
-
-                                                setShowMenu(
-                                                    null
-                                                );
-                                            }}
-                                            className="
-                                                w-full
-                                                text-left
-                                                px-4
-                                                py-2.5
-                                                text-sm
-                                                hover:bg-white/10
-                                            "
-                                        >
-                                            {
-                                                action.label
-                                            }
-                                        </button>
-                                    )
-                                )}
-                            </div>
-                        )}
-                    </div>
-                </div>
-            </div>
-
-            {/* =====================================================
-                MEDIA AREA
-            ====================================================== */}
-
-            <div
-                className="
-                    flex-1
-                    w-full
-                    bg-black/50
-                    flex
-                    items-center
-                    justify-center
-                    relative
-                    overflow-hidden
-                "
-            >
-                {/* =================================================
-                    DESKTOP PREVIOUS
-                ================================================== */}
-
-                {hasPrevious && (
-                    <button
-                        type="button"
-                        onClick={
-                            prev
-                        }
-                        disabled={
-                            navigationLockRef.current
-                        }
-                        className="
-                            bg-black/60
-                            border
-                            border-white
-                            text-white
-                            p-2
-                            rounded-full
-                            absolute
-                            left-4
-                            top-1/2
-                            -translate-y-16
-                            hidden
-                            sm:flex
-                            items-center
-                            justify-center
-                            disabled:opacity-40
-                            disabled:cursor-not-allowed
-                            hover:bg-black/80
-                            transition
-                            z-[120]
-                        "
-                        title={
-                            isVideo
-                                ? "Previous video"
-                                : "Previous"
-                        }
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.8"
-                            stroke="currentColor"
-                            className="w-10 h-10"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="m6 14 6-6 6 6"
-                            />
-                        </svg>
-                    </button>
-                )}
-
-                {/* =================================================
-                    DESKTOP NEXT
-                ================================================== */}
-
-                {hasNext && (
-                    <button
-                        type="button"
-                        onClick={
-                            next
-                        }
-                        disabled={
-                            navigationLockRef.current
-                        }
-                        className="
-                            bg-black/60
-                            border
-                            border-white
-                            text-white
-                            p-2
-                            rounded-full
-                            absolute
-                            left-4
-                            top-1/2
-                            translate-y-4
-                            hidden
-                            sm:flex
-                            items-center
-                            justify-center
-                            disabled:opacity-40
-                            disabled:cursor-not-allowed
-                            hover:bg-black/80
-                            transition
-                            z-[120]
-                        "
-                        title={
-                            isVideo
-                                ? "Next video"
-                                : "Next"
-                        }
-                    >
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.8"
-                            stroke="currentColor"
-                            className="w-10 h-10"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="m6 10 6 6 6-6"
-                            />
-                        </svg>
-                    </button>
-                )}
-
-                {/* =================================================
-                    MEDIA CARD
-                ================================================== */}
-
-                <div
-                    ref={
-                        videoContainerRef
-                    }
-                    onTouchStart={
-                        handleTouchStart
-                    }
-                    onTouchMove={
-                        handleTouchMove
-                    }
-                    onTouchEnd={
-                        handleTouchEnd
-                    }
-                    onMouseMove={
-                        handleMouseMove
-                    }
-                    onMouseEnter={
-                        isVideo
-                            ? showVideoControls
-                            : undefined
-                    }
-                    onClick={
-                        isVideo
-                            ? showVideoControls
-                            : undefined
-                    }
-                   className="
-                    relative
-                    h-full
-                    w-full
-                    max-w-xl
-                    flex
-                    items-center
-                    justify-center
-                    overflow-hidden
-                    bg-neutral-900
-                    sm:rounded-2xl
-                    shadow-2xl
-                    select-none
-                    touch-none
-                "
-                >
-                    {/* =================================================
-                        IMAGE
-                    ================================================== */}
-
-                    {isImage &&
-                        mediaUrl && (
-                            <img
-                                src={
-                                    mediaUrl
-                                }
-                                alt=""
-                                draggable={
-                                    false
-                                }
-                                onLoad={
-                                    handleImageLoad
-                                }
-                                onError={
-                                    handleImageError
-                                }
-                                className="
-                                    h-full
-                                    w-full
-                                    object-contain
-                                    bg-black
-                                "
-                            />
-                        )}
-
-                    {/* =================================================
-                        VIDEO
-                    ================================================== */}
-
-                    {isVideo &&
-                        mediaUrl && (
-                            <video
-                                key={
-                                    mediaUrl
-                                }
-                                ref={
-                                    videoRef
-                                }
-                                src={
-                                    mediaUrl
-                                }
-                                className="
-                                    h-full
-                                    w-full
-                                    object-contain
-                                    bg-black
-                                "
-                                playsInline
-                                preload="auto"
-                                onLoadedMetadata={
-                                    handleLoadedMetadata
-                                }
-                                onCanPlay={
-                                    handleVideoCanPlay
-                                }
-                                onPlaying={
-                                    handleVideoPlaying
-                                }
-                                onWaiting={
-                                    handleVideoWaiting
-                                }
-                                onPause={
-                                    handleVideoPause
-                                }
-                                onEnded={
-                                    handleVideoEnded
-                                }
-                                onTimeUpdate={
-                                    handleTimeUpdate
-                                }
-                            />
-                        )}
-
-                    {/* =================================================
-                        NO MEDIA
-                    ================================================== */}
-
-                    {!mediaUrl && (
-                        <div
-                            className="
-                                flex
-                                items-center
-                                justify-center
-                                h-full
-                                text-white/70
-                                text-sm
-                            "
-                        >
-                            No media available
-                        </div>
-                    )}
-
-                    {/* =================================================
-                        LOADING
-                    ================================================== */}
-
-                    {(mediaLoading ||
-                        imageLoading ||
-                        videoLoading) && (
-                        <div
-                            className="
-                                absolute
-                                inset-0
-                                z-[150]
-                                flex
-                                items-center
-                                justify-center
-                                bg-black/20
-                                pointer-events-none
-                            "
-                        >
-                            <div
-                                className="
-                                    w-10
-                                    h-10
-                                    rounded-full
-                                    border-[3px]
-                                    border-white/20
-                                    border-t-white
-                                    animate-spin
-                                "
-                            />
-                        </div>
-                    )}
-
-                    {/* =================================================
-                        CENTER PLAY max-w-xl
-                    ================================================== */}
-
-                    {isVideo && (
-                        <button
-                            type="button"
-                            onClick={
-                                togglePlay
-                            }
-                            disabled={
-                                videoLoading
-                            }
-                            className={`
-                                absolute
-                                inset-0
-                                z-[100]
-                                flex
-                                items-center
-                                justify-center
-                                transition-opacity
-                                duration-300
-                                ${
-                                    showOverlay &&
-                                    !videoLoading
-                                        ? "opacity-100"
-                                        : "opacity-0 pointer-events-none"
-                                }
-                            `}
-                        >
-                            <span
-                                className="
-                                    w-10
-                                    h-10
-                                    sm:w-10
-                                    sm:h-10
-                                    rounded-full
-                                    bg-black/30
-                                    backdrop-blur-md
-                                    border
-                                    border-white/20
-                                    flex
-                                    items-center
-                                    justify-center
-                                    text-white
-                                    shadow-xl
-                                "
-                            >
-                                {isPlaying ? (
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        strokeWidth="1.8"
-                                        stroke="currentColor"
-                                        className="w-7 h-7"
-                                    >
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            d="M15.75 5.25v13.5m-7.5-13.5v13.5"
-                                        />
-                                    </svg>
-                                ) : (
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="currentColor"
-                                        viewBox="0 0 24 24"
-                                        className="w-7 h-7 ml-1"
-                                    >
-                                        <path d="M8 5.5v13l10-6.5L8 5.5Z" />
-                                    </svg>
-                                )}
-                            </span>
-                        </button>
-                    )}
-
-                    {/* =================================================
-                        VIDEO TOP CONTROLS sm:w-auto sm:max-w-[min(720px,90vw)]
-                    ================================================== */}
-
-                    {isVideo && (
-                        <div
-                            className={`
-                                absolute
-                                top-4
-                                right-3
-                                z-[130]
-                                flex
-                                items-center
-                                gap-2
-                                transition-all
-                                duration-300
-                                ${
-                                    showOverlay
-                                        ? "opacity-100 translate-y-0"
-                                        : "opacity-0 -translate-y-2 pointer-events-none"
-                                }
-                            `}
-                            onClick={(e) =>
-                                e.stopPropagation()
-                            }
-                        >
-                            {/* FULLSCREEN */}
-
-                            <button
-                                type="button"
-                                onClick={
-                                    goFullScreen
-                                }
-                                className="
-                                    w-10
-                                    h-10
-                                    rounded-full
-                                    bg-black/30
-                                    backdrop-blur-md
-                                    border
-                                    border-white/10
-                                    text-white
-                                    flex
-                                    items-center
-                                    justify-center
-                                    hover:bg-black/50
-                                    transition
-                                "
-                            >
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    strokeWidth="1.6"
-                                    stroke="currentColor"
-                                    className="w-5 h-5"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M3.75 8.25v-2.5A2 2 0 0 1 5.75 3.75h2.5M15.75 3.75h2.5a2 2 0 0 1 2 2v2.5M20.25 15.75v2.5a2 2 0 0 1-2 2h-2.5M8.25 20.25h-2.5a2 2 0 0 1-2-2v-2.5"
-                                    />
-                                </svg>
-                            </button>
-
-                            {/* SPEED */}
-
-                            <div className="relative">
-                                <button
-                                    type="button"
-                                    onClick={(
-                                        e
-                                    ) => {
-                                        e.stopPropagation();
-
-                                        setShowSpeed(
-                                            (
-                                                prev
-                                            ) =>
-                                                !prev
-                                        );
-
-                                        showVideoControls();
-                                    }}
-                                    className="
-                                        w-10
-                                        h-10
-                                        rounded-full
-                                        bg-black/30
-                                        backdrop-blur-md
-                                        border
-                                        border-white/10
-                                        text-white
-                                        flex
-                                        items-center
-                                        justify-center
-                                        hover:bg-black/50
-                                        transition
-                                    "
-                                >
-                                    <svg
-                                        xmlns="http://www.w3.org/2000/svg"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        strokeWidth="1.6"
-                                        stroke="currentColor"
-                                        className="w-5 h-5"
-                                    >
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            d="M12 6v6l4 2"
-                                        />
-                                        <path
-                                            strokeLinecap="round"
-                                            strokeLinejoin="round"
-                                            d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                                        />
-                                    </svg>
-                                </button>
-
-                                {showSpeed && (
-                                    <div
-                                        onClick={(
-                                            e
-                                        ) =>
-                                            e.stopPropagation()
-                                        }
-                                        className="
-                                            absolute
-                                            top-12
-                                            right-0
-                                            w-48
-                                            rounded-xl
-                                            bg-black/80
-                                            backdrop-blur-xl
-                                            border
-                                            border-white/10
-                                            p-3
-                                            shadow-2xl
-                                        "
-                                    >
-                                        <div
-                                            className="
-                                                flex
-                                                justify-between
-                                                text-white
-                                                text-xs
-                                                mb-2
-                                            "
-                                        >
-                                            <span>
-                                                Speed
-                                            </span>
-
-                                            <span className="font-semibold">
-                                                {
-                                                    playbackRate
-                                                }
-                                                x
-                                            </span>
-                                        </div>
-
-                                        <input
-                                            type="range"
-                                            min="0.5"
-                                            max="2"
-                                            step="0.25"
-                                            value={
-                                                playbackRate
-                                            }
-                                            onChange={
-                                                handleSpeedChange
-                                            }
-                                            className="
-                                                w-full
-                                                h-[3px]
-                                                appearance-none
-                                                accent-white
-                                                cursor-pointer
-                                            "
-                                        />
-
-                                        <div
-                                            className="
-                                                flex
-                                                justify-between
-                                                text-[10px]
-                                                text-white/50
-                                                mt-2
-                                            "
-                                        >
-                                            <span>
-                                                0.5x
-                                            </span>
-                                            <span>
-                                                1x
-                                            </span>
-                                            <span>
-                                                1.5x
-                                            </span>
-                                            <span>
-                                                2x
-                                            </span>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* MUTE + VOLUME */}
-
-                            <div
-                                className="
-                                    flex
-                                    items-center
-                                    gap-2
-                                    bg-black/30
-                                    backdrop-blur-md
-                                    border
-                                    border-white/10
-                                    rounded-full
-                                    px-3
-                                    h-10
-                                "
-                            >
-                                <button
-                                    type="button"
-                                    onClick={
-                                        toggleMute
-                                    }
-                                    className="flex items-center justify-center"
-                                >
-                                    {isMuted ||
-                                    volume ===
-                                        0 ? (
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            className="w-5 h-5"
-                                        >
-                                            <path
-                                                d="M11 5 6 9H3v6h3l5 4V5Z"
-                                                stroke="currentColor"
-                                                strokeWidth="1.6"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                            <path
-                                                d="m17 9 4 4m0-4-4 4"
-                                                stroke="currentColor"
-                                                strokeWidth="1.6"
-                                                strokeLinecap="round"
-                                            />
-                                        </svg>
-                                    ) : (
-                                        <svg
-                                            xmlns="http://www.w3.org/2000/svg"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            className="w-5 h-5"
-                                        >
-                                            <path
-                                                d="M11 5 6 9H3v6h3l5 4V5Z"
-                                                stroke="currentColor"
-                                                strokeWidth="1.6"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                            <path
-                                                d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"
-                                                stroke="currentColor"
-                                                strokeWidth="1.6"
-                                                strokeLinecap="round"
-                                            />
-                                        </svg>
-                                    )}
-                                </button>
-
-                                <input
-                                    type="range"
-                                    min="0"
-                                    max="1"
-                                    step="0.01"
-                                    value={
-                                        isMuted
-                                            ? 0
-                                            : volume
-                                    }
-                                    onChange={
-                                        handleVolumeChange
-                                    }
-                                    className="
-                                        w-20
-                                        h-[3px]
-                                        appearance-none
-                                        accent-white
-                                        cursor-pointer
-                                    "
-                                    aria-label="Volume"
-                                />
-                            </div>
-                        </div>
-                    )}
-
-                    {/* =================================================
-                        VIDEO BOTTOM PROGRESS
-                    ================================================== */}
-{isVideo && (
-    <div
-        className={`
-            absolute
-            bottom-2
-            left-3
-            right-3
-            sm:left-5
-            sm:right-5
-            z-[130]
-            transition-all
-            duration-300
-            ${
-                showOverlay
-                    ? "opacity-100 translate-y-0"
-                    : "opacity-0 translate-y-2 pointer-events-none"
-            }
-        `}
-        onClick={(e) => e.stopPropagation()}
-    >
-        <div
-            className="
-                flex
-                items-center
-                gap-2
-                text-white
-                text-[11px]
-                w-full
-            "
-        >
-            {/* CURRENT TIME */}
-            <span className="w-[38px] shrink-0">
-                {formatTime(currentTime)}
-            </span>
-
-            {/* PROGRESS */}
-            <input
-                type="range"
-                min="0"
-                max={duration > 0 ? duration : 0}
-                step="0.01"
-                value={
-                    duration > 0
-                        ? Math.min(
-                              currentTime,
-                              duration
-                          )
-                        : 0
-                }
-                onMouseDown={handleSeekStart}
-                onTouchStart={handleSeekStart}
-                onChange={handleSeekChange}
-                onMouseUp={handleSeekEnd}
-                onTouchEnd={handleSeekEnd}
-                disabled={!duration}
-                className="
-                    flex-1
-                    min-w-0
-                    h-[3px]
-                    appearance-none
-                    accent-white
-                    cursor-pointer
-                    disabled:opacity-50
-                "
-                aria-label="Video progress"
-            />
-
-            {/* TOTAL DURATION */}
-            <span className="w-[38px] shrink-0 text-right">
-                {formatTime(duration)}
-            </span>
-        </div>
-    </div>
-)}
-
-                    {/* =================================================
-                        MOBILE SWIPE INDICATOR
-                    ================================================== */}
-
-                    {items.length >
-                        1 && (
-                        <div
-                            className="
-                                absolute
-                                bottom-3
-                                left-1/2
-                                -translate-x-1/2
-                                md:hidden
-                                text-[10px]
-                                text-white/40
-                                pointer-events-none
-                                z-[90]
-                            "
-                        >
-                            {isVideo
-                                ? "Swipe up / down"
-                                : "Swipe left / right"}
-                        </div>
-                    )}
-                </div>
-            </div>
-
-            {/* =====================================================
-                BOTTOM INFORMATION
-            ====================================================== */}
-
-            <div
-                className="
-                    bg-[#0c0c0c]
-                    px-4
-                    pt-1
-                    pb-3
-                    border-t
-                    border-white/10
-                    shrink-0
-                    z-[180]
-                "
-            >
-                
-
-       
-                {/* REACTIONS */}
-
-                <div
-                    className="
-                        flex
-                        items-center
-                        justify-center
-                        gap-3
-                        
-                    "
-                >
-                    <div
-                        className="
-                            bg-[#1d1d1d]
-                            rounded-full
-                            px-3
-                            py-2
-                            flex
-                            items-center
-                            gap-2
-                            text-white
-                            text-sm
-                        "
-                    >
-                        {msg.reactions
-                            ?.length ? (
-                            <div>
-                                {Object.values(
-                                    msg.reactions.reduce(
-                                        (
-                                            acc,
-                                            r
-                                        ) => {
-                                            if (
-                                                !acc[
-                                                    r.emoji
-                                                ]
-                                            ) {
-                                                acc[
-                                                    r.emoji
-                                                ] =
-                                                    {
-                                                        emoji:
-                                                            r.emoji,
-                                                        count: 0,
-                                                    };
-                                            }
-
-                                            acc[
-                                                r.emoji
-                                            ].count++;
-
-                                            return acc;
-                                        },
-                                        {}
-                                    )
-                                ).map(
-                                    (
-                                        r,
-                                        i
-                                    ) => (
-                                        <span
-                                            key={
-                                                i
-                                            }
-                                            className="mr-1"
-                                        >
-                                            {
-                                                r.emoji
-                                            }{" "}
-                                            {r.count >
-                                                1 &&
-                                                r.count}
-                                        </span>
-                                    )
-                                )}
-                            </div>
-                        ) : (
-                            <span>
-                                No reaction
-                            </span>
-                        )}
-                    </div>
-
-                    {/* REACTION BUTTON */}
-
-                    <div className="relative">
-                        <button
-                            type="button"
-                            onClick={(
-                                e
-                            ) => {
-                                e.stopPropagation();
-
-                                setShowReactionPopupId(
-                                    (
-                                        prev
-                                    ) =>
-                                        prev ===
-                                        msg.id
-                                            ? null
-                                            : msg.id
-                                );
-                            }}
-                            className="
-                                w-10
-                                h-10
-                                rounded-full
-                                bg-[#1d1d1d]
-                                flex
-                                items-center
-                                justify-center
-                            "
-                        >
-                            😊
-                        </button>
-
-                        {showReactionPopupId ===
-                            msg.id && (
-                            <div
-                                className="
-                                    absolute
-                                    bottom-14
-                                    left-1/2
-                                    -translate-x-1/2
-                                    z-[99999]
-                                "
-                                onClick={(
-                                    e
-                                ) =>
-                                    e.stopPropagation()
-                                }
-                            >
-                                <ReactionMediaPopup
-                                    onReact={
-                                        react
-                                    }
-                                    setShowReactions={
-                                        setShowReactionPopupId
-                                    }
-                                    message={
-                                        msg
-                                    }
-                                    showReactions={
-                                        showReactionPopupId
-                                    }
-                                    setSelectedMessages={
-                                        setSelectedMessages
-                                    }
-                                    setSelectedMsg={
-                                        setSelectedMsg
-                                    }
-                                    isMine={
-                                        isMine
-                                    }
-                                    setUiState={
-                                        setUiState
-                                    }
-                                />
-                            </div>
-                        )}
-                    </div>
-
-                     {items.length >
-                    1 && (
-                    <div
-                        className="
-                            text-center
-                            text-white
-                            w-10
-                            h-10
-                            rounded-full
-                            bg-[#1d1d1d]
-                            flex
-                            items-center
-                            justify-center
-                            text-xs
-                        "
-                    >
-                        {index + 1} /{" "}
-                        {
-                            items.length
-                        }
-                    </div>
-                )}
-                </div>
-
-                {/* COUNTER */}
-
-               
-
-                         
-{(
-    msg?.message ||
-    msg?.description ||
-    current?.description ||
-    (Array.isArray(msg?.files) &&
-        msg.files.some(
-            (file) =>
-                typeof file?.description === "string" &&
-                file.description.trim() !== ""
-        ))
-) && (
-    <div
-        className="
-            px-5
-            py-3
-            mx-auto
-            text-white
-            w-full
-            max-w-md
-        "
-    >
-        <PreviewMessageText
-            msg={{
-                ...msg,
-
-                // Current media description gets priority
-                description:
-                    current?.description ||
-                    msg?.description ||
-                    "",
-
-                // Keep the original files as fallback
-                files: msg?.files || [],
-            }}
-        />
-    </div>
-)}
-            </div>
- 
-            {openDelete && (
-                <DeleteModal
-                    message={msg}
-                    onClose={() =>
-                        setOpenDelete(
-                            false
-                        )
-                    }
-                    setMessages={
-                        setMessages
-                    }
-                    currentUserId={
-                        user.id
-                    }
-                />
+            {pinLoading && (
+              <ActivityIndicator
+                color="white"
+                className="mt-3"
+              />
             )}
-
-            {/* =====================================================
-                REPORT
-            ====================================================== */}
-
-            {reportMessage && (
-                <ReportModal
-                    activeChat={
-                        activeChat
-                    }
-                    onClose={() =>
-                        setReportMessage(
-                            false
-                        )
-                    }
-                />
-            )}
-
-            {/* =====================================================
-                PIN DURATION
-            ====================================================== */}
-
-            {showPinDuration && (
-                <div
-                    className={`
-                        fixed
-                        inset-0
-                        z-[1000]
-                        bg-black/50
-                        flex
-                        items-center
-                        justify-center
-                        p-4
-                        ${
-                            pinLoading
-                                ? "cursor-not-allowed"
-                                : ""
-                        }
-                    `}
-                    onMouseDown={(
-                        e
-                    ) => {
-                        if (
-                            pinLoading
-                        ) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                        }
-                    }}
-                    onClick={(
-                        e
-                    ) => {
-                        if (
-                            pinLoading
-                        ) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            return;
-                        }
-
-                        if (
-                            e.target ===
-                            e.currentTarget
-                        ) {
-                            setShowPinDuration(
-                                false
-                            );
-
-                            setPinningMessage(
-                                null
-                            );
-                        }
-                    }}
-                >
-                    <div
-                        className={`
-                            w-full
-                            max-w-sm
-                            rounded-xl
-                            p-5
-                            shadow-xl
-                            ${
-                                pinLoading
-                                    ? "pointer-events-none select-none"
-                                    : ""
-                            }
-                        `}
-                        style={{
-                            backgroundColor:
-                                "var(--bg-color)",
-                            color:
-                                "var(--text-color)",
-                        }}
-                        onClick={(
-                            e
-                        ) =>
-                            e.stopPropagation()
-                        }
-                    >
-                        <div className="flex items-center justify-between mb-4">
-                            <h2 className="font-semibold text-lg">
-                                Pin message
-                            </h2>
-
-                            <button
-                                type="button"
-                                disabled={
-                                    pinLoading
-                                }
-                                onClick={() => {
-                                    if (
-                                        pinLoading
-                                    )
-                                        return;
-
-                                    setShowPinDuration(
-                                        false
-                                    );
-
-                                    setPinningMessage(
-                                        null
-                                    );
-                                }}
-                                className="
-                                    text-lg
-                                    px-1
-                                    rounded
-                                    disabled:opacity-40
-                                    disabled:cursor-not-allowed
-                                "
-                            >
-                                ✕
-                            </button>
-                        </div>
-
-                        <p className="text-sm opacity-70 mb-4">
-                            How long should
-                            this message stay
-                            pinned?
-                        </p>
-
-                        <div className="space-y-2">
-                            {[7, 14, 30].map(
-                                (
-                                    days
-                                ) => (
-                                    <button
-                                        key={
-                                            days
-                                        }
-                                        type="button"
-                                        disabled={
-                                            pinLoading
-                                        }
-                                        onClick={() => {
-                                            if (
-                                                pinLoading
-                                            )
-                                                return;
-
-                                            confirmPin(
-                                                days
-                                            );
-                                        }}
-                                        className="
-                                            w-full
-                                            px-4
-                                            py-3
-                                            rounded-lg
-                                            border
-                                            text-left
-                                            hover:bg-black/5
-                                            dark:hover:bg-white/5
-                                            transition
-                                            disabled:opacity-50
-                                            disabled:cursor-not-allowed
-                                        "
-                                        style={{
-                                            borderColor:
-                                                "var(--text-color)",
-                                        }}
-                                    >
-                                        <div className="font-medium">
-                                            {
-                                                days
-                                            }{" "}
-                                            days
-                                        </div>
-
-                                        <div className="text-xs opacity-60">
-                                            Expires
-                                            after{" "}
-                                            {
-                                                days
-                                            }{" "}
-                                            days
-                                        </div>
-                                    </button>
-                                )
-                            )}
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
+  );
 }

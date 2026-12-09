@@ -1,6 +1,14 @@
+
+import { useMemo } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  Linking,
+  useWindowDimensions,
+} from "react-native";
 import MediaItem from "./MediaItem";
-import { useRef } from "react";
-import Linkify from "linkify-react";
+import api from "../../Api/axios";
 
 export default function MediaGrid({
   msg,
@@ -9,16 +17,26 @@ export default function MediaGrid({
   toggleSelect,
   onLongPress,
 }) {
+  const { width } = useWindowDimensions();
+
   const files = Array.isArray(msg?.files)
     ? msg.files
     : [msg];
 
   const total = files.length;
-
-  const longPressTimer = useRef(null);
-  const longPressTriggered = useRef(false);
-
   const remaining = total - 3;
+
+  const isFull = uiMode === "full";
+  const isTablet = width >= 768;
+
+  const singleWidth = isFull ? 256 : isTablet ? 384 : 224;
+  const singleHeight = isFull ? 176 : isTablet ? 256 : 176;
+
+  const storageBaseUrl = (
+    api.defaults.baseURL ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://10.0.2.2:8000"
+  ).replace(/\/api\/?$/, "");
 
   /*
   |--------------------------------------------------------------------------
@@ -26,50 +44,65 @@ export default function MediaGrid({
   |--------------------------------------------------------------------------
   */
 
-  const getUrl = (f) => {
-    if (!f) return null;
+  const getUrl = (file) => {
+    if (!file) return null;
 
-    // Blob URL
-    if (
-      typeof f.file_url === "string" &&
-      f.file_url.startsWith("blob:")
-    ) {
-      return f.file_url;
-    }
+    const fileUrl =
+      typeof file.file_url === "string"
+        ? file.file_url
+        : null;
 
-    if (
-      typeof f.file === "string" &&
-      f.file.startsWith("blob:")
-    ) {
-      return f.file;
-    }
+    const filePath =
+      typeof file.file === "string"
+        ? file.file
+        : null;
 
     // Full HTTP URL
-    if (
-      typeof f.file_url === "string" &&
-      f.file_url.startsWith("http")
-    ) {
-      return f.file_url;
-    }
+    if (fileUrl?.startsWith("http")) return fileUrl;
+    if (filePath?.startsWith("http")) return filePath;
 
-    if (
-      typeof f.file === "string" &&
-      f.file.startsWith("http")
-    ) {
-      return f.file;
-    }
+    // React Native cannot directly display browser blob URLs.
+    if (fileUrl?.startsWith("blob:")) return null;
+    if (filePath?.startsWith("blob:")) return null;
 
-    // Storage path
-    if (f.file_url) {
-      return `http://127.0.0.1:8000/storage/${f.file_url}`;
-    }
+    // Relative storage path
+    const path = fileUrl || filePath;
 
-    if (f.file) {
-      return `http://127.0.0.1:8000/storage/${f.file}`;
-    }
+    if (!path) return null;
 
-    return null;
+    const normalizedPath = path
+      .replace(/^\/+/, "")
+      .replace(/^storage\//, "");
+
+    return `${storageBaseUrl}/storage/${normalizedPath}`;
   };
+
+  /*
+  |--------------------------------------------------------------------------
+  | PREVIEW ITEMS
+  |--------------------------------------------------------------------------
+  */
+
+  const previewItems = useMemo(() => {
+    return files
+      .map((file) => {
+        const url = getUrl(file);
+
+        if (!url) return null;
+
+        return {
+          id: file.id,
+          type: file.type || msg?.type,
+          url,
+          file_name: file.file_name || "",
+          description:
+            typeof file.description === "string"
+              ? file.description
+              : "",
+        };
+      })
+      .filter(Boolean);
+  }, [files, msg?.type]);
 
   /*
   |--------------------------------------------------------------------------
@@ -78,36 +111,15 @@ export default function MediaGrid({
   */
 
   const openPreview = (index) => {
-    // Prevent click after long press
-    if (longPressTriggered.current) {
-      longPressTriggered.current = false;
-      return;
-    }
+    if (!previewItems.length) return;
 
-    const items = files
-      .map((f) => {
-        const url = getUrl(f);
-
-        if (!url) return null;
-
-        return {
-          id: f.id,
-          type: f.type || msg.type,
-          url,
-          file_name: f.file_name || "",
-          description:
-            typeof f.description === "string"
-              ? f.description
-              : "",
-        };
-      })
-      .filter(Boolean);
-
-    if (!items.length) return;
+    const selectedItem = previewItems.findIndex(
+      (item) => item.id === files[index]?.id
+    );
 
     setPreview({
-      items,
-      index,
+      items: previewItems,
+      index: selectedItem >= 0 ? selectedItem : 0,
     });
   };
 
@@ -117,34 +129,12 @@ export default function MediaGrid({
   |--------------------------------------------------------------------------
   */
 
-  const handleTouchStart = (e) => {
-    e.stopPropagation();
-
-    longPressTriggered.current = false;
-
-    clearTimeout(longPressTimer.current);
-
-    longPressTimer.current = setTimeout(() => {
-      longPressTriggered.current = true;
-
-      if (onLongPress) {
-        onLongPress(msg);
-      } else if (toggleSelect) {
-        toggleSelect(msg);
-      }
-    }, 500);
-  };
-
-  const handleTouchEnd = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(longPressTimer.current);
-  };
-
-  const handleTouchMove = (e) => {
-    e.stopPropagation();
-
-    clearTimeout(longPressTimer.current);
+  const handleLongPress = () => {
+    if (onLongPress) {
+      onLongPress(msg);
+    } else if (toggleSelect) {
+      toggleSelect(msg);
+    }
   };
 
   /*
@@ -156,21 +146,64 @@ export default function MediaGrid({
   const mediaProps = {
     msg,
     openPreview,
-    onTouchStart: handleTouchStart,
-    onTouchEnd: handleTouchEnd,
-    onTouchMove: handleTouchMove,
+    onLongPress: handleLongPress,
+    toggleSelect,
   };
 
   /*
   |--------------------------------------------------------------------------
-  | SINGLE MESSAGE / SINGLE MEDIA
+  | DESCRIPTION WITH CLICKABLE LINKS
   |--------------------------------------------------------------------------
-  |
-  | This is now also where a media description is displayed.
-  |
-  | Because the backend separates described media into individual
-  | messages, there should normally only be one file here.
-  |
+  */
+
+  const renderDescription = (description) => {
+    if (!description?.trim()) return null;
+
+    const parts = description.split(
+      /(https?:\/\/[^\s]+|www\.[^\s]+)/gi
+    );
+
+    return (
+      <Text className="text-gray-800 dark:text-gray-200 text-[13px] leading-5">
+        {parts.map((part, index) => {
+          const isUrl =
+            /^https?:\/\//i.test(part) ||
+            /^www\./i.test(part);
+
+          if (!isUrl) {
+            return (
+              <Text key={index}>
+                {part}
+              </Text>
+            );
+          }
+
+          const url = part.startsWith("www.")
+            ? `https://${part}`
+            : part;
+
+          return (
+            <Text
+              key={index}
+              className="text-blue-500"
+              onPress={() =>
+                Linking.openURL(url).catch((error) =>
+                  console.error("Could not open link:", error)
+                )
+              }
+            >
+              {part}
+            </Text>
+          );
+        })}
+      </Text>
+    );
+  };
+
+  /*
+  |--------------------------------------------------------------------------
+  | SINGLE MEDIA
+  |--------------------------------------------------------------------------
   */
 
   if (total === 1) {
@@ -182,183 +215,130 @@ export default function MediaGrid({
         : "";
 
     return (
-      <div className="flex flex-col gap-1 my-2 w-fit max-w-full">
-        {/* MEDIA */}
-        <div
-          className={`
-            rounded-xl
-            overflow-hidden
-            ${
-              uiMode === "full"
-                ? "w-64 h-44"
-                : "w-56 h-44 lg:h-44 lg:w-56 md:w-96 md:h-64"
-            }
-          `}
+      <View
+        className="flex-col my-2"
+        style={{
+          width: singleWidth,
+          maxWidth: "100%",
+        }}
+      >
+        <View
+          className="rounded-xl overflow-hidden"
+          style={{
+            width: "100%",
+            height: singleHeight,
+          }}
         >
           <MediaItem
-            onLongPress={onLongPress}
-            msg={msg}
-            toggleSelect={toggleSelect}
+            {...mediaProps}
             file={file}
             index={0}
-            {...mediaProps}
+            big
           />
-        </div>
+        </View>
 
-        {/* MEDIA DESCRIPTION */}
-        {description !== "" && (
-          <div
-            className={`
-              text-[13px]
-              lg:text-[13px]
-              md:text-[16px]
-              text-[var(--text-color)]
-              break-words
-              whitespace-pre-wrap
-              ${
-                uiMode === "full"
-                  ? "max-w-64"
-                  : "max-w-56 lg:max-w-56 md:max-w-96"
-              }
-            `}
-          >
-            <Linkify
-              options={{
-                target: "_blank",
-                className:
-                  "text-blue-400 pointer-events-auto hover:underline",
-              }}
-            >
-              {description}
-            </Linkify>
-          </div>
-        )}
-      </div>
+        {renderDescription(description)}
+      </View>
     );
   }
 
   /*
   |--------------------------------------------------------------------------
-  | TWO FILES - GROUPED MESSAGE
+  | TWO MEDIA FILES
   |--------------------------------------------------------------------------
   */
 
   if (total === 2) {
     return (
-      <div
-        className={`
-          grid
-          grid-cols-2
-          gap-1
-          rounded-xl
-          overflow-hidden
-          ${
-            uiMode === "full"
-              ? "w-64 h-44"
-              : "w-56 h-44 lg:h-44 lg:w-56 md:w-96 md:h-64"
-          }
-        `}
+      <View
+        className="flex-row gap-1 rounded-xl overflow-hidden"
+        style={{
+          width: singleWidth,
+          height: singleHeight,
+        }}
       >
-        {files.map((file, i) => (
-          <MediaItem
-            onLongPress={onLongPress}
-            msg={msg}
-            toggleSelect={toggleSelect}
-            key={file?.id ?? i}
-            file={file}
-            index={i}
-            {...mediaProps}
-          />
+        {files.map((file, index) => (
+          <View
+            key={file?.id ?? index}
+            className="flex-1 overflow-hidden"
+          >
+            <MediaItem
+              {...mediaProps}
+              file={file}
+              index={index}
+            />
+          </View>
         ))}
-      </div>
+      </View>
     );
   }
 
   /*
   |--------------------------------------------------------------------------
-  | THREE OR MORE FILES - GROUPED MESSAGE
+  | THREE OR MORE MEDIA FILES
   |--------------------------------------------------------------------------
   */
 
   return (
-    <div className="rounded-xl overflow-hidden flex flex-col gap-1">
+    <View
+      className="rounded-xl overflow-hidden gap-1"
+      style={{ width: singleWidth }}
+    >
       {/* FIRST MEDIA */}
-      <div
-        className={`
-          ${
-            uiMode === "full"
-              ? "w-64 h-32"
-              : "w-56 h-44 lg:h-24 lg:w-56 md:w-96 md:h-32"
-          }
-        `}
+      <View
+        className="overflow-hidden"
+        style={{
+          width: "100%",
+          height: isFull ? 128 : isTablet ? 128 : 176,
+        }}
       >
         <MediaItem
-          onLongPress={onLongPress}
-          msg={msg}
-          toggleSelect={toggleSelect}
+          {...mediaProps}
           file={files[0]}
           index={0}
-          {...mediaProps}
           big
         />
-      </div>
+      </View>
 
-      {/* SECOND + THIRD */}
-      <div
-        className={`
-          grid
-          grid-cols-2
-          gap-2
-          ${
-            uiMode === "full"
-              ? "w-64 h-24"
-              : "w-56 h-24 lg:h-24 lg:w-56 md:w-96 md:h-36"
-          }
-        `}
+      {/* SECOND + THIRD MEDIA */}
+      <View
+        className="flex-row gap-1"
+        style={{
+          width: "100%",
+          height: isFull ? 96 : isTablet ? 144 : 96,
+        }}
       >
-        {files.slice(1, 3).map((file, i) => {
-          const realIndex = i + 1;
-
-          const isLast =
-            realIndex === 2 &&
-            total > 3;
+        {files.slice(1, 3).map((file, index) => {
+          const realIndex = index + 1;
+          const isLast = realIndex === 2 && total > 3;
 
           return (
-            <div
+            <View
               key={file?.id ?? realIndex}
-              className="relative"
+              className="flex-1 relative overflow-hidden"
             >
               <MediaItem
-                onLongPress={onLongPress}
-                msg={msg}
-                toggleSelect={toggleSelect}
+                {...mediaProps}
                 file={file}
                 index={realIndex}
-                {...mediaProps}
               />
 
               {isLast && (
-                <div
-                  className="
-                    absolute
-                    inset-0
-                    pointer-events-none
-                    bg-black/60
-                    flex
-                    items-center
-                    justify-center
-                    text-white
-                    font-bold
-                    text-lg
-                  "
+                <Pressable
+                  onPress={() => openPreview(realIndex)}
+                  onLongPress={handleLongPress}
+                  delayLongPress={500}
+                  className="absolute inset-0 bg-black/60 items-center justify-center"
                 >
-                  +{remaining}
-                </div>
+                  <Text className="text-white font-bold text-2xl">
+                    +{remaining}
+                  </Text>
+                </Pressable>
               )}
-            </div>
+            </View>
           );
         })}
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }

@@ -1,176 +1,138 @@
-import { useRef } from "react";
+
+import { useMemo } from "react";
+import {
+  View,
+  Image,
+  Pressable,
+  Text,
+} from "react-native";
+import { Play } from "lucide-react-native";
+import { VideoView, useVideoPlayer } from "expo-video";
+import api from "../../Api/axios";
+
+const MediaVideo = ({ url }) => {
+  const player = useVideoPlayer(url, (player) => {
+    player.muted = true;
+    player.loop = true;
+    player.pause();
+  });
+
+  return (
+    <View className="w-full h-full bg-black">
+      <VideoView
+        player={player}
+        style={{
+          width: "100%",
+          height: "100%",
+        }}
+        contentFit="cover"
+        nativeControls={false}
+      />
+    </View>
+  );
+};
 
 export default function MediaItem({
-    file,
-    index,
-    openPreview,
-    msg,
-    toggleSelect,
-    onLongPress,
+  file,
+  index,
+  openPreview,
+  msg,
+  toggleSelect,
+  onLongPress,
 }) {
-    const longPressTimer = useRef(null);
-    const longPressTriggered = useRef(false);
-    const touchStartX = useRef(0);
-    const touchMoved = useRef(false);
+  const storageBaseUrl = (
+    api.defaults.baseURL ||
+    process.env.EXPO_PUBLIC_API_URL ||
+    "http://10.0.2.2:8000"
+  ).replace(/\/api\/?$/, "");
 
-    const getUrl = (f) => {
-        if (f?.file_url?.startsWith("blob:")) {
-            return f.file_url;
-        }
+  const url = useMemo(() => {
+    if (!file) return null;
 
-        if (f?.file?.startsWith("blob:")) {
-            return f.file;
-        }
+    const fileUrl =
+      typeof file.file_url === "string"
+        ? file.file_url
+        : null;
 
-        if (f?.file_url?.startsWith("http")) {
-            return f.file_url;
-        }
+    const filePath =
+      typeof file.file === "string"
+        ? file.file
+        : null;
 
-        if (f?.file_url) {
-            return `http://127.0.0.1:8000/storage/${f.file_url}`;
-        }
+    // Browser blob URLs are not supported in React Native.
+    if (
+      fileUrl?.startsWith("blob:") ||
+      filePath?.startsWith("blob:")
+    ) {
+      return null;
+    }
 
-        if (f?.file) {
-            return `http://127.0.0.1:8000/storage/${f.file}`;
-        }
+    if (fileUrl?.startsWith("http")) return fileUrl;
+    if (filePath?.startsWith("http")) return filePath;
 
-        return null;
-    };
+    const path = fileUrl || filePath;
 
-    const url = getUrl(file);
+    if (!path) return null;
 
-    const isVideo = file?.type === "video";
+    const normalizedPath = path
+      .replace(/^\/+/, "")
+      .replace(/^storage\//, "");
 
-    const handleTouchStart = (e) => {
-        e.stopPropagation();
+    return `${storageBaseUrl}/storage/${normalizedPath}`;
+  }, [file, storageBaseUrl]);
 
-        clearTimeout(longPressTimer.current);
+  const isVideo = file?.type === "video";
 
-        longPressTriggered.current = false;
-        touchMoved.current = false;
+  const handleLongPress = () => {
+    if (onLongPress && msg) {
+      onLongPress(msg);
+    } else if (toggleSelect && msg) {
+      toggleSelect(msg);
+    }
+  };
 
-        touchStartX.current = e.touches[0].clientX;
+  const handlePress = () => {
+    openPreview?.(index);
+  };
 
-        longPressTimer.current = setTimeout(() => {
-            longPressTriggered.current = true;
+  return (
+    <Pressable
+      onPress={handlePress}
+      onLongPress={handleLongPress}
+      delayLongPress={800}
+      className="relative w-full h-full overflow-hidden bg-gray-200 dark:bg-gray-800"
+      style={{
+        userSelect: "none",
+      }}
+    >
+      {!url ? (
+        <View className="flex-1 items-center justify-center">
+          <Text className="text-xs text-gray-500">
+            Media unavailable
+          </Text>
+        </View>
+      ) : isVideo ? (
+        <MediaVideo url={url} />
+      ) : (
+        <Image
+          source={{ uri: url }}
+          className="w-full h-full"
+          resizeMode="cover"
+        />
+      )}
 
-            // 🔥 IMPORTANT:
-            // Let the parent decide what long press does.
-            if (onLongPress && msg) {
-                onLongPress(msg);
-            }
-
-        }, 800);
-    };
-
-    const handleTouchMove = (e) => {
-        e.stopPropagation();
-
-        const currentX = e.touches[0].clientX;
-
-        const diff = currentX - touchStartX.current;
-
-        if (Math.abs(diff) > 10) {
-            touchMoved.current = true;
-
-            clearTimeout(longPressTimer.current);
-        }
-    };
-
-    const handleTouchEnd = (e) => {
-        e.stopPropagation();
-
-        clearTimeout(longPressTimer.current);
-
-        // Long press already happened
-        if (longPressTriggered.current) {
-            return;
-        }
-
-        // Finger moved
-        if (touchMoved.current) {
-            return;
-        }
-    };
-
-    const handleTouchCancel = (e) => {
-        e.stopPropagation();
-
-        clearTimeout(longPressTimer.current);
-
-        longPressTriggered.current = false;
-        touchMoved.current = false;
-    };
-
-    const handleClick = (e) => {
-        e.stopPropagation();
-
-        // Browser generates click after long press
-        if (longPressTriggered.current) {
-            longPressTriggered.current = false;
-            return;
-        }
-
-        openPreview(index);
-    };
-
-    return (
-        <div
-            className="
-                relative
-                cursor-pointer
-                w-full
-                h-full
-                select-none
-                touch-manipulation
-            "
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            onTouchCancel={handleTouchCancel}
-            onClick={handleClick}
-        >
-            {isVideo ? (
-                <video
-                    src={url}
-                    className="w-full h-full object-cover pointer-events-none"
-                    preload="auto"
-                    muted
-                    loop
-                    playsInline
-                    onLoadedData={(e) => {
-                        e.currentTarget.currentTime = 0.1;
-                    }}
-                />
-            ) : (
-                <img
-                    src={url}
-                    className="w-full h-full object-cover pointer-events-none"
-                    alt=""
-                    draggable={false}
-                />
-            )}
-
-            {isVideo && (
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                    <div className="bg-black/50 text-white p-2 rounded-full">
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.5"
-                            stroke="currentColor"
-                            className="size-4"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z"
-                            />
-                        </svg>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
+      {/* VIDEO PLAY ICON */}
+      {isVideo && (
+        <View className="absolute inset-0 items-center justify-center">
+          <View className="bg-black/50 p-3 rounded-full">
+            <Play
+              size={20}
+              color="#ffffff"
+              fill="#ffffff"
+            />
+          </View>
+        </View>
+      )}
+    </Pressable>
+  );
 }

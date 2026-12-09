@@ -1,5 +1,13 @@
+
 import { useState } from "react";
-import EmojiPicker from "emoji-picker-react";
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+  ScrollView,
+} from "react-native";
+import { Plus, X } from "lucide-react-native";
 
 export default function ReactionPopup({
   onReact,
@@ -11,17 +19,18 @@ export default function ReactionPopup({
   isMine,
   setUiState,
 }) {
-  const emojis = [
-    "❤️",
-    "😂",
-    "😮",
-    "😢",
-    "🙏",
-    "👍",
-  ];
+  const emojis = ["❤️", "😂", "😮", "😢", "🙏", "👍"];
 
-  const [openPicker, setOpenPicker] =
-    useState(false);
+  const [openPicker, setOpenPicker] = useState(false);
+
+  const extraEmojis = [
+    "😍", "🥰", "😘", "😊", "😁", "🤣",
+    "😭", "🥺", "😎", "🤔", "🙄", "😡",
+    "👏", "🙌", "🤝", "💪", "🔥", "💯",
+    "✨", "🎉", "❤️‍🔥", "💕", "💖", "💔",
+    "🙏", "🤲", "☝️", "👀", "💐", "🌹",
+    "😇", "🤗", "😴", "🤯", "😔", "😅",
+  ];
 
   const closeAll = () => {
     setSelectedMessages([]);
@@ -35,143 +44,99 @@ export default function ReactionPopup({
     }));
   };
 
-  if (showReactions !== message.id) {
+  const handleReact = (emoji) => {
+    onReact(message.id, emoji);
+    closeAll();
+  };
+
+  if (showReactions !== message?.id) {
     return null;
   }
 
   return (
-    <div
-      className={`
-        absolute
-        bottom-full
-        mb-2 translate-y-16
-        z-[100]
-        bg-black
-        rounded-full
-        flex
-        items-center
-        gap-1
-        p-2
-        shadow-2xl
-        whitespace-nowrap
-
-        ${
-          isMine
-            ? "right-0"
-            : "left-0"
-        }
-      `}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-      }}
-      onTouchStart={(e) => {
-        e.stopPropagation();
-      }}
-      onClick={(e) => {
-        e.stopPropagation();
-      }}
-    >
-      {emojis.map((emoji) => (
-        <button
-          key={emoji}
-          type="button"
-          onPointerDown={(e) => {
-            e.stopPropagation();
-          }}
-          onClick={(e) => {
-            e.stopPropagation();
-
-            onReact(
-              message.id,
-              emoji
-            );
-
-            closeAll();
-          }}
-          className="
-            text-lg
-            p-1
-            hover:scale-125
-            transition-transform
-          "
-        >
-          {emoji}
-        </button>
-      ))}
-
-      <button
-        type="button"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-
-          setOpenPicker(
-            (prev) => !prev
-          );
-        }}
-        className="
-          text-white
-          text-lg
-          px-2
-          hover:scale-125
-          transition
-        "
+    <>
+      <View
+        className={`absolute bottom-full mb-2 z-[100] bg-black rounded-full flex-row items-center gap-1 p-2 shadow-2xl ${
+          isMine ? "right-0" : "left-0"
+        }`}
+        onStartShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
       >
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth="1.5"
-          stroke="currentColor"
-          className="
-            size-6
-            text-white
-            border-2
-            rounded-full
-            border-white
-          "
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 4.5v15m7.5-7.5h-15"
-          />
-        </svg>
-      </button>
+        {/* QUICK REACTIONS */}
+        {emojis.map((emoji) => (
+          <Pressable
+            key={emoji}
+            onPress={() => handleReact(emoji)}
+            className="p-1 active:scale-110"
+            hitSlop={5}
+          >
+            <Text className="text-lg">
+              {emoji}
+            </Text>
+          </Pressable>
+        ))}
 
-      {openPicker && (
-        <div
-          className={`
-            absolute
-            bottom-12
-            z-[110]
-            ${
-              isMine
-                ? "right-0"
-                : "left-0"
-            }
-          `}
-          onPointerDown={(e) => {
-            e.stopPropagation();
-          }}
-          onTouchStart={(e) => {
-            e.stopPropagation();
-          }}
+        {/* OPEN EMOJI PICKER */}
+        <Pressable
+          onPress={() => setOpenPicker(true)}
+          className="px-2 items-center justify-center"
+          hitSlop={5}
         >
-          <EmojiPicker
-            onEmojiClick={(emojiData) => {
-              onReact(
-                message.id,
-                emojiData.emoji
-              );
+          <View className="w-6 h-6 rounded-full border-2 border-white items-center justify-center">
+            <Plus size={17} color="#ffffff" />
+          </View>
+        </Pressable>
+      </View>
 
-              closeAll();
-            }}
+      {/* CUSTOM EMOJI PICKER */}
+      <Modal
+        visible={openPicker}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setOpenPicker(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-center items-center px-5">
+          <Pressable
+            className="absolute inset-0"
+            onPress={() => setOpenPicker(false)}
           />
-        </div>
-      )}
-    </div>
+
+          <View className="w-full max-w-sm bg-gray-950 border border-white/10 rounded-2xl p-4">
+            <View className="flex-row items-center justify-between mb-4">
+              <Text className="text-white text-base font-semibold">
+                Choose an emoji
+              </Text>
+
+              <Pressable
+                onPress={() => setOpenPicker(false)}
+                className="p-2"
+              >
+                <X size={20} color="#ffffff" />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={{ maxHeight: 320 }}
+              showsVerticalScrollIndicator={false}
+            >
+              <View className="flex-row flex-wrap justify-between">
+                {extraEmojis.map((emoji, index) => (
+                  <Pressable
+                    key={`${emoji}-${index}`}
+                    onPress={() => handleReact(emoji)}
+                    className="w-[16.5%] h-12 items-center justify-center rounded-lg active:bg-white/10"
+                  >
+                    <Text className="text-2xl">
+                      {emoji}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }

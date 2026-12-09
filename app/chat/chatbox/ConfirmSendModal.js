@@ -1,48 +1,82 @@
+
+import {
+  Modal,
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+} from "react-native";
+
 export default function ConfirmSendModal({
   show,
-  files,
+  files = [],
   username,
   onCancel,
   onConfirm,
 }) {
-  if (!show) return null;
-
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
-      <div className="bg-gray-900 text-white rounded-xl p-6 w-80 text-center">
+    <Modal
+      visible={show}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onCancel}
+    >
+      <View className="flex-1 bg-black/70 items-center justify-center px-5">
+        <View className="bg-gray-900 rounded-xl p-6 w-full max-w-80">
+          {/* TITLE */}
+          <Text className="mb-4 text-center text-sm font-bold text-white">
+            Send {files.length}{" "}
+            {files.length > 1 ? "files" : "file"} to{" "}
+            <Text className="text-green-400 font-semibold">
+              {username}
+            </Text>
+            ?
+          </Text>
 
-        <p className="mb-4 md:text-lg  text-sm font-bold">
-          Send {files.length} {files.length > 1 ? "files" : "file"} to{" "}
-          <span className="text-green-400 font-semibold">
-            {username}
-          </span> ?
-        </p>
-
-        {/* FILE LIST */}
-        <div className="max-h-40 overflow-y-auto text-xs md:text-sm text-left mb-4">
-          {files.map((f, i) => (
-            <div key={i} className="truncate border-b py-1">
-              📄 {f.name}
-            </div>
-          ))}
-        </div>
-
-        <div className="flex justify-between">
-          <button
-            onClick={onCancel}
-            className="text-red-400"
+          {/* FILE LIST */}
+          <ScrollView
+            className="max-h-40 mb-4"
+            showsVerticalScrollIndicator
+            nestedScrollEnabled
           >
-            Cancel
-          </button>
+            {files.map((file, index) => (
+              <View
+                key={`${file.name || "file"}-${index}`}
+                className="border-b border-gray-700 py-2"
+              >
+                <Text
+                  numberOfLines={1}
+                  className="text-xs text-white"
+                >
+                  📄 {file.name || "Unnamed file"}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
 
-          <button
-            onClick={onConfirm}
-            className="text-green-400"
-          >
-            Send
-          </button>
-        </div>
-      </div>
-    </div>
+          {/* ACTIONS */}
+          <View className="flex-row justify-between items-center">
+            <Pressable
+              onPress={onCancel}
+              className="px-4 py-2"
+            >
+              <Text className="text-red-400 font-semibold">
+                Cancel
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={onConfirm}
+              className="px-4 py-2"
+            >
+              <Text className="text-green-400 font-semibold">
+                Send
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

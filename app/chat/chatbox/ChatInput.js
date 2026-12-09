@@ -1,539 +1,767 @@
+
 import React, { useState, useRef, useEffect } from "react";
-import EmojiPicker from "emoji-picker-react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  Pressable,
+  Alert,
+} from "react-native";
+
+import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+
+import {
+  Smile,
+  Paperclip,
+  Mic,
+  X,
+  Send,
+  ChevronDown,
+  Pause,
+  Play,
+  Trash2,
+} from "lucide-react-native";
+
 import api from "../../Api/axios";
+
 import VoiceWave from "./VoiceWave";
 import ConfirmSendModal from "./ConfirmSendModal";
 import AttachmentMenu from "./AttachmentMenu";
 import MediaPreviewModal from "./MediaPreviewModal";
 
-export default function ChatInput({ authUser,  activeChat, replyingTo, setReplyingTo, paused, trimMap, trimAppliedMap,
-  stopRecording, sendText, sendFile, zoomMap, setTrimAppliedMap, setTrimMap, recording, setDurationMap, setShowPreview,
-  durationMap, setZoomMap, selected, cropAppliedMap, croppedAreaPixels, setCrop, crop, setCropAppliedMap,
-  setCroppedImages, croppedImages, setCroppedAreaPixels, setCaption, caption, previewUrls, files, showPreview,
-  text, setText, fileInputRef, setPreviewUrls, setSelected, setFiles, timerRef, setRecording, audioChunksRef,
-  mediaRecorderRef,setPaused, blockAllInput, status, onlyAdminSend, isAdmin, setChats, messages, unreadCount,
-  setUnreadCount, showScrollButton, isMinimized, setLastReadMessageId, bottomRef, loadingMessages, 
-  descriptions, setDescriptions, activeIndex, setActiveIndex
- }) {
-
+export default function ChatInput({
+  authUser,
+  activeChat,
+  replyingTo,
+  setReplyingTo,
+  paused,
+  trimMap,
+  trimAppliedMap,
+  stopRecording,
+  startRecording,
+  pauseRecording,
+  sendText,
+  sendFile,
+  zoomMap,
+  setTrimAppliedMap,
+  setTrimMap,
+  recording,
+  setDurationMap,
+  setShowPreview,
+  durationMap,
+  setZoomMap,
+  selected,
+  cropAppliedMap,
+  croppedAreaPixels,
+  setCrop,
+  crop,
+  setCropAppliedMap,
+  setCroppedImages,
+  croppedImages,
+  setCroppedAreaPixels,
+  setCaption,
+  caption,
+  previewUrls,
+  files,
+  showPreview,
+  text,
+  setText,
+  fileInputRef,
+  setPreviewUrls,
+  setSelected,
+  setFiles,
+  timerRef,
+  setRecording,
+  audioChunksRef,
+  mediaRecorderRef,
+  setPaused,
+  blockAllInput,
+  status,
+  onlyAdminSend,
+  isAdmin,
+  setChats,
+  messages,
+  unreadCount,
+  setUnreadCount,
+  showScrollButton,
+  isMinimized,
+  setLastReadMessageId,
+  bottomRef,
+  loadingMessages,
+  descriptions,
+  setDescriptions,
+  activeIndex,
+  setActiveIndex,
+}) {
   const [showEmoji, setShowEmoji] = useState(false);
-  const holdTimeout = useRef(null);
   const [duration, setDuration] = useState(0);
   const [showMenu, setShowMenu] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [fileType, setFileType] = useState(null);
   const [selectedType, setSelectedType] = useState(null);
-  const [dragType, setDragType] = useState(null); // "left" | "right" | "move"
-  
+  const [dragType, setDragType] = useState(null);
+
+  const [showEmojiModal, setShowEmojiModal] = useState(false);
+
+  const holdTimeout = useRef(null);
   const pausedRef = useRef(false);
   const textareaRef = useRef(null);
+  const recordingStartedRef = useRef(false);
 
-
-
-   
-
+  const emojis = [
+    "😀", "😂", "🥰", "😍", "😊",
+    "😉", "😭", "😎", "🥳", "😇",
+    "❤️", "💕", "🔥", "👍", "🙏",
+    "👏", "🎉", "🤔", "😢", "😘",
+    "🤣", "😅", "🙌", "💯", "✨",
+    "🤲", "🌹", "💚", "💙", "🤍",
+  ];
 
   useEffect(() => {
-    if (replyingTo && textareaRef.current) {
-      textareaRef.current.focus();
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    if (replyingTo) {
+      textareaRef.current?.focus();
     }
   }, [replyingTo]);
 
+  useEffect(() => {
+    return () => {
+      clearTimeout(holdTimeout.current);
+      clearInterval(timerRef?.current);
+    };
+  }, []);
+
+  const formatTime = (sec) => {
+    const m = String(Math.floor(sec / 60)).padStart(2, "0");
+    const s = String(sec % 60).padStart(2, "0");
+
+    return `${m}:${s}`;
+  };
+
   const startTimer = () => {
-  clearInterval(timerRef.current);
+    clearInterval(timerRef?.current);
 
-  timerRef.current = setInterval(() => {
-    if (pausedRef.current) return; // ✅ THIS STOPS THE BUG
-    setDuration((d) => d + 1);
-  }, 1000);
-};
+    timerRef.current = setInterval(() => {
+      if (!pausedRef.current) {
+        setDuration((previous) => previous + 1);
+      }
+    }, 1000);
+  };
 
- const pauseRecording = () => {
-  const recorder = mediaRecorderRef.current;
+  const resetRecordingTimer = () => {
+    clearInterval(timerRef?.current);
+    timerRef.current = null;
+    setDuration(0);
+  };
 
-  if (!recorder || recorder.state !== "recording") return;
+  const handleRecordingStart = async () => {
+    if (recordingStartedRef.current || recording) return;
 
-  recorder.pause();
+    recordingStartedRef.current = true;
 
-  pausedRef.current = true; // ✅ BLOCK TIMER
+    try {
+      setDuration(0);
+      pausedRef.current = false;
+      setPaused(false);
 
-  clearInterval(timerRef.current);
-  timerRef.current = null;
+      await startRecording?.();
 
-  setPaused(true);
-};
+      startTimer();
+    } catch (error) {
+      console.error("START RECORDING ERROR:", error);
 
+      recordingStartedRef.current = false;
 
-const resumeRecording = () => {
-  const recorder = mediaRecorderRef.current;
-
-  if (!recorder || recorder.state !== "paused") return;
-
-  recorder.resume();
-
-  pausedRef.current = false; // ✅ allow timer again
-
-  startTimer(); // ✅ clean restart
-
-  setPaused(false);
-};
-
-
-
-  // ================= EMOJI
-  const onEmojiClick = (emojiData) => {
-    setText(prev => prev + emojiData.emoji);
+      Alert.alert(
+        "Recording failed",
+        "Unable to start voice recording. Please check microphone permission."
+      );
+    }
   };
 
   const handleHoldStart = () => {
-  holdTimeout.current = setTimeout(async () => {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const recorder = new MediaRecorder(stream);
-    mediaRecorderRef.current = recorder;
-    audioChunksRef.current = [];
-    setDuration(0);
-    pausedRef.current = false; // ✅ reset pause state
-    recorder.ondataavailable = (e) => {
-      audioChunksRef.current.push(e.data);
-    };
-    recorder.start();
-    setRecording(true);
-    startTimer(); // ✅ use helper
-  }, 200);
-};
+    if (blockAllInput || recording) return;
+
+    clearTimeout(holdTimeout.current);
+
+    holdTimeout.current = setTimeout(() => {
+      handleRecordingStart();
+    }, 200);
+  };
 
   const handleHoldEnd = () => {
     clearTimeout(holdTimeout.current);
-    if (!recording) return;
-    stopRecording();
+
+    if (recordingStartedRef.current || recording) {
+      recordingStartedRef.current = false;
+
+      clearInterval(timerRef?.current);
+
+      stopRecording?.();
+    }
+  };
+
+  const handlePauseResume = async () => {
+    try {
+      pausedRef.current = !pausedRef.current;
+
+      if (pausedRef.current) {
+        clearInterval(timerRef?.current);
+        timerRef.current = null;
+      } else {
+        startTimer();
+      }
+
+      // The parent recording handler toggles pause/resume.
+      await pauseRecording?.();
+
+    } catch (error) {
+      console.error("PAUSE RECORDING ERROR:", error);
+
+      pausedRef.current = !pausedRef.current;
+
+      Alert.alert(
+        "Recording error",
+        "Unable to pause or resume recording."
+      );
+    }
   };
 
   const cancelRecording = () => {
-    if (mediaRecorderRef.current) {
-      mediaRecorderRef.current.stream.getTracks().forEach(t => t.stop());
-    }
+    Alert.alert(
+      "Discard recording",
+      "Are you sure you want to discard this voice recording?",
+      [
+        {
+          text: "Keep recording",
+          style: "cancel",
+        },
+        {
+          text: "Discard",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              clearInterval(timerRef?.current);
 
-    mediaRecorderRef.current = null;
-    audioChunksRef.current = [];
+              if (mediaRecorderRef?.current) {
+                mediaRecorderRef.current.stop?.();
+              }
 
-    setRecording(false)
-    setDuration(0);
-    clearInterval(timerRef.current);
+              mediaRecorderRef.current = null;
+
+              if (audioChunksRef) {
+                audioChunksRef.current = [];
+              }
+
+              recordingStartedRef.current = false;
+              pausedRef.current = false;
+
+              setRecording(false);
+              setPaused(false);
+              setDuration(0);
+
+            } catch (error) {
+              console.error("CANCEL RECORDING ERROR:", error);
+            }
+          },
+        },
+      ]
+    );
   };
 
-  // ================= VOICE SEND
-  
-  const formatTime = (sec) => {
-  const m = String(Math.floor(sec / 60)).padStart(2, "0");
-  const s = String(sec % 60).padStart(2, "0");
-  return `${m}:${s}`;
-};
+  const onEmojiClick = (emoji) => {
+    setText((previous) => previous + emoji);
+    setShowEmojiModal(false);
+  };
 
-const getFileIcon = (file) => {
-  if (file.type.includes("pdf")) return "📕";
-  if (file.type.includes("word")) return "📘";
-  if (file.type.includes("zip")) return "🗜️";
-  return "📄";
-};
-  
+  const getFileIcon = (file) => {
+    const type = file.mimeType || file.type || "";
 
+    if (type.includes("pdf")) return "📕";
+    if (type.includes("word")) return "📘";
+    if (type.includes("zip")) return "🗜️";
 
+    return "📄";
+  };
 
-const handlePick = (type) => {
-  if (!fileInputRef.current) return;
+  const getPreviewText = (msg) => {
+    if (!msg) return "";
 
-  let accept = "";
-
-  setSelectedType(type); // 👈 SAVE TYPE
-
-  if (type === "image") accept = "image/*";
-  else if (type === "video") accept = "video/*";
-  else if (type === "audio") accept = "audio/*";
-  else if (type === "document")
-    accept = ".pdf,.doc,.docx,.txt,.ppt,.pptx,.xls,.xlsx,.zip,.rar";
-
-  setFileType(accept);
-
-  setTimeout(() => {
-    fileInputRef.current.accept = accept;
-    fileInputRef.current.click();
-  }, 0);
-};
-
-
-  
-
-const handleFileChange = (e) => {
-  const selectedFiles = Array.from(e.target.files);
-
-  const urls = selectedFiles.map((file) => URL.createObjectURL(file));
-
-  setFiles(selectedFiles);
-  setSelected(selectedFiles.map(() => true));
-  setPreviewUrls(urls);
-
-  const type = selectedType; // 👈 IMPORTANT
-
-  // 🎯 ROUTING LOGIC LIKE WHATSAPP
-  if (type === "image" || type === "video") {
-    setShowPreview(true);      // MediaPreviewModal
-  } else {
-    setShowConfirm(true);      // ConfirmSendModal
-  }
-};
-
-const getPreviewText = (msg) => {
-  if (!msg) return "";
-
-  if (msg.type === "text") return msg.message;
-
-  if (["image", "video", "audio", "file"].includes(msg.type)) {
-    const files = msg.files || [];
-
-    if (files.length === 0) return msg.type;
-
-    if (files.length === 1) {
-      return `📎 ${files[0].file_name}`;
+    if (msg.type === "text") {
+      return msg.message;
     }
 
-    return `📎 ${files[0].file_name} & ${files[1].file_name}`;
-  }
+    if (
+      ["image", "video", "audio", "file"].includes(msg.type)
+    ) {
+      const messageFiles = msg.files || [];
 
-  if (msg.type === "voice") return "🎤 Voice message";
-
-  return msg.type;
-};
-  
-  return (
-    <div className="relative">
-
-    
-    
-    
-{showScrollButton && !isMinimized && !loadingMessages && (
-  <div
-    onClick={async () => {
-      bottomRef.current?.scrollIntoView({
-        behavior: "smooth",
-      });
-
-      const latestMessage =
-        messages[messages.length - 1];
-
-      if (latestMessage) {
-        setLastReadMessageId(
-          latestMessage.id
-        );
+      if (messageFiles.length === 0) {
+        return msg.type;
       }
 
-      setUnreadCount(0);
+      if (messageFiles.length === 1) {
+        return `📎 ${messageFiles[0].file_name || "Attachment"}`;
+      }
 
-      setChats(prev =>
-        prev.map(chat =>
-          chat.id === activeChat?.id
-            ? {
-                ...chat,
-                unread_count: 0,
-              }
-            : chat
-        )
+      return `📎 ${messageFiles[0].file_name || "Attachment"} & ${
+        messageFiles[1].file_name || "Attachment"
+      }`;
+    }
+
+    if (msg.type === "voice") {
+      return "🎤 Voice message";
+    }
+
+    return msg.type;
+  };
+
+  const handleFileSelection = (selectedFiles, type) => {
+    if (!selectedFiles?.length) return;
+
+    const formattedFiles = selectedFiles.map((file) => ({
+      uri: file.uri,
+      name: file.name || `upload_${Date.now()}`,
+      type: file.mimeType || file.type || "application/octet-stream",
+      mimeType: file.mimeType || file.type || "application/octet-stream",
+      size: file.size || 0,
+      duration: file.duration || 0,
+    }));
+
+    setSelectedType(type);
+    setFiles(formattedFiles);
+    setSelected(formattedFiles.map(() => true));
+    setPreviewUrls(formattedFiles.map((file) => file.uri));
+
+    if (type === "image" || type === "video") {
+      setShowPreview(true);
+    } else {
+      setShowConfirm(true);
+    }
+
+    setShowMenu(false);
+  };
+
+  const handlePick = async (type) => {
+    try {
+      if (type === "image" || type === "video") {
+        const permission =
+          await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+        if (!permission.granted) {
+          Alert.alert(
+            "Permission required",
+            "Please allow access to your media library."
+          );
+          return;
+        }
+
+        const result =
+          await ImagePicker.launchImageLibraryAsync({
+            mediaTypes:
+              type === "image" ? ["images"] : ["videos"],
+            allowsMultipleSelection: true,
+            quality: 1,
+          });
+
+        if (result.canceled) return;
+
+        handleFileSelection(result.assets, type);
+
+        return;
+      }
+
+      if (type === "audio" || type === "document") {
+        const result =
+          await DocumentPicker.getDocumentAsync({
+            type:
+              type === "audio"
+                ? "audio/*"
+                : [
+                    "application/pdf",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "text/plain",
+                    "application/zip",
+                    "application/x-rar-compressed",
+                    "application/vnd.ms-powerpoint",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "application/vnd.ms-excel",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                  ],
+            multiple: true,
+            copyToCacheDirectory: true,
+          });
+
+        if (result.canceled) return;
+
+        handleFileSelection(result.assets, type);
+      }
+    } catch (error) {
+      console.error("FILE PICKER ERROR:", error);
+
+      Alert.alert(
+        "File selection failed",
+        "Unable to select this file. Please try again."
       );
+    }
+  };
 
-      try {
-        await api.post(
-          `/api/chats/${activeChat.id}/read`
-        );
-      } catch (err) {
-        console.error(err);
-      }
-    }}
-    className={`
-              absolute rounded-full inline-flex
-              rounded-full p-1
-              items-center
-              z-50 bg-blue-800
-              cursor-pointer
-              text-white
-            ${blockAllInput ? 'bottom-6 right-2 ' : "bottom-20 -translate-y- right-3 "}`}
-  >
-    <div
-      className={`
-        flex
-        flex-row
-        items-center
-        justify-center
-        px-1 py-1
-        rounded-full
-        whitespace-nowrap
-      `}
-    >
-      {unreadCount > 0 && (
-        <span
-          className="
-            text-[9px]
-            font-bold
-            text-white
-            leading-none
-          "
-        >
-          {unreadCount}
-        </span>
-      )}
+  const scrollToLatest = async () => {
+    bottomRef?.current?.scrollToEnd?.({
+      animated: true,
+    });
 
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-        strokeWidth="2"
-        stroke="currentColor"
-        className="
-          w-3
-          h-3
-          text-white
-        "
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="m4.5 5.25 7.5 7.5 7.5-7.5m-15 6 7.5 7.5 7.5-7.5"
-        />
-      </svg>
-    </div>
-  </div>
-)}
+    const latestMessage = messages?.[messages.length - 1];
 
-   
+    if (latestMessage) {
+      setLastReadMessageId(latestMessage.id);
+    }
 
+    setUnreadCount(0);
 
+    setChats((previous) =>
+      previous.map((chat) =>
+        chat.id === activeChat?.id
+          ? {
+              ...chat,
+              unread_count: 0,
+            }
+          : chat
+      )
+    );
 
-  {!isAdmin && onlyAdminSend && status === "approved" && (
-    <div className="text-center text-gray-500 text-sm py-2">
-      Only admins can send messages in this group
-    </div>
-  )}
+    try {
+      await api.post(`/api/chats/${activeChat.id}/read`);
+    } catch (error) {
+      console.error("MARK READ ERROR:", error);
+    }
+  };
 
-  {!blockAllInput && !loadingMessages && (
-    <>
+  const handleSendText = () => {
+    if (!text.trim()) return;
 
-   {replyingTo && (
-  <div className="bg-black/90 py-2 px-4 rounded mb-2 z-50 flex justify-between border-l-4 border-blue-600 items-center">
-    
-    <div className="text-xs overflow-hidden">
-      <p className="text-white text-sm mb-1 font-semibold">
-        Replying to{" "}
-        {replyingTo.sender_id === authUser.id
-          ? "You"
-          : replyingTo?.sender?.first_name || "User"}
-      </p>
+    setShowEmojiModal(false);
+    setShowEmoji(false);
 
-      <p className="truncate opacity-80 text-white text-xs sm:text-sm">
-        {getPreviewText(replyingTo)}
-      </p>
-    </div>
+    sendText?.();
+  };
 
-    <button
-      onClick={() => setReplyingTo(null)}
-      className="text-white text-xs ml-2"
-    >
-      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class=" text-white text-black text-xs px-2 py-2 font-bold rounded-full transition 
-            size-10 cursor-pointer">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-            
-    </button>
-  </div>
-)}
-    {!recording && (
-    <div className="px w-full bg-[var(--bg-color)]  sm:gap-3 gap-1 flex items-center flex-row sm:p-2">
-       
-       <input
-        ref={fileInputRef}
-        type="file"
-        hidden
-        multiple
-        accept={fileType}
-        onChange={handleFileChange}
-      />
-      <div className="inline-flex items-center sm:gap-3 gap-1">
-          <button className="bg-gray-300 rounded-full p-2 hover:bg-gray-400"
-            onMouseDown={handleHoldStart}
-            onMouseUp={handleHoldEnd}
-            onTouchStart={handleHoldStart}
-            onTouchEnd={handleHoldEnd}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"  
-            className="size-5 text-black  cursor-pointer">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 0 0 6-6v-1.5m-6 7.5a6 6 0 0 1-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 0 1-3-3V4.5a3 3 0 1 1 6 0v8.25a3 3 0 0 1-3 3Z" />
-            </svg>
-
-          </button>
-        <button
-            onClick={() => setShowMenu((prev) => !prev)}
-            className="bg-gray-300 rounded-full text-black p-2 hover:bg-gray-400 cursor-pointer"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" 
-            stroke-width="1.5" stroke="currentColor" class="size-5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.112 2.13" />
-          </svg>
-          </button>
-      </div>
-        
-
-   
-      <div className="relative w-full mt-1">
-       <textarea
-              ref={textareaRef}
-              value={text}
-              rows={1}
-              onChange={(e) => setText(e.target.value)}
-              className="flex-1 border no-scrollbar bg-[var(--bg-color)] border-gray-400 
-               scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent
-              text-[var(--text-color)] shadow relative w-full px-4 rounded-full py-3 relative"
-          />
-        <button className="absolute top-3 right-3" onClick={() => setShowEmoji(prev => !prev)}>
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" 
-          class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.182 15.182a4.5 4.5 0 0 1-6.364 0M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.75 9.75c0 .414-.168.75-.375.75S9 10.164 9 9.75 9.168 9 9.375 9s.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Zm5.625 0c0 .414-.168.75-.375.75s-.375-.336-.375-.75.168-.75.375-.75.375.336.375.75Zm-.375 0h.008v.015h-.008V9.75Z" />
-          </svg>
-
-        </button>
-      </div>
-  
-      {!recording && text && (
-          <button onClick={sendText} className="text-white bg-green-500  px-2 py-2 rounded-full">
-            
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
-          </svg>
-
-          </button>
-        )}
-    </div>
-    )}
-        {showEmoji && (
-        <div className="absolute bottom-16">
-          <EmojiPicker onEmojiClick={onEmojiClick} />
-        </div>
-      )} 
-
-      {recording && (
-          <div className="flex justify-center mx-auto items-center my-2 gap-6 sm:gap-8 shadow-md  border px-3 py-3 rounded-full">
-         <button onClick={cancelRecording}>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5  text-[var(--text-color)]">
-          <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
-        </svg>
-      </button> 
-          <span className="text-sm font-mono font-bold text-[var(--text-color)]">
-            {formatTime(duration)}
-          </span>
-            <VoiceWave active={!paused} />
-
-            
-
-            {/* PAUSE / RESUME */}
-            {!paused ? (
-              <button onClick={pauseRecording}>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6 text-[var(--text-color)]">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5" />
-              </svg>
-
-              </button>
-            ) : (
-              <button onClick={resumeRecording}>
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6 text-[var(--text-color)]">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.347a1.125 1.125 0 0 1 0 1.972l-11.54 6.347a1.125 1.125 0 0 1-1.667-.986V5.653Z" />
-              </svg>
-
-              </button>
-            )}
-
-            {/* SEND */}
-            <button
-              onClick={stopRecording}
-              className="text-[var(--text-color)] font-bold"
-            >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
-          </svg>
-
-            </button>
-
-          </div>
-         )}
-    </>
-  )}
-
-     
-      
- <AttachmentMenu
-  show={showMenu}
-  onClose={() => setShowMenu(false)}
-  onPick={handlePick}
-/>
-
-<ConfirmSendModal
-  show={showConfirm}
-  files={files}
-  username={activeChat.other_user?.first_name || "User"}
-  onCancel={() => setShowConfirm(false)}
-  onConfirm={() => {
-    sendFile();
-    setShowConfirm(false);
-  }}
-/>
-
-<MediaPreviewModal
-  show={showPreview}
-  files={files}
-  previewUrls={previewUrls}
-  caption={caption}
-  setCaption={setCaption}
-  setCroppedAreaPixels={setCroppedAreaPixels}
-  croppedAreaPixels={croppedAreaPixels}
-  croppedImages={croppedImages}
-  setCroppedImages={setCroppedImages}
-  setCropAppliedMap={setCropAppliedMap}
-  crop={crop}
-  setCrop={setCrop}
-  cropAppliedMap={cropAppliedMap}
-  selected={selected}
-  zoomMap={zoomMap}
-  setZoomMap={setZoomMap}
-  onClose={() => {
-  setShowPreview(false);
-  setCaption("");
-  setShowEmoji(false);
-  setFiles([]);
-  setPreviewUrls([]);
-  setSelected([]);
-  setCroppedImages([]);
-  setTrimMap({});
-  }}
-
-  onSend={({ selectedFiles, descriptions }) => {
-    sendFile({
-      selectedFiles,
+  const handleConfirmSend = () => {
+    sendFile?.({
       descriptions,
     });
 
+    setShowConfirm(false);
+  };
+
+  const closeMediaPreview = () => {
     setShowPreview(false);
-  }}
+    setCaption("");
+    setShowEmoji(false);
+    setFiles([]);
+    setPreviewUrls([]);
+    setSelected([]);
+    setCroppedImages({});
+    setTrimMap({});
+    setCropAppliedMap({});
+    setTrimAppliedMap({});
+    setDescriptions({});
+  };
 
+  return (
+    <View className="relative bg-white">
+      {/* Scroll to latest message */}
 
-  activeIndex={activeIndex}
-  setActiveIndex={setActiveIndex}
-  descriptions={descriptions}
-  setDescriptions={setDescriptions}
-  setDurationMap={setDurationMap}
-  durationMap={durationMap}
-  trimMap={trimMap}
-  setTrimMap={setTrimMap}
-  dragType={dragType}
-  setDragType={setDragType}
-  trimAppliedMap={trimAppliedMap}
-  setTrimAppliedMap={setTrimAppliedMap}
-/>
+      {showScrollButton &&
+        !isMinimized &&
+        !loadingMessages && (
+          <TouchableOpacity
+            onPress={scrollToLatest}
+            activeOpacity={0.8}
+            className={`absolute right-3 z-50 bg-blue-800 rounded-full px-3 py-2 flex-row items-center justify-center ${
+              blockAllInput ? "bottom-6" : "bottom-24"
+            }`}
+          >
+            {unreadCount > 0 && (
+              <Text className="text-white text-xs font-bold mr-2">
+                {unreadCount}
+              </Text>
+            )}
 
-    </div> 
-)
+            <ChevronDown size={17} color="#FFFFFF" />
+          </TouchableOpacity>
+        )}
+
+      {/* Group restriction */}
+
+      {!isAdmin &&
+        onlyAdminSend &&
+        status === "approved" && (
+          <View className="py-3 px-4">
+            <Text className="text-center text-gray-500 text-sm">
+              Only admins can send messages in this group
+            </Text>
+          </View>
+        )}
+
+      {!blockAllInput && !loadingMessages && (
+        <>
+          {/* Reply preview */}
+
+          {replyingTo && (
+            <View className="mx-2 mb-2 bg-gray-900 rounded-xl px-3 py-3 flex-row items-center border-l-4 border-blue-500">
+              <View className="flex-1">
+                <Text className="text-white font-semibold text-sm mb-1">
+                  Replying to{" "}
+                  {replyingTo.sender_id === authUser.id
+                    ? "You"
+                    : replyingTo?.sender?.first_name || "User"}
+                </Text>
+
+                <Text
+                  numberOfLines={2}
+                  className="text-gray-300 text-xs"
+                >
+                  {getPreviewText(replyingTo)}
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => setReplyingTo(null)}
+                className="p-2"
+              >
+                <X size={20} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Normal input */}
+
+          {!recording && (
+            <View className="flex-row items-end px-2 py-2 gap-2 bg-white">
+              {/* Voice recording button */}
+
+              <Pressable
+                onPressIn={handleHoldStart}
+                onPressOut={handleHoldEnd}
+                disabled={blockAllInput}
+                className="w-11 h-11 rounded-full bg-gray-200 items-center justify-center"
+              >
+                <Mic size={22} color="#111827" />
+              </Pressable>
+
+              {/* Attachment button */}
+
+              <TouchableOpacity
+                onPress={() => setShowMenu((previous) => !previous)}
+                className="w-11 h-11 rounded-full bg-gray-200 items-center justify-center"
+              >
+                <Paperclip size={21} color="#111827" />
+              </TouchableOpacity>
+
+              {/* Message input */}
+
+              <View className="flex-1 min-h-11 max-h-32 flex-row items-center border border-gray-300 rounded-3xl px-3">
+                <TextInput
+                  ref={textareaRef}
+                  value={text}
+                  onChangeText={setText}
+                  multiline
+                  placeholder="Type a message..."
+                  placeholderTextColor="#9CA3AF"
+                  textAlignVertical="center"
+                  className="flex-1 text-gray-900 text-base py-2"
+                  style={{ maxHeight: 112 }}
+                  returnKeyType="default"
+                />
+
+                <TouchableOpacity
+                  onPress={() => setShowEmojiModal(true)}
+                  className="p-2"
+                >
+                  <Smile size={22} color="#6B7280" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Send button */}
+
+              {text.trim().length > 0 && (
+                <TouchableOpacity
+                  onPress={handleSendText}
+                  className="w-11 h-11 rounded-full bg-green-500 items-center justify-center"
+                >
+                  <Send size={21} color="#FFFFFF" />
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
+
+          {/* Recording controls */}
+
+          {recording && (
+            <View className="mx-3 my-2 px-4 py-3 rounded-full border border-gray-200 bg-white flex-row items-center justify-between shadow-sm">
+              <TouchableOpacity
+                onPress={cancelRecording}
+                className="p-2"
+              >
+                <Trash2 size={20} color="#DC2626" />
+              </TouchableOpacity>
+
+              <Text className="text-gray-900 font-mono font-bold">
+                {formatTime(duration)}
+              </Text>
+
+              <View className="flex-1 mx-3">
+                <VoiceWave active={!paused} />
+              </View>
+
+              <TouchableOpacity
+                onPress={handlePauseResume}
+                className="p-2"
+              >
+                {paused ? (
+                  <Play size={23} color="#111827" />
+                ) : (
+                  <Pause size={23} color="#111827" />
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  recordingStartedRef.current = false;
+                  clearInterval(timerRef?.current);
+                  stopRecording?.();
+                }}
+                className="w-10 h-10 rounded-full bg-green-500 items-center justify-center ml-2"
+              >
+                <Send size={19} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+          )}
+        </>
+      )}
+
+      {/* Attachment menu */}
+
+      <AttachmentMenu
+        show={showMenu}
+        onClose={() => setShowMenu(false)}
+        onPick={handlePick}
+      />
+
+      {/* Emoji picker */}
+
+      <Modal
+        visible={showEmojiModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEmojiModal(false)}
+      >
+        <Pressable
+          onPress={() => setShowEmojiModal(false)}
+          className="flex-1 bg-black/30 justify-end"
+        >
+          <Pressable
+            onPress={(event) => event.stopPropagation()}
+            className="bg-white rounded-t-3xl px-4 pt-4 pb-8"
+          >
+            <View className="flex-row justify-between items-center mb-4">
+              <Text className="font-bold text-gray-900 text-base">
+                Choose an emoji
+              </Text>
+
+              <TouchableOpacity
+                onPress={() => setShowEmojiModal(false)}
+              >
+                <X size={22} color="#374151" />
+              </TouchableOpacity>
+            </View>
+
+            <View className="flex-row flex-wrap">
+              {emojis.map((emoji, index) => (
+                <TouchableOpacity
+                  key={`${emoji}-${index}`}
+                  onPress={() => onEmojiClick(emoji)}
+                  className="w-[12.5%] h-12 items-center justify-center"
+                >
+                  <Text className="text-2xl">{emoji}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Confirm document/audio send */}
+
+      <ConfirmSendModal
+        show={showConfirm}
+        files={files}
+        username={
+          activeChat?.other_user?.first_name || "User"
+        }
+        onCancel={() => {
+          setShowConfirm(false);
+          setFiles([]);
+          setPreviewUrls([]);
+          setSelected([]);
+        }}
+        onConfirm={handleConfirmSend}
+      />
+
+      {/* Image/video preview */}
+
+      <MediaPreviewModal
+        show={showPreview}
+        files={files}
+        previewUrls={previewUrls}
+        caption={caption}
+        setCaption={setCaption}
+        setCroppedAreaPixels={setCroppedAreaPixels}
+        croppedAreaPixels={croppedAreaPixels}
+        croppedImages={croppedImages}
+        setCroppedImages={setCroppedImages}
+        setCropAppliedMap={setCropAppliedMap}
+        crop={crop}
+        setCrop={setCrop}
+        cropAppliedMap={cropAppliedMap}
+        selected={selected}
+        zoomMap={zoomMap}
+        setZoomMap={setZoomMap}
+        onClose={closeMediaPreview}
+        onSend={({ selectedFiles, descriptions: selectedDescriptions }) => {
+          // Keep selected file state in sync before sending.
+          if (selectedFiles?.length) {
+            setFiles(selectedFiles);
+          }
+
+          sendFile?.({
+            selectedFiles,
+            descriptions: selectedDescriptions,
+          });
+
+          setShowPreview(false);
+        }}
+        activeIndex={activeIndex}
+        setActiveIndex={setActiveIndex}
+        descriptions={descriptions}
+        setDescriptions={setDescriptions}
+        setDurationMap={setDurationMap}
+        durationMap={durationMap}
+        trimMap={trimMap}
+        setTrimMap={setTrimMap}
+        dragType={dragType}
+        setDragType={setDragType}
+        trimAppliedMap={trimAppliedMap}
+        setTrimAppliedMap={setTrimAppliedMap}
+      />
+    </View>
+  );
 }
