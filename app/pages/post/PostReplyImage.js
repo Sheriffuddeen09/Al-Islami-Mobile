@@ -1,42 +1,72 @@
-import { useState } from "react";
-import { X } from "lucide-react";
+
+import React, { useState } from "react";
+import {
+  View,
+  Image,
+  Modal,
+  Pressable,
+  StatusBar,
+  Dimensions,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import api from "../../Api/axios";
+
+const { width, height } = Dimensions.get("window");
 
 export default function PostReplyImage({ image }) {
   const [open, setOpen] = useState(false);
 
   if (!image) return null;
 
-  const src = `${`http://127.0.0.1:8000`}/storage/${image}`;
+  const BASE_URL = (api.defaults.baseURL || "http://127.0.0.1:8000/api")
+    .replace(/\/api\/?$/, "");
+
+  const src = image.startsWith("http")
+    ? image
+    : `${BASE_URL}/storage/${image}`;
 
   return (
-    <>
+    <View className="mt-2 items-center">
       {/* Thumbnail */}
-      <img
-        src={src}
-        className="w-40 h-32 mx-auto rounded object-cover mt-2 cursor-pointer"
-        alt="comment image"
-        onClick={() => setOpen(true)}
-      />
+      <Pressable onPress={() => setOpen(true)}>
+        <Image
+          source={{ uri: src }}
+          className="w-40 h-32 rounded-lg"
+          resizeMode="cover"
+        />
+      </Pressable>
 
-      {/* Modal for full image */}
-      {open && (
-        <div className="fixed inset-0 bg-black w-full bg-opacity-90 flex items-center justify-center z-50">
+      {/* Fullscreen image modal */}
+      <Modal
+        visible={open}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setOpen(false)}
+      >
+        <StatusBar hidden={open} />
+
+        <View className="flex-1 bg-black/95 items-center justify-center">
           {/* Close button */}
-          <button
-            onClick={() => setOpen(false)}
-            className="absolute top-5 right-5 text-white bg-black bg-opacity-50 p-2 rounded-full hover:bg-opacity-80 z-50"
+          <Pressable
+            onPress={() => setOpen(false)}
+            className="absolute top-12 right-5 z-50 bg-black/60 p-3 rounded-full"
+            hitSlop={10}
           >
-            <X className="h-6 w-6" />
-          </button>
+            <Ionicons name="close" size={26} color="#ffffff" />
+          </Pressable>
 
-          {/* Image */}
-          <img
-            src={src}
-            className="h-[96vh] w-96 object-contain rounded"
-            alt="full comment"
+          {/* Full image */}
+          <Image
+            source={{ uri: src }}
+            style={{
+              width: width,
+              height: height * 0.9,
+            }}
+            resizeMode="contain"
           />
-        </div>
-      )}
-    </>
+        </View>
+      </Modal>
+    </View>
   );
 }

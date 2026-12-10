@@ -1,85 +1,123 @@
-import { Link } from "react-router-dom";
+
+import React, { useMemo } from "react";
+import {
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    Linking,
+    Alert,
+} from "react-native";
+
 import { quranList } from "./QuranData";
 
 const QuranGrid = () => {
+    const males = useMemo(
+        () => quranList.filter((q) => q.gender === "male"),
+        []
+    );
 
-  const males = quranList.filter(q => q.gender === "male");
-  const females = quranList.filter(q => q.gender === "female");
+    const females = useMemo(
+        () => quranList.filter((q) => q.gender === "female"),
+        []
+    );
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 pb-12 pt-24">
+    const openLink = async (url) => {
+        try {
+            const supported = await Linking.canOpenURL(url);
 
-      {/* MALE SECTION */}
-   
-      <div className="flex items-center justify-between gap-3 p-2 text-2xl font-bold mb-4 border-b-2 border-blue-600 pb-2 text-black">
-              <Link className="text-blue-700 text-sm sm:text-2xl" to={'https://qurancentral.com/audio/search'}>
-              Search More Quran Recitation</Link>
-              <h4 className="text-xs font-bold text-black sm:text-2xl">
-                Male 
-              </h4>
-              </div>
+            if (supported) {
+                await Linking.openURL(url);
+            } else {
+                Alert.alert("Error", "Unable to open this link.");
+            }
+        } catch (error) {
+            Alert.alert("Error", "Could not open the link.");
+        }
+    };
 
-      <div className="grid grid-cols-1 mx-auto justify-items-center md:grid-cols-3 lg:grid-cols-5 gap-6 mb-12">
-        {males.map((quran) => (
-          <div
-            key={quran.id}
-            className="bg-white text-black p-6 sm:w-full w-72 rounded-2xl shadow hover:shadow-lg transition cursor-pointer text-center"
-          >
-            <div className="w-16 h-16 mx-auto bg-blue-600 text-white flex items-center justify-center rounded-full text-2xl font-bold">
-              {quran.image}
-            </div>
+    const ReciterCard = ({ reciter, female = false }) => (
+        <View className="w-[48%] rounded-2xl bg-white p-4 mb-4 shadow-md border border-gray-100 items-center">
+            <View
+                className={`w-16 h-16 rounded-full items-center justify-center ${
+                    female ? "bg-pink-600" : "bg-blue-600"
+                }`}
+            >
+                <Text className="text-white text-2xl font-bold">
+                    {reciter.image}
+                </Text>
+            </View>
 
-            <p className="mt-3 mb-2 font-semibold">
-              {quran.name}
-            </p>
-            {quran.link && (
-        <a
-          href={quran.link}
-          target="_blank"
-          rel="noreferrer"
-          className="mt-2 inline-block text-sm text-white rounded hover:bg-gray-700 bg-gray-800 p-2"
-        >
-          Listen / Download
-        </a>
-      )}
-          </div>
-        ))}
-      </div>
+            <Text className="mt-3 mb-2 font-semibold text-black text-center">
+                {reciter.name}
+            </Text>
 
-      {/* FEMALE SECTION */}
-      <h2 className="text-2xl font-bold border-b-2 border-pink-600 pb-2 mb-4 text-black">
-        Female Reciters
-      </h2>
-
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
-        {females.map((quran) => (
-          <div
-            key={quran.id}
-            className="bg-white text-black p-4 rounded-2xl shadow hover:shadow-lg transition cursor-pointer text-center"
-          >
-            <div className="w-16 h-16 mx-auto bg-pink-600 text-white flex items-center justify-center rounded-full text-2xl font-bold">
-              {quran.image}
-            </div>
-
-            <p className="mt-3 mb-2 font-semibold text-black">
-              {quran.name}
-            </p>
-            {quran.link && (
-              <a
-                href={quran.link}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-block text-sm text-white rounded hover:bg-gray-700 bg-gray-800 p-2"
-              >
-                Listen / Download
-              </a>
+            {reciter.link && (
+                <TouchableOpacity
+                    onPress={() => openLink(reciter.link)}
+                    activeOpacity={0.8}
+                    className="mt-2 bg-gray-800 rounded-lg px-3 py-2"
+                >
+                    <Text className="text-white text-xs font-semibold">
+                        Listen / Download
+                    </Text>
+                </TouchableOpacity>
             )}
-          </div>
-        ))}
-      </div>
+        </View>
+    );
 
-    </div>
-  );
+    return (
+        <ScrollView
+            className="flex-1 bg-gray-50"
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 24, paddingBottom: 48 }}
+            showsVerticalScrollIndicator={false}
+        >
+            {/* SEARCH MORE */}
+            <View className="flex-row items-center justify-between gap-2 border-b-2 border-blue-600 pb-3 mb-5">
+                <TouchableOpacity
+                    onPress={() =>
+                        openLink("https://qurancentral.com/audio/search")
+                    }
+                >
+                    <Text className="text-blue-700 text-sm font-semibold">
+                        Search More Quran Recitation
+                    </Text>
+                </TouchableOpacity>
+
+                <Text className="text-black text-lg font-bold">
+                    Male
+                </Text>
+            </View>
+
+            {/* MALE RECITERS */}
+            <View className="flex-row flex-wrap justify-between mb-8">
+                {males.map((reciter) => (
+                    <ReciterCard
+                        key={`male-${reciter.id}`}
+                        reciter={reciter}
+                    />
+                ))}
+            </View>
+
+            {/* FEMALE SECTION */}
+            <View className="border-b-2 border-pink-600 pb-3 mb-5">
+                <Text className="text-2xl font-bold text-black">
+                    Female Reciters
+                </Text>
+            </View>
+
+            {/* FEMALE RECITERS */}
+            <View className="flex-row flex-wrap justify-between">
+                {females.map((reciter) => (
+                    <ReciterCard
+                        key={`female-${reciter.id}`}
+                        reciter={reciter}
+                        female
+                    />
+                ))}
+            </View>
+        </ScrollView>
+    );
 };
 
 export default QuranGrid;

@@ -1,205 +1,222 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    Modal,
+    ActivityIndicator,
+    Alert,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import { Loader2 } from "lucide-react";
-import toast from "react-hot-toast";
 
-export default function TeacherProposalHistory({setActiveChat, setMessages, togglePopup, setChats}) {
-
+export default function TeacherProposalHistory({
+    setActiveChat,
+    setMessages,
+    togglePopup,
+    setChats,
+}) {
     const [history, setHistory] = useState([]);
     const [loading, setLoading] = useState(true);
     const [actionLoading, setActionLoading] = useState(null);
     const [selectedProposal, setSelectedProposal] = useState(null);
     const [loadingMessageId, setLoadingMessageId] = useState(null);
 
-
-
-    
-    useEffect(() => {
-
-        fetchHistory();
-
-    }, []);
-
+    // Fetch history
     const fetchHistory = async () => {
-
         try {
-
             const res = await api.get(
                 "/api/teacher-request-history"
             );
 
-            setHistory(res.data);
-
-        }
-
-        catch(err){
-
+            setHistory(
+                Array.isArray(res.data) ? res.data : []
+            );
+        } catch (err) {
             console.log(err);
-
-        }
-
-        finally{
-
+        } finally {
             setLoading(false);
-
         }
-
     };
 
+    useEffect(() => {
+        fetchHistory();
+    }, []);
+
+    // Cancel request
     const cancelRequest = async (id) => {
+        if (actionLoading !== null) return;
 
-    if (actionLoading) return;
+        Alert.alert(
+            "Cancel Request",
+            "Are you sure you want to cancel this proposal request?",
+            [
+                {
+                    text: "No",
+                    style: "cancel",
+                },
+                {
+                    text: "Yes, Cancel",
+                    style: "destructive",
+                    onPress: async () => {
+                        setActionLoading(id);
 
-    setActionLoading(id);
+                        try {
+                            await api.patch(
+                                `/api/teacher-request/${id}/cancel`
+                            );
 
-    try {
+                            setHistory(prev =>
+                                prev.map(item =>
+                                    item.id === id
+                                        ? {
+                                            ...item,
+                                            status: "cancelled",
+                                        }
+                                        : item
+                                )
+                            );
 
-        await api.patch(
-            `/api/teacher-request/${id}/cancel`
+                        } catch (err) {
+                            Alert.alert(
+                                "Error",
+                                err.response?.data?.message ||
+                                "Unable to cancel request."
+                            );
+                        } finally {
+                            setActionLoading(null);
+                        }
+                    },
+                },
+            ]
         );
+    };
 
-        setHistory(prev =>
-            prev.map(item =>
-                item.id === id
-                    ? {
-                          ...item,
-                          status: "cancelled",
-                      }
-                    : item
-            )
+    // Delete history
+    const deleteHistory = async (id) => {
+        if (actionLoading !== null) return;
+
+        Alert.alert(
+            "Delete History",
+            "Are you sure you want to permanently delete this history?",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel",
+                },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: async () => {
+                        setActionLoading(id);
+
+                        try {
+                            await api.delete(
+                                `/api/teacher-request/${id}`
+                            );
+
+                            setHistory(prev =>
+                                prev.filter(item => item.id !== id)
+                            );
+
+                            if (selectedProposal?.id === id) {
+                                setSelectedProposal(null);
+                            }
+
+                        } catch (err) {
+                            Alert.alert(
+                                "Error",
+                                err.response?.data?.message ||
+                                "Unable to delete history."
+                            );
+                        } finally {
+                            setActionLoading(null);
+                        }
+                    },
+                },
+            ]
         );
+    };
 
-    } catch (err) {
-
-        console.log(err);
-
-    } finally {
-
-        setActionLoading(null);
-
-    }
-
-};
-
-const deleteHistory = async (id) => {
-
-    if (actionLoading) return;
-
-    setActionLoading(id);
-
-    try {
-
-        await api.delete(
-            `/api/teacher-request/${id}`
-        );
-
-        setHistory(prev =>
-            prev.filter(item => item.id !== id)
-        );
-
-    } catch (err) {
-
-        console.log(err);
-
-    } finally {
-
-        setActionLoading(null);
-
-    }
-
-};
-
-const handleMessageTeacher = async ( requestId,
-    studentId) => {
-
-    try {
-
-        setLoadingMessageId(requestId);
+    // Message student
+    const handleMessageTeacher = async (requestId, studentId) => {
+        if (loadingMessageId !== null) return;
 
         try {
+            setLoadingMessageId(requestId);
 
-            // 1. Open existing chat
-            const { data } = await api.get(
-                `/api/chat/user/${studentId}`
-            );
-
-            setActiveChat(data.chat);
-            togglePopup();
-            setMessages(data.messages);
-
-        } catch (err) {
-
-            // Chat doesn't exist yet
-            if (err.response?.status === 404) {
-
-                // 2. Create chat
-                const { data } = await api.post(
-                    `/api/student/request/${requestId}/message`
-                );
-
-                setChats(prev => {
-                    const exists = prev.some(
-                        chat => chat.id === data.chat.id
-                    );
-
-                    if (exists) return prev;
-
-                    return [data.chat, ...prev];
-                });
-
-                // 3. Load messages of the newly created chat
-                const msgRes = await api.get(
-                    `/api/chats/${data.chat.id}/messages`
+            try {
+                // Open existing chat
+                const { data } = await api.get(
+                    `/api/chat/user/${studentId}`
                 );
 
                 setActiveChat(data.chat);
-                setMessages(msgRes.data.messages || []);
+                setMessages(data.messages || []);
                 togglePopup();
 
-            } else {
+            } catch (err) {
+                // Create chat if it doesn't exist
+                if (err.response?.status === 404) {
+                    const { data } = await api.post(
+                        `/api/student/request/${requestId}/message`
+                    );
 
-                throw err;
+                    setChats(prev => {
+                        const exists = prev.some(
+                            chat => chat.id === data.chat.id
+                        );
 
+                        if (exists) return prev;
+
+                        return [data.chat, ...prev];
+                    });
+
+                    // Load messages
+                    const msgRes = await api.get(
+                        `/api/chats/${data.chat.id}/messages`
+                    );
+
+                    setActiveChat(data.chat);
+                    setMessages(msgRes.data.messages || []);
+                    togglePopup();
+
+                } else {
+                    throw err;
+                }
             }
 
+        } catch (err) {
+            Alert.alert(
+                "Chat Error",
+                err.response?.data?.message ||
+                "Unable to open chat."
+            );
+        } finally {
+            setLoadingMessageId(null);
         }
+    };
 
-    } catch (err) {
+    // Currency symbol
+    const currencySymbol = (currency) => {
+        switch (currency) {
+            case "NGN":
+                return "₦";
+            case "USD":
+                return "$";
+            case "EUR":
+                return "€";
+            default:
+                return currency || "";
+        }
+    };
 
-        toast.error(
-            err.response?.data?.message ||
-            "Unable to open chat."
-        );
-
-    } finally {
-
-        setLoadingMessageId(null);
-
-    }
-
-};
-
-const currencySymbol = (currency) => {
-
-    switch(currency){
-
-        case "NGN":
-            return "₦";
-
-        case "USD":
-            return "$";
-
-        case "EUR":
-            return "€";
-
-        default:
-            return currency;
-    }
-
-    }
-
-
-        
+    // Avatar colors
     const colors = [
         "bg-red-400",
         "bg-blue-400",
@@ -226,549 +243,532 @@ const currencySymbol = (currency) => {
         "bg-red-500",
         "bg-blue-500",
     ];
-    
-        const getColor = (name = "") => {
-        const index = name.charCodeAt(0) % colors.length;
-        return colors[index];
-        };
-    
-        const getInitial = (name) => {
+
+    const getColor = (name = "") => {
+        if (!name) return "bg-gray-500";
+
+        return colors[
+            name.charCodeAt(0) % colors.length
+        ];
+    };
+
+    const getInitial = (name) => {
         if (!name) return "?";
+
         return name.charAt(0).toUpperCase();
-        };
+    };
 
-    if(loading){
-
-        return(
-
-            <div className="grid grid-cols-1 gap-1 p-2 lg:ml-64">
-
-                {[...Array(4)].map((_,i)=>(
-
-                    <div
-                        key={i}
-                        className="bg-white rounded-2xl border p-6 animate-pulse"
+    // Loading skeleton
+    if (loading) {
+        return (
+            <ScrollView
+                className="flex-1 bg-gray-50"
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 30,
+                }}
+            >
+                {[...Array(4)].map((_, index) => (
+                    <View
+                        key={index}
+                        className="bg-white rounded-2xl border border-gray-200 p-6 mb-3"
                     >
+                        <View className="flex-row gap-5">
+                            <View className="w-20 h-20 rounded-full bg-gray-200" />
 
-                        <div className="flex gap-5">
-
-                            <div className="w-24 h-24 rounded-full bg-gray-200"/>
-
-                            <div className="flex-1 space-y-3">
-
-                                <div className="h-5 bg-gray-200 rounded"/>
-
-                                <div className="h-4 bg-gray-200 rounded w-2/3"/>
-
-                                <div className="h-4 bg-gray-200 rounded"/>
-
-                                <div className="h-4 bg-gray-200 rounded w-3/4"/>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
+                            <View className="flex-1 gap-3">
+                                <View className="h-5 bg-gray-200 rounded" />
+                                <View className="h-4 bg-gray-200 rounded w-2/3" />
+                                <View className="h-4 bg-gray-200 rounded" />
+                                <View className="h-4 bg-gray-200 rounded w-3/4" />
+                            </View>
+                        </View>
+                    </View>
                 ))}
-
-            </div>
-
+            </ScrollView>
         );
-
     }
 
-    return(
+    return (
+        <View className="flex-1 bg-gray-50">
 
-        <div className="lg:ml-64">
-            <h1 className=" w-full text-[var(--text-color)] border-b-2 border-blue-500 mb-6 pb-2 text-2xl font-bold ">History Proposal</h1>
-            {history.length===0 &&(
-
-                <div className="col-span-full ">
-
-                    <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-xl border-2 border shadow p-10 text-center">
-
-                        <h2 className="text-xl font-bold">
-
-                            No History
-
-                        </h2>
-
-                        <p className="mt-2">
-
-                            You haven't sent any proposal request yet.
-
-                        </p>
-
-                    </div>
-
-                </div>
-
-            )}
-
-            {history.map(proposal=>{
-
-            const isDeletedByStudent = proposal.proposal?.student_deleted;            
-            
-            return(
-
-
-             <div
-   
-    className="
-        
-        bg-white
-        rounded-2xl
-        border
-        shadow-sm
-        hover:shadow-xl
-        hover:-translate-y-1
-        hover:scale-[1.01]
-        transition-all
-        duration-300
-        cursor-pointer
-        overflow-hidden
-        px-2
-        mt-3
-    "
->
-    <div className="p-5">
-
-        <div className="
-            flex
-            flex-col
-            md:flex-row
-            gap-5
-        ">
-
-            {/* Avatar */}
-
-            <div className="flex justify-start md:block"  onClick={() => setSelectedProposal(proposal)}>
-
-                <div
-                    className={`w-24 h-24 md:w-28 md:h-28 rounded-full
-                    flex items-center justify-center
-                    text-4xl
-                    font-bold
-                    text-white
-                    border-4 border-black
-                    shadow-lg
-                    ${getColor(proposal.student.first_name)}`}
-                >
-                    {getInitial(proposal.student.first_name)}
-                </div>
-
-            </div>
-
-            {/* Content */}
-
-            <div className="flex-1"  onClick={() => setSelectedProposal(proposal)}>
-
-                {/* Title & Subject */}
-
-                <h2 className="font-bold text-xl text-gray-800">
-
-                    {proposal.proposal.title}
-
-                    <span className="mx-2 text-black">•</span>
-
-                    <span className="text-blue-600">
-
-                        {proposal.proposal.subject}
-
-                    </span>
-
-                </h2>
-
-                {/* Type & Location */}
-
-                <div className="
-                    flex
-                    flex-wrap
-                    gap-3
-                    mt-2
-                    text-sm
-                    text-black
-                    capitalize
-                    font-semibold
-                ">
-
-                    
-                     <span>
-                            
-                        📍 {proposal.student.location}
-
-                    </span>
-
-                    <span>
-
-                        👨‍🏫 {proposal.proposal.teacher_type} 
-
-                    </span>
-
-                    {proposal.proposal.teaching_mode !== "online" && (
-                    <div>
-                        <span>Prefer: </span>
-                        <span>
-
-                            📍 {proposal.proposal.preferred_location}
-
-                        </span>
-                    </div>
-                    )}
-
-                </div>
-
-                {/* Price */}
-
-                <div
-                    className="
-                        flex
-                        flex-wrap
-                        gap-5
-                        mt-3
-                        text-sm
-                        font-medium
-                    "
-                >
-
-                    <span>
-
-                    💰 {currencySymbol(proposal.proposal.currency)}
-
-                        {proposal.proposal.price}
-
-                    </span>
-
-                    <span>
-
-                        ⏰ {proposal.proposal.teaching_hours} hrs
-
-                    </span>
-
-                    <span>
-
-                        🕒 {proposal.proposal.from_time}
-
-                        {" - "}
-
-                        {proposal.proposal.to_time}
-
-                    </span>
-
-                </div>
-
-                     
-                {/* Description */}
-
-               
-
-            </div>
-
-            <div>
-
-    {isDeletedByStudent ? (
-        <>
-            <span className="bg-red-100 text-red-700 px-3 py-3 rounded-xl font-semibold">
-                Proposal Deleted by Student
-            </span>
-
-            <button
-                onClick={() => deleteHistory(proposal.id)}
-                disabled={actionLoading === proposal.id}
-                className="px-3 ml-2 bg-gray-700 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold"
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 40,
+                }}
             >
-                {actionLoading === proposal.id
-                    ? <p className='inline-flex gap-1 items-center'> 
-                        <Loader2 className="animate-spin text-white" /> 
-                        Deleting History</p>
-                    : "Delete History"}
-            </button>
-        </>
-    ) : (
-        <>
-            {proposal.status === "pending" && (
-                <>
-                    <span className="bg-yellow-100 text-yellow-700 px-3 py-3 rounded-xl">
-                        Pending
-                    </span>
 
-                    <button
-                        onClick={() => cancelRequest(proposal.id)}
-                        disabled={actionLoading === proposal.id}
-                        className="px-3 bg-red-600 ml-2 hover:bg-red-700 text-sm text-white rounded-xl py-3 font-semibold"
-                    >
-                        {actionLoading === proposal.id
-                            ? <p className='inline-flex gap-1 items-center'> 
-                        <Loader2 className="animate-spin text-white" /> 
-                        Cancelling Request</p>
-                            : "Cancel Request"}
-                    </button>
-                </>
-            )}
+                {/* HEADER */}
+                <View className="border-b-2 border-blue-500 pb-3 mb-5">
+                    <Text className="text-2xl font-bold text-gray-900">
+                        History Proposal
+                    </Text>
+                </View>
 
-            {proposal.status === "accepted" && (
-                <div className="flex gap-3">
-                    <button
-                        onClick={() =>
-                            handleMessageTeacher(
-                                proposal.id,
-                                proposal.student.id
-                            )
-                        }
-                        disabled={loadingMessageId === proposal.id}
-                        className="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm px-3 rounded-xl py-3 font-bold"
-                    >
-                        {loadingMessageId === proposal.id ? (
-                            <p className="inline-flex gap-1 items-center">
-                                <Loader2 className="animate-spin text-white" />
-                                Loading
-                            </p>
-                        ) : (
-                            "Message Student"
-                        )}
-                    </button>
+                {/* EMPTY STATE */}
+                {history.length === 0 && (
+                    <View className="bg-white rounded-xl border-2 border-gray-200 shadow-sm p-8 items-center">
+                        <Text className="text-xl font-bold text-gray-900">
+                            No History
+                        </Text>
 
-                    <button
-                        onClick={() => deleteHistory(proposal.id)}
-                        disabled={actionLoading === proposal.id}
-                        className="bg-gray-200 hover:bg-gray-300 rounded-xl px-5"
-                    >
-                        {actionLoading === proposal.id
-                            ? <p className='inline-flex gap-1 items-center'> 
-                                <Loader2 className="animate-spin text-white" /> 
-                                Deleting</p>
-                            : "Delete"}
-                    </button>
-                </div>
-            )}
+                        <Text className="mt-2 text-gray-600 text-center">
+                            You haven't sent any proposal request yet.
+                        </Text>
+                    </View>
+                )}
 
-            {proposal.status === "declined" && (
-                <>
-                    <span className="bg-red-100 text-red-700 px-3 py-3 rounded-xl">
-                                Declined
-                            </span>
+                {/* HISTORY LIST */}
+                {history.map(proposal => {
+                    const student = proposal.student || {};
+                    const proposalData = proposal.proposal || {};
 
-                            <button
-                                onClick={() => deleteHistory(proposal.id)}
-                                disabled={actionLoading === proposal.id}
-                                className="px-3 bg-gray-700 ml-2 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold"
-                            >
-                                {actionLoading === proposal.id
-                                    ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Deleting History</p>
-                                    : "Delete History"}
-                            </button>
-                        </>
-                    )}
+                    const isDeletedByStudent =
+                        proposalData.student_deleted;
 
-                    {proposal.status === "cancelled" && (
-                        <>
-                            <span className="bg-gray-100 text-gray-700 px-3 py-3 rounded-xl">
-                                Cancelled
-                            </span>
+                    const studentName =
+                        student.first_name || "?";
 
-                            <button
-                                onClick={() => deleteHistory(proposal.id)}
-                                disabled={actionLoading === proposal.id}
-                                className="px-3 ml-2 bg-gray-700 hover:bg-gray-800 text-white rounded-xl py-3 font-semibold"
-                            >
-                                {actionLoading === proposal.id
-                                    ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Deleting History</p>
-                                    : "Delete History"}
-                            </button>
-                        </>
-                    )}
-                </>
-            )}
-
-        </div>
-
-                </div>
-
-                <p className="mt-4 text-black text-sm font-semibold" 
-                onClick={() => setSelectedProposal(proposal)}>
-
-                {proposal.proposal.description.length > 200
-
-                        ? proposal.proposal.description.substring(0,200)+"..."
-
-                        : proposal.proposal.description}
-                </p>
-            </div>
-        </div>
- 
-            )})}
-
-            {selectedProposal && (
-
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-
-            <div className="bg-white w-full max-w-3xl rounded-xl p-6 max-h-[90vh] 
-            overflow-y-auto scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
-
-                <div className="flex items-center gap-4 mt-6">
-
-                     <div
-                            className={`w-28 h-28 sm:w-36 sm:h-36 rounded-full border-4 border-[#111827] shadow-sm flex items-center justify-center text-white text-5xl sm:text-7xl font-bold ${getColor(
-                            selectedProposal.student.first_name
-                            )}`}
+                    return (
+                        <TouchableOpacity
+                            key={proposal.id}
+                            activeOpacity={0.95}
+                            onPress={() => setSelectedProposal(proposal)}
+                            className="bg-white rounded-2xl border border-gray-200 shadow-sm mt-3 overflow-hidden"
                         >
-                            {getInitial(selectedProposal.student.first_name)}
-                        </div>
-                    <div>
 
-                        <h3 className="font-bold text-2xl">
-
-                            {selectedProposal.student.first_name}
-                            {" "}
-                            {selectedProposal.student.last_name}
-
-                        </h3>
-                        <h3 className="font-bold text-sm mt-2">
-
-                            {selectedProposal.student.location}
-                        </h3>
-                        <div className="inline-flex items-center mt-2 font-bold text-xl">
-
-                        <h2 className="">{selectedProposal.proposal.title} </h2> {" • "} <p className=""> {selectedProposal.proposal.subject} </p>
-
-                        </div>
-                        
-
-                    </div>
-
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 mt-6">
-
-                    <div>
-
-                        <strong>Budget</strong>
-
-                        <p>
-
-                    💰 {currencySymbol(selectedProposal.proposal.currency)}
-                            {" "}
-                            {selectedProposal.proposal.price}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teacher</strong>
-
-                        <p className="capitalise">
-
-                            {selectedProposal.proposal.teacher_type}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teaching Mode</strong>
-
-                        <p>
-
-                            {selectedProposal.proposal.teaching_mode}
-
-                        </p>
-
-                    </div>
-
-
-
-                        {selectedProposal.proposal.teaching_mode !== "online" && (
-                    <div>
-                        <strong>Preferred Location</strong>
-
-                        <span>
-
-                            📍 {selectedProposal.proposal.preferred_location}
-
-                        </span>
-                    </div>
-
-                    )}
-
-
-                    <div>
-
-                        <strong>Qualification</strong>
-
-                        <p>
-
-                            {selectedProposal.proposal.qualification}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teaching Hours</strong>
-
-                        <p>
-
-                            {selectedProposal.proposal.teaching_hours} Hours
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>From - To</strong>
-                    <div className="flex items-center gap-2 text-black text-sm">
-
-                        <span>🕒</span>
-
-                        <span>
-
-                            {selectedProposal.proposal.from_time} - {selectedProposal.proposal.to_time}
-
-                        </span>
-
-                    </div>
-                    </div>
-
-                </div>
-
-                <div className="mt-6" >
-
-                    <h3 className="font-bold mb-2">
-
-                        Description
-
-                    </h3>
-
-                    <p className="text-sm">
-
-                        {selectedProposal.proposal.description}
-
-                    </p>
-
-                </div>
-            
-                <button
-                onClick={()=>setSelectedProposal(null)}
-                className="px-3 font-bold py-3 float-right mt-3 bg-gray-300 rounded-lg text-sm ">
-                Close
-
-                </button>
-        </div>
-        </div>
-
-        )}
-        </div>
-
+                            <View className="p-5">
+
+                                {/* TOP SECTION */}
+                                <View className="flex-row gap-4">
+
+                                    {/* AVATAR */}
+                                    <View
+                                        className={`w-20 h-20 rounded-full items-center justify-center border-4 border-black shadow-lg ${getColor(
+                                            studentName
+                                        )}`}
+                                    >
+                                        <Text className="text-3xl font-bold text-white">
+                                            {getInitial(studentName)}
+                                        </Text>
+                                    </View>
+
+                                    {/* CONTENT */}
+                                    <View className="flex-1">
+
+                                        <Text className="font-bold text-lg text-gray-800">
+                                            {proposalData.title || "Untitled proposal"}
+                                        </Text>
+
+                                        <Text className="text-blue-600 font-semibold mt-1">
+                                            {proposalData.subject || "No subject"}
+                                        </Text>
+
+                                        {/* STUDENT AND PROPOSAL DETAILS */}
+                                        <View className="flex-row flex-wrap gap-3 mt-3">
+
+                                            <Text className="text-sm text-gray-800 font-semibold">
+                                                📍 {student.location || "Location not provided"}
+                                            </Text>
+
+                                            <Text className="text-sm text-gray-800 font-semibold">
+                                                👨‍🏫 {proposalData.teacher_type || "Any"}
+                                            </Text>
+
+                                            {proposalData.teaching_mode !== "online" && (
+                                                <Text className="text-sm text-gray-800 font-semibold">
+                                                    📍 {proposalData.preferred_location || "Location not specified"}
+                                                </Text>
+                                            )}
+
+                                        </View>
+
+                                        {/* PRICE AND HOURS */}
+                                        <View className="flex-row flex-wrap gap-4 mt-3">
+
+                                            <Text className="text-sm text-gray-800">
+                                                💰 {currencySymbol(proposalData.currency)}
+                                                {proposalData.price ?? "0"}
+                                            </Text>
+
+                                            <Text className="text-sm text-gray-800">
+                                                ⏰ {proposalData.teaching_hours ?? 0} hrs
+                                            </Text>
+
+                                        </View>
+
+                                        <Text className="text-sm text-gray-700 mt-2">
+                                            🕒 {proposalData.from_time || "--:--"} - {proposalData.to_time || "--:--"}
+                                        </Text>
+
+                                    </View>
+                                </View>
+
+                                {/* DESCRIPTION */}
+                                <Text className="mt-4 text-sm text-gray-700 font-semibold leading-6">
+                                    {proposalData.description?.length > 200
+                                        ? proposalData.description.substring(0, 200) + "..."
+                                        : proposalData.description || "No description provided."}
+                                </Text>
+
+                                {/* STATUS AND ACTIONS */}
+                                <View className="mt-5">
+
+                                    {/* DELETED BY STUDENT */}
+                                    {isDeletedByStudent ? (
+                                        <View>
+                                            <StatusBadge
+                                                label="Proposal Deleted by Student"
+                                                color="bg-red-100"
+                                                textColor="text-red-700"
+                                            />
+
+                                            <ActionButton
+                                                label="Delete History"
+                                                loadingLabel="Deleting History"
+                                                loading={actionLoading === proposal.id}
+                                                onPress={() => deleteHistory(proposal.id)}
+                                                color="bg-gray-700"
+                                                disabled={actionLoading !== null}
+                                            />
+                                        </View>
+                                    ) : (
+                                        <>
+
+                                            {/* PENDING */}
+                                            {proposal.status === "pending" && (
+                                                <View>
+                                                    <StatusBadge
+                                                        label="Pending"
+                                                        color="bg-yellow-100"
+                                                        textColor="text-yellow-700"
+                                                    />
+
+                                                    <ActionButton
+                                                        label="Cancel Request"
+                                                        loadingLabel="Cancelling Request"
+                                                        loading={actionLoading === proposal.id}
+                                                        onPress={() => cancelRequest(proposal.id)}
+                                                        color="bg-red-600"
+                                                        disabled={actionLoading !== null}
+                                                    />
+                                                </View>
+                                            )}
+
+                                            {/* ACCEPTED */}
+                                            {proposal.status === "accepted" && (
+                                                <View className="flex-row gap-3 mt-2">
+
+                                                    <TouchableOpacity
+                                                        onPress={() =>
+                                                            handleMessageTeacher(
+                                                                proposal.id,
+                                                                student.id
+                                                            )
+                                                        }
+                                                        disabled={loadingMessageId !== null}
+                                                        className="flex-1 bg-blue-600 rounded-xl py-3 items-center justify-center"
+                                                    >
+                                                        {loadingMessageId === proposal.id ? (
+                                                            <View className="flex-row items-center gap-2">
+                                                                <ActivityIndicator color="#FFFFFF" size="small" />
+                                                                <Text className="text-white font-bold">
+                                                                    Loading
+                                                                </Text>
+                                                            </View>
+                                                        ) : (
+                                                            <Text className="text-white text-sm font-bold">
+                                                                Message Student
+                                                            </Text>
+                                                        )}
+                                                    </TouchableOpacity>
+
+                                                    <TouchableOpacity
+                                                        onPress={() => deleteHistory(proposal.id)}
+                                                        disabled={actionLoading !== null}
+                                                        className="bg-gray-200 rounded-xl px-5 py-3 items-center justify-center"
+                                                    >
+                                                        {actionLoading === proposal.id ? (
+                                                            <ActivityIndicator color="#374151" />
+                                                        ) : (
+                                                            <Text className="font-semibold text-gray-900">
+                                                                Delete
+                                                            </Text>
+                                                        )}
+                                                    </TouchableOpacity>
+
+                                                </View>
+                                            )}
+
+                                            {/* DECLINED */}
+                                            {proposal.status === "declined" && (
+                                                <View>
+                                                    <StatusBadge
+                                                        label="Declined"
+                                                        color="bg-red-100"
+                                                        textColor="text-red-700"
+                                                    />
+
+                                                    <ActionButton
+                                                        label="Delete History"
+                                                        loadingLabel="Deleting History"
+                                                        loading={actionLoading === proposal.id}
+                                                        onPress={() => deleteHistory(proposal.id)}
+                                                        color="bg-gray-700"
+                                                        disabled={actionLoading !== null}
+                                                    />
+                                                </View>
+                                            )}
+
+                                            {/* CANCELLED */}
+                                            {proposal.status === "cancelled" && (
+                                                <View>
+                                                    <StatusBadge
+                                                        label="Cancelled"
+                                                        color="bg-gray-100"
+                                                        textColor="text-gray-700"
+                                                    />
+
+                                                    <ActionButton
+                                                        label="Delete History"
+                                                        loadingLabel="Deleting History"
+                                                        loading={actionLoading === proposal.id}
+                                                        onPress={() => deleteHistory(proposal.id)}
+                                                        color="bg-gray-700"
+                                                        disabled={actionLoading !== null}
+                                                    />
+                                                </View>
+                                            )}
+
+                                        </>
+                                    )}
+
+                                </View>
+
+                                <Text className="text-blue-600 text-xs font-bold text-right mt-4">
+                                    View Full Details →
+                                </Text>
+
+                            </View>
+
+                        </TouchableOpacity>
+                    );
+                })}
+
+            </ScrollView>
+
+            {/* PROPOSAL DETAILS MODAL */}
+            <Modal
+                visible={!!selectedProposal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setSelectedProposal(null)}
+            >
+                <View className="flex-1 bg-black/60 justify-center px-4 py-6">
+
+                    <View className="bg-white rounded-2xl max-h-[90%] overflow-hidden">
+
+                        {/* MODAL HEADER */}
+                        <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200">
+
+                            <Text className="text-xl font-bold text-gray-900">
+                                Proposal Details
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={() => setSelectedProposal(null)}
+                                className="p-1"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={28}
+                                    color="#374151"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        {selectedProposal && (() => {
+                            const student = selectedProposal.student || {};
+                            const data = selectedProposal.proposal || {};
+
+                            return (
+                                <ScrollView
+                                    showsVerticalScrollIndicator={false}
+                                    contentContainerStyle={{
+                                        padding: 20,
+                                        paddingBottom: 30,
+                                    }}
+                                >
+
+                                    {/* STUDENT PROFILE */}
+                                    <View className="flex-row items-center gap-4">
+
+                                        <View
+                                            className={`w-24 h-24 rounded-full border-4 border-gray-900 items-center justify-center ${getColor(
+                                                student.first_name || ""
+                                            )}`}
+                                        >
+                                            <Text className="text-4xl font-bold text-white">
+                                                {getInitial(student.first_name)}
+                                            </Text>
+                                        </View>
+
+                                        <View className="flex-1">
+                                            <Text className="font-bold text-xl text-gray-900">
+                                                {student.first_name || ""} {student.last_name || ""}
+                                            </Text>
+
+                                            <Text className="font-semibold text-sm text-gray-600 mt-2">
+                                                📍 {student.location || "Location not provided"}
+                                            </Text>
+
+                                            <Text className="text-lg font-bold text-gray-900 mt-2">
+                                                {data.title || "Untitled proposal"}
+                                            </Text>
+
+                                            <Text className="text-blue-600 font-semibold">
+                                                {data.subject || "No subject"}
+                                            </Text>
+                                        </View>
+
+                                    </View>
+
+                                    {/* PROPOSAL INFORMATION */}
+                                    <View className="flex-row flex-wrap mt-7">
+
+                                        <DetailItem
+                                            label="Budget"
+                                            value={`${currencySymbol(data.currency)} ${data.price ?? "0"}`}
+                                        />
+
+                                        <DetailItem
+                                            label="Teacher"
+                                            value={data.teacher_type}
+                                        />
+
+                                        <DetailItem
+                                            label="Teaching Mode"
+                                            value={data.teaching_mode}
+                                        />
+
+                                        {data.teaching_mode !== "online" && (
+                                            <DetailItem
+                                                label="Preferred Location"
+                                                value={data.preferred_location}
+                                            />
+                                        )}
+
+                                        <DetailItem
+                                            label="Qualification"
+                                            value={data.qualification}
+                                        />
+
+                                        <DetailItem
+                                            label="Teaching Hours"
+                                            value={`${data.teaching_hours ?? 0} Hours`}
+                                        />
+
+                                        <DetailItem
+                                            label="From - To"
+                                            value={`${data.from_time || "--:--"} - ${data.to_time || "--:--"}`}
+                                        />
+
+                                        <DetailItem
+                                            label="Request Status"
+                                            value={selectedProposal.status}
+                                        />
+
+                                    </View>
+
+                                    {/* DESCRIPTION */}
+                                    <View className="mt-6">
+                                        <Text className="font-bold text-lg text-gray-900 mb-2">
+                                            Description
+                                        </Text>
+
+                                        <Text className="text-sm text-gray-700 leading-6">
+                                            {data.description || "No description provided."}
+                                        </Text>
+                                    </View>
+
+                                    <TouchableOpacity
+                                        onPress={() => setSelectedProposal(null)}
+                                        className="bg-gray-200 rounded-lg py-3 px-6 self-end mt-7"
+                                    >
+                                        <Text className="font-bold text-gray-900">
+                                            Close
+                                        </Text>
+                                    </TouchableOpacity>
+
+                                </ScrollView>
+                            );
+                        })()}
+
+                    </View>
+                </View>
+            </Modal>
+
+        </View>
     );
+}
 
+// Status badge
+function StatusBadge({ label, color, textColor }) {
+    return (
+        <View className={`${color} self-start px-3 py-2 rounded-xl mb-2`}>
+            <Text className={`${textColor} font-semibold text-sm`}>
+                {label}
+            </Text>
+        </View>
+    );
+}
+
+// Action button
+function ActionButton({
+    label,
+    loadingLabel,
+    loading,
+    onPress,
+    color,
+    disabled,
+}) {
+    return (
+        <TouchableOpacity
+            onPress={onPress}
+            disabled={disabled}
+            className={`${color} rounded-xl py-3 px-4 mt-2 items-center justify-center`}
+        >
+            {loading ? (
+                <View className="flex-row items-center gap-2">
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+
+                    <Text className="text-white font-semibold">
+                        {loadingLabel}
+                    </Text>
+                </View>
+            ) : (
+                <Text className="text-white font-semibold">
+                    {label}
+                </Text>
+            )}
+        </TouchableOpacity>
+    );
+}
+
+// Proposal details item
+function DetailItem({ label, value }) {
+    return (
+        <View className="w-1/2 pr-3 mb-5">
+            <Text className="font-bold text-sm text-gray-900 mb-2">
+                {label}
+            </Text>
+
+            <Text className="text-sm text-gray-700">
+                {value || "N/A"}
+            </Text>
+        </View>
+    );
 }

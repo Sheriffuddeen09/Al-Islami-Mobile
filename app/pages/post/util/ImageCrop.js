@@ -1,226 +1,376 @@
-import React, { useRef, useState } from "react";
-import ReactCrop from "react-image-crop";
-import "react-image-crop/dist/ReactCrop.css";
-import { canvasPreview } from "./mediaHelper";
+
+import React, {
+    useState,
+    useRef,
+    useMemo,
+} from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    TouchableOpacity,
+    ActivityIndicator,
+    Dimensions,
+    PanResponder,
+    Alert,
+} from "react-native";
+
+import * as ImageManipulator from "expo-image-manipulator";
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export default function ImageCrop({
-  url,
-  onCropDone,
-  selectedIndex, setSelectedIndex, croppedImages, setCurrentIndex
+    url,
+    onCropDone,
+    selectedIndex,
+    setSelectedIndex,
+    croppedImages,
+    setCurrentIndex,
 }) {
-  const imgRef = useRef(null);
 
-    const [crop, setCrop] = useState({
-        unit: "%",
-        x: 10,
-        y: 10,
-        width: 80,
-        height: 80,
-    });
-  const [completedCrop, setCompletedCrop] = useState(null);
+    const imgRef = useRef(null);
 
-  const onImageLoad = (e) => {
-    const { naturalWidth, naturalHeight } =
-      e.currentTarget;
+    const [imageSize, setImageSize] = useState(null);
+    const [cropPosition, setCropPosition] = useState({ x: 0, y: 0 });
+    const [loading, setLoading] = useState(false);
 
-    setCompletedCrop({
-      unit: "px",
-      x: 0,
-      y: 0,
-      width: naturalWidth,
-      height: naturalHeight,
-    });
-  };
+    const cropPositionRef = useRef({ x: 0, y: 0 });
+    const startPositionRef = useRef({ x: 0, y: 0 });
+    const imageSizeRef = useRef(null);
 
-  const handleDone = async () => {
-    if (!imgRef.current) return;
+    const maxImageWidth = SCREEN_WIDTH - 40;
+    const maxImageHeight = SCREEN_HEIGHT * 0.55;
 
-    let cropToUse = completedCrop;
+    const handleImageLoad = (event) => {
 
-    // No crop selected = use the entire image
-    if (
-      !cropToUse ||
-      !cropToUse.width ||
-      !cropToUse.height
-    ) {
-      cropToUse = {
-        unit: "px",
-        x: 0,
-        y: 0,
-        width: imgRef.current.naturalWidth,
-        height: imgRef.current.naturalHeight,
-      };
-    }
+        const { width: originalWidth, height: originalHeight } =
+            event.nativeEvent.source;
 
-    const blob = await canvasPreview(
-      imgRef.current,
-      cropToUse
+        if (!originalWidth || !originalHeight) return;
+
+        const scale = Math.min(
+            maxImageWidth / originalWidth,
+            maxImageHeight / originalHeight
+        );
+
+        const displayWidth = originalWidth * scale;
+        const displayHeight = originalHeight * scale;
+
+        const cropWidth = displayWidth * 0.8;
+        const cropHeight = displayHeight * 0.8;
+
+        const initialPosition = {
+            x: (displayWidth - cropWidth) / 2,
+            y: (displayHeight - cropHeight) / 2,
+        };
+
+        const dimensions = {
+            originalWidth,
+            originalHeight,
+            displayWidth,
+            displayHeight,
+            cropWidth,
+            cropHeight,
+        };
+
+        imageSizeRef.current = dimensions;
+        cropPositionRef.current = initialPosition;
+
+        setImageSize(dimensions);
+        setCropPosition(initialPosition);
+    };
+
+    // Allow the crop frame to be dragged around the image.
+    const panResponder = useMemo(() => PanResponder.create({
+
+        onStartShouldSetPanResponder: () => true,
+
+        onMoveShouldSetPanResponder: () => true,
+
+        onPanResponderGrant: () => {
+            startPositionRef.current = {
+                ...cropPositionRef.current,
+            };
+        },
+
+        onPanResponderMove: (_, gestureState) => {
+
+            const dimensions = imageSizeRef.current;
+
+            if (!dimensions) return;
+
+            const {
+                displayWidth,
+                displayHeight,
+                cropWidth,
+                cropHeight,
+            } = dimensions;
+
+            const nextPosition = {
+                x: Math.max(
+                    0,
+                    Math.min(
+                        displayWidth - cropWidth,
+                        startPositionRef.current.x + gestureState.dx
+                    )
+                ),
+
+                y: Math.max(
+                    0,
+                    Math.min(
+                        displayHeight - cropHeight,
+                        startPositionRef.current.y + gestureState.dy
+                    )
+                ),
+            };
+
+            cropPositionRef.current = nextPosition;
+            setCropPosition(nextPosition);
+        },
+
+        onPanResponderRelease: () => {
+            startPositionRef.current = {
+                ...cropPositionRef.current,
+            };
+        },
+
+    }), []);
+
+    const handleDone = async () => {
+
+        if (!url || !imageSize || loading) return;
+
+        setLoading(true);
+
+        try {
+
+            const {
+                originalWidth,
+                originalHeight,
+                displayWidth,
+                displayHeight,
+                cropWidth,
+                cropHeight,
+            } = imageSize;
+
+            const scaleX = originalWidth / displayWidth;
+            const scaleY = originalHeight / displayHeight;
+
+            const cropRect = {
+                originX: Math.max(
+                    0,
+                    Math.round(cropPosition.x * scaleX)
+                ),
+
+                originY: Math.max(
+                    0,
+                    Math.round(cropPosition.y * scaleY)
+                ),
+
+                width: Math.round(cropWidth * scaleX),
+                height: Math.round(cropHeight * scaleY),
+            };
+
+            // Ensure the crop rectangle stays inside the original image.
+            cropRect.width = Math.min(
+                cropRect.width,
+                originalWidth - cropRect.originX
+            );
+
+            cropRect.height = Math.min(
+                cropRect.height,
+                originalHeight - cropRect.originY
+            );
+
+            const result = await ImageManipulator.manipulateAsync(
+                url,
+                [
+                    {
+                        crop: cropRect,
+                    },
+                ],
+                {
+                    compress: 0.9,
+                    format: ImageManipulator.SaveFormat.JPEG,
+                }
+            );
+
+            if (!result?.uri) {
+                Alert.alert("Error", "Unable to crop this image.");
+                return;
+            }
+
+            // Returns { uri, width, height } instead of a browser Blob.
+            onCropDone?.(result);
+
+        } catch (error) {
+
+            console.error("Image crop error:", error);
+
+            Alert.alert(
+                "Crop failed",
+                error.message || "Unable to crop this image."
+            );
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const isAlreadyCropped = Boolean(croppedImages?.[selectedIndex]);
+
+    return (
+        <View className="flex-1 w-full items-center justify-center">
+
+            {/* IMAGE CROP AREA */}
+            <View className="flex-1 w-full items-center justify-center mt-5">
+
+                {!imageSize && (
+                    <View className="items-center justify-center">
+
+                        <ActivityIndicator
+                            size="large"
+                            color="#2563EB"
+                        />
+
+                        <Text className="text-gray-500 mt-3">
+                            Loading image...
+                        </Text>
+
+                    </View>
+                )}
+
+                {imageSize && (
+                    <View
+                        className="relative overflow-hidden"
+                        style={{
+                            width: imageSize.displayWidth,
+                            height: imageSize.displayHeight,
+                        }}
+                    >
+
+                        <Image
+                            ref={imgRef}
+                            source={{ uri: url }}
+                            onLoad={handleImageLoad}
+                            resizeMode="stretch"
+                            style={{
+                                width: imageSize.displayWidth,
+                                height: imageSize.displayHeight,
+                            }}
+                        />
+
+                        {/* CROP FRAME */}
+                        <View
+                            {...panResponder.panHandlers}
+                            className="absolute border-2 border-blue-500 bg-blue-500/10"
+                            style={{
+                                left: cropPosition.x,
+                                top: cropPosition.y,
+                                width: imageSize.cropWidth,
+                                height: imageSize.cropHeight,
+                            }}
+                        >
+
+                            {/* CORNER MARKERS */}
+                            <View className="absolute -top-1 -left-1 w-3 h-3 bg-white border-2 border-blue-500 rounded-sm" />
+
+                            <View className="absolute -top-1 -right-1 w-3 h-3 bg-white border-2 border-blue-500 rounded-sm" />
+
+                            <View className="absolute -bottom-1 -left-1 w-3 h-3 bg-white border-2 border-blue-500 rounded-sm" />
+
+                            <View className="absolute -bottom-1 -right-1 w-3 h-3 bg-white border-2 border-blue-500 rounded-sm" />
+
+                            <View className="flex-1 items-center justify-center">
+
+                                <Text className="text-white font-bold text-xs bg-black/50 px-2 py-1 rounded">
+                                    Drag to adjust
+                                </Text>
+
+                            </View>
+
+                        </View>
+
+                    </View>
+                )}
+
+            </View>
+
+            {/* CROP CONTROLS */}
+            <View className="flex-row items-center justify-center gap-4 mt-4 mb-5">
+
+                <Text className="text-sm font-semibold text-gray-800 dark:text-white">
+                    {isAlreadyCropped
+                        ? `Crop ${selectedIndex + 1} Done`
+                        : `Crop Image ${selectedIndex + 1}`}
+                </Text>
+
+                {isAlreadyCropped ? (
+                    <>
+
+                        {/* CROP AGAIN */}
+                        <TouchableOpacity
+                            onPress={() => {
+                                setSelectedIndex(selectedIndex);
+                            }}
+                            disabled={loading}
+                            className="bg-blue-600 w-10 h-10 rounded-lg items-center justify-center"
+                        >
+
+                            <Text className="text-white text-xl">
+                                ✂
+                            </Text>
+
+                        </TouchableOpacity>
+
+                        {/* DONE */}
+                        <TouchableOpacity
+                            onPress={() => {
+                                setCurrentIndex(selectedIndex);
+                                setSelectedIndex(null);
+                            }}
+                            disabled={loading}
+                            className="bg-green-600 w-10 h-10 rounded-lg items-center justify-center"
+                        >
+
+                            <Text className="text-white text-xl font-bold">
+                                ✓
+                            </Text>
+
+                        </TouchableOpacity>
+
+                    </>
+                ) : (
+
+                    /* FIRST CROP */
+                    <TouchableOpacity
+                        onPress={handleDone}
+                        disabled={!imageSize || loading}
+                        className={`w-10 h-10 rounded-lg items-center justify-center ${
+                            !imageSize || loading
+                                ? "bg-green-300"
+                                : "bg-green-600"
+                        }`}
+                    >
+
+                        {loading ? (
+                            <ActivityIndicator
+                                size="small"
+                                color="#FFFFFF"
+                            />
+                        ) : (
+                            <Text className="text-white text-xl">
+                                ✂
+                            </Text>
+                        )}
+
+                    </TouchableOpacity>
+
+                )}
+
+            </View>
+
+        </View>
     );
-
-    if (!blob) return;
-
-    onCropDone(blob);
-  };
-
-  return (
-    <div
-      className="
-        flex
-        flex-col
-        items-center
-        justify-center
-        w-full
-        h-full
-        min-h-0
-      "
-    >
-
-      {/* CROP IMAGE */}
-       <div
-              className="
-                flex
-                items-center
-                justify-center
-                w-full
-                flex-1
-                min-h-0
-                overflow-hidden
-               touch-none
-              select-none mt-10
-          "
-      >
-          <ReactCrop
-              crop={crop}
-              onChange={(c) => setCrop(c)}
-              onComplete={(c) => setCompletedCrop(c)}
-              keepSelection
-              className="
-                  w-full
-                  h-full
-                  touch-none
-                  select-none
-              "
-          >
-              <img
-                  ref={imgRef}
-                  src={url}
-                  alt={`Crop Image ${selectedIndex + 1}`}
-                  onLoad={onImageLoad}
-                  draggable={false}
-                  className="
-                      block
-                      max-w-full
-                      max-h-[65vh]
-                      sm:max-h-[70vh]
-                      w-auto
-                      h-auto
-                      object-contain
-                      touch-none
-                      select-none
-                  "
-                  style={{
-                      WebkitUserSelect: "none",
-                      WebkitTouchCallout: "none",
-                      userSelect: "none",
-                  }}
-              />
-          </ReactCrop>
-      </div>
-
-
-      {/* DONE */}
-      <div
-  className="
-    shrink-0
-    mt-3
-    flex
-    items-center
-    justify-center
-    gap-4
-  "
->
-  <h3 className="font-semibold text-sm">
-    {croppedImages[selectedIndex]
-      ? `Crop ${selectedIndex + 1} Done`
-      : `Crop Image ${selectedIndex + 1}`}
-  </h3>
-
-  {croppedImages[selectedIndex] ? (
-    <>
-      {/* CROP AGAIN */}
-      <button
-        type="button"
-        onClick={() => {
-          // Keep the same image active for cropping
-          setSelectedIndex(selectedIndex);
-        }}
-        className="
-          bg-blue-600
-          hover:bg-blue-700
-          text-white
-          w-9
-          h-9
-          rounded-lg
-          flex
-          items-center
-          justify-center
-          font-semibold
-          transition rotate-90
-        "
-        title="Crop again"
-      >
-        ✂
-      </button>
-
-      {/* DONE */}
-      <button
-        type="button"
-        onClick={() => {
-          setCurrentIndex(selectedIndex);
-          setSelectedIndex(null);
-        }}
-        className="
-          bg-green-600
-          hover:bg-green-700
-          text-white
-          w-9
-          h-9
-          rounded-lg
-          flex
-          items-center
-          justify-center
-          font-semibold
-          transition
-        "
-        title="Done"
-      >
-        ✓
-      </button>
-    </>
-  ) : (
-    /* FIRST CROP */
-    <button
-      type="button"
-      onClick={handleDone}
-      className="
-        bg-green-600
-        hover:bg-green-700
-        text-white
-        w-9
-        h-9
-        rounded-lg
-        flex
-        items-center
-        justify-center
-        font-semibold
-        transition
-      "
-      title="Crop image"
-    >
-      ✂
-    </button>
-  )}
-</div>
-    </div>
-  );
 }

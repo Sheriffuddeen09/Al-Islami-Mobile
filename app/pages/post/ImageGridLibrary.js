@@ -1,16 +1,26 @@
-import { useRef, useState } from "react";
+
+import React, { useRef, useState } from "react";
+import {
+    View,
+    Text,
+    Image,
+    TouchableOpacity,
+    Modal,
+    Dimensions,
+    StatusBar,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
+const API_URL = "http://127.0.0.1:8000";
 
 export default function ImageGridLibrary({
     media = [],
-    postId
+    postId,
 }) {
     const total = media.length;
 
-    const [previewOpen, setPreviewOpen] =
-        useState(false);
-
-    const [previewIndex, setPreviewIndex] =
-        useState(0);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewIndex, setPreviewIndex] = useState(0);
 
     const touchStartX = useRef(null);
     const touchStartY = useRef(null);
@@ -18,619 +28,284 @@ export default function ImageGridLibrary({
     if (!total) return null;
 
     const getSrc = (img) =>
-        `http://127.0.0.1:8000/storage/${img.path}`;
+        `${API_URL}/storage/${img.path}`;
 
-    /*
-    |--------------------------------------------------------------------------
-    | OPEN PREVIEW
-    |--------------------------------------------------------------------------
-    */
-
+    // OPEN PREVIEW
     const openPreview = (index) => {
         setPreviewIndex(index);
         setPreviewOpen(true);
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | CLOSE PREVIEW
-    |--------------------------------------------------------------------------
-    */
-
+    // CLOSE PREVIEW
     const closePreview = () => {
         setPreviewOpen(false);
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | PREVIOUS
-    |--------------------------------------------------------------------------
-    */
-
+    // PREVIOUS
     const goPrevious = () => {
         setPreviewIndex((index) =>
             Math.max(index - 1, 0)
         );
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | NEXT
-    |--------------------------------------------------------------------------
-    */
-
+    // NEXT
     const goNext = () => {
         setPreviewIndex((index) =>
-            Math.min(
-                index + 1,
-                media.length - 1
-            )
+            Math.min(index + 1, media.length - 1)
         );
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | MOBILE SWIPE START
-    |--------------------------------------------------------------------------
-    */
+    // SWIPE START
+    const handleTouchStart = (event) => {
+        const touch = event.nativeEvent;
 
-    const handleTouchStart = (e) => {
-        const touch = e.touches[0];
-
-        touchStartX.current =
-            touch.clientX;
-
-        touchStartY.current =
-            touch.clientY;
+        touchStartX.current = touch.pageX;
+        touchStartY.current = touch.pageY;
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | MOBILE SWIPE END
-    |--------------------------------------------------------------------------
-    */
+    // SWIPE END
+    const handleTouchEnd = (event) => {
+        if (touchStartX.current === null) return;
 
-    const handleTouchEnd = (e) => {
-        if (
-            touchStartX.current === null
-        ) {
-            return;
-        }
+        const touch = event.nativeEvent;
 
-        const touch =
-            e.changedTouches[0];
-
-        const deltaX =
-            touch.clientX -
-            touchStartX.current;
-
-        const deltaY =
-            touch.clientY -
-            touchStartY.current;
+        const deltaX = touch.pageX - touchStartX.current;
+        const deltaY = touch.pageY - touchStartY.current;
 
         touchStartX.current = null;
         touchStartY.current = null;
 
-        // Ignore vertical swipes
-        if (
-            Math.abs(deltaX) <
-            Math.abs(deltaY)
-        ) {
-            return;
-        }
+        // Ignore vertical movement
+        if (Math.abs(deltaX) < Math.abs(deltaY)) return;
 
         // Minimum swipe distance
-        if (
-            Math.abs(deltaX) < 50
-        ) {
-            return;
-        }
+        if (Math.abs(deltaX) < 50) return;
 
-        // Swipe LEFT = NEXT
+        // Swipe left = next
         if (deltaX < 0) {
             goNext();
         }
 
-        // Swipe RIGHT = PREVIOUS
+        // Swipe right = previous
         if (deltaX > 0) {
             goPrevious();
         }
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | 1 IMAGE
-    |--------------------------------------------------------------------------
-    */
+    const renderPreview = () => (
+        <Modal
+            visible={previewOpen}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={closePreview}
+        >
+            <StatusBar
+                backgroundColor="#000000"
+                barStyle="light-content"
+            />
 
+            <View className="flex-1 bg-black/95 justify-center items-center">
+
+                {/* CLOSE */}
+                <TouchableOpacity
+                    onPress={closePreview}
+                    activeOpacity={0.8}
+                    className="absolute top-12 right-5 z-50 w-11 h-11 rounded-full bg-white items-center justify-center"
+                >
+                    <Ionicons
+                        name="close"
+                        size={27}
+                        color="#000"
+                    />
+                </TouchableOpacity>
+
+                {/* IMAGE / SWIPE AREA */}
+                <View
+                    className="w-full flex-1 justify-center items-center"
+                    onTouchStart={handleTouchStart}
+                    onTouchEnd={handleTouchEnd}
+                >
+                    <Image
+                        source={{
+                            uri: getSrc(media[previewIndex]),
+                        }}
+                        resizeMode="contain"
+                        className="w-full h-full"
+                    />
+                </View>
+
+                {/* PREVIOUS */}
+                {previewIndex > 0 && (
+                    <TouchableOpacity
+                        onPress={goPrevious}
+                        activeOpacity={0.7}
+                        className="absolute left-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full border border-white/70 bg-black/50 items-center justify-center"
+                    >
+                        <Ionicons
+                            name="chevron-back"
+                            size={30}
+                            color="#fff"
+                        />
+                    </TouchableOpacity>
+                )}
+
+                {/* NEXT */}
+                {previewIndex < media.length - 1 && (
+                    <TouchableOpacity
+                        onPress={goNext}
+                        activeOpacity={0.7}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full border border-white/70 bg-black/50 items-center justify-center"
+                    >
+                        <Ionicons
+                            name="chevron-forward"
+                            size={30}
+                            color="#fff"
+                        />
+                    </TouchableOpacity>
+                )}
+
+                {/* COUNTER */}
+                {media.length > 1 && (
+                    <View className="absolute bottom-8 self-center bg-black/70 px-4 py-2 rounded-full">
+                        <Text className="text-white text-xs">
+                            {previewIndex + 1} / {media.length}
+                        </Text>
+                    </View>
+                )}
+
+            </View>
+        </Modal>
+    );
+
+    // ONE IMAGE
     if (total === 1) {
         return (
-            <>
-                <img
-                    src={getSrc(media[0])}
-                    onClick={() =>
-                        openPreview(0)
-                    }
-                    alt=""
-                    className="
-                        w-full
-                        h-40
-                        rounded-lg
-                        object-cover
-                        cursor-pointer
-                    "
-                />
-
-                {previewOpen && (
-                    <Preview
-                        media={media}
-                        index={previewIndex}
-                        getSrc={getSrc}
-                        setOpen={setPreviewOpen}
-                        goPrevious={goPrevious}
-                        goNext={goNext}
-                        handleTouchStart={
-                            handleTouchStart
-                        }
-                        handleTouchEnd={
-                            handleTouchEnd
-                        }
+            <View>
+                <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => openPreview(0)}
+                >
+                    <Image
+                        source={{ uri: getSrc(media[0]) }}
+                        resizeMode="cover"
+                        className="w-full h-40 rounded-lg"
                     />
-                )}
-            </>
+                </TouchableOpacity>
+
+                {renderPreview()}
+            </View>
         );
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | 2 IMAGES
-    |--------------------------------------------------------------------------
-    */
-
+    // TWO IMAGES
     if (total === 2) {
         return (
-            <>
-                <div
-                    className="
-                        grid
-                        grid-cols-2
-                        gap-1
-                        overflow-hidden
-                    "
-                >
-                    {media.map(
-                        (img, index) => (
-                            <img
-                                key={img.id}
-                                src={getSrc(img)}
-                                onClick={() =>
-                                    openPreview(
-                                        index
-                                    )
-                                }
-                                alt=""
-                                className="
-                                    h-40
-                                    w-full
-                                    rounded-lg
-                                    object-cover
-                                    cursor-pointer
-                                "
+            <View>
+                <View className="flex-row gap-1 overflow-hidden">
+                    {media.map((img, index) => (
+                        <TouchableOpacity
+                            key={img.id ?? index}
+                            activeOpacity={0.9}
+                            onPress={() => openPreview(index)}
+                            className="flex-1"
+                        >
+                            <Image
+                                source={{ uri: getSrc(img) }}
+                                resizeMode="cover"
+                                className="w-full h-40 rounded-lg"
                             />
-                        )
-                    )}
-                </div>
+                        </TouchableOpacity>
+                    ))}
+                </View>
 
-                {previewOpen && (
-                    <Preview
-                        media={media}
-                        index={previewIndex}
-                        getSrc={getSrc}
-                        setOpen={setPreviewOpen}
-                        goPrevious={goPrevious}
-                        goNext={goNext}
-                        handleTouchStart={
-                            handleTouchStart
-                        }
-                        handleTouchEnd={
-                            handleTouchEnd
-                        }
-                    />
-                )}
-            </>
+                {renderPreview()}
+            </View>
         );
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | 3 IMAGES
-    |--------------------------------------------------------------------------
-    */
-
+    // THREE IMAGES
     if (total === 3) {
         return (
-            <>
-                <div
-                    className="
-                        grid
-                        grid-cols-2
-                        gap-1
-                        overflow-hidden
-                    "
-                >
-                    <img
-                        src={getSrc(media[0])}
-                        onClick={() =>
-                            openPreview(0)
-                        }
-                        alt=""
-                        className="
-                            row-span-2
-                            w-full
-                            h-full
-                            rounded-lg
-                            object-cover
-                            cursor-pointer
-                        "
-                    />
+            <View>
+                <View className="flex-row gap-1 overflow-hidden">
 
-                    {media
-                        .slice(1)
-                        .map(
-                            (img, index) => (
-                                <img
-                                    key={img.id}
-                                    src={getSrc(img)}
-                                    onClick={() =>
-                                        openPreview(
-                                            index + 1
-                                        )
-                                    }
-                                    alt=""
-                                    className="
-                                        h-20
-                                        w-full
-                                        rounded-lg
-                                        object-cover
-                                        cursor-pointer
-                                    "
+                    {/* FIRST LARGE IMAGE */}
+                    <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={() => openPreview(0)}
+                        className="flex-1"
+                    >
+                        <Image
+                            source={{ uri: getSrc(media[0]) }}
+                            resizeMode="cover"
+                            className="w-full h-40 rounded-lg"
+                        />
+                    </TouchableOpacity>
+
+                    {/* SECOND AND THIRD IMAGES */}
+                    <View className="flex-1 gap-1">
+                        {media.slice(1).map((img, index) => (
+                            <TouchableOpacity
+                                key={img.id ?? index}
+                                activeOpacity={0.9}
+                                onPress={() => openPreview(index + 1)}
+                            >
+                                <Image
+                                    source={{ uri: getSrc(img) }}
+                                    resizeMode="cover"
+                                    className="w-full h-[78px] rounded-lg"
                                 />
-                            )
-                        )}
-                </div>
+                            </TouchableOpacity>
+                        ))}
+                    </View>
 
-                {previewOpen && (
-                    <Preview
-                        media={media}
-                        index={previewIndex}
-                        getSrc={getSrc}
-                        setOpen={setPreviewOpen}
-                        goPrevious={goPrevious}
-                        goNext={goNext}
-                        handleTouchStart={
-                            handleTouchStart
-                        }
-                        handleTouchEnd={
-                            handleTouchEnd
-                        }
-                    />
-                )}
-            </>
+                </View>
+
+                {renderPreview()}
+            </View>
         );
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | 4 OR MORE
-    |--------------------------------------------------------------------------
-    */
-
-    const visible =
-        media.slice(0, 4);
-
-    const remaining =
-        total - 4;
+    // FOUR OR MORE IMAGES
+    const visible = media.slice(0, 4);
+    const remaining = total - 4;
 
     return (
-        <>
-            <div
-                className="
-                    grid
-                    grid-cols-2
-                    gap-1
-                    overflow-hidden
-                "
-            >
-                {visible.map(
-                    (img, index) => {
-                        const isLast =
-                            index === 3 &&
-                            remaining > 0;
+        <View>
+            <View className="flex-row flex-wrap justify-between gap-y-1">
 
-                        return (
-                            <div
-                                key={img.id}
-                                className="
-                                    relative
-                                    h-20
-                                    cursor-pointer
-                                "
-                                onClick={() =>
-                                    openPreview(
-                                        index
-                                    )
-                                }
-                            >
-                                <img
-                                    src={getSrc(img)}
-                                    alt=""
-                                    className="
-                                        w-full
-                                        h-full
-                                        rounded-lg
-                                        object-cover
-                                    "
-                                />
+                {visible.map((img, index) => {
+                    const isLast =
+                        index === 3 && remaining > 0;
 
-                                {isLast && (
-                                    <div
-                                        className="
-                                            absolute
-                                            inset-0
-                                            bg-black/60
-                                            flex
-                                            items-center
-                                            justify-center
-                                            rounded-lg
-                                        "
-                                    >
-                                        <span
-                                            className="
-                                                text-white
-                                                text-2xl
-                                                font-bold
-                                            "
-                                        >
-                                            +{remaining}
-                                        </span>
-                                    </div>
-                                )}
-                            </div>
-                        );
-                    }
-                )}
-            </div>
+                    return (
+                        <TouchableOpacity
+                            key={img.id ?? index}
+                            activeOpacity={0.9}
+                            onPress={() => openPreview(index)}
+                            className="w-[49.5%] h-20 relative"
+                        >
+                            <Image
+                                source={{ uri: getSrc(img) }}
+                                resizeMode="cover"
+                                className="w-full h-full rounded-lg"
+                            />
 
-            {previewOpen && (
-                <Preview
-                    media={media}
-                    index={previewIndex}
-                    getSrc={getSrc}
-                    setOpen={setPreviewOpen}
-                    goPrevious={goPrevious}
-                    goNext={goNext}
-                    handleTouchStart={
-                        handleTouchStart
-                    }
-                    handleTouchEnd={
-                        handleTouchEnd
-                    }
-                />
-            )}
-        </>
-    );
-}
+                            {isLast && (
+                                <View className="absolute inset-0 bg-black/60 items-center justify-center rounded-lg">
+                                    <Text className="text-white text-2xl font-bold">
+                                        +{remaining}
+                                    </Text>
+                                </View>
+                            )}
+                        </TouchableOpacity>
+                    );
+                })}
 
+            </View>
 
-/*
-|--------------------------------------------------------------------------
-| PREVIEW COMPONENT
-|--------------------------------------------------------------------------
-*/
-
-function Preview({
-    media,
-    index,
-    getSrc,
-    setOpen,
-    goPrevious,
-    goNext,
-    handleTouchStart,
-    handleTouchEnd
-}) {
-    const current = media[index];
-
-    if (!current) {
-        return null;
-    }
-
-    return (
-        <div
-            className="
-                fixed
-                inset-0
-                z-[9999]
-                bg-black/90
-                flex
-                items-center
-                justify-center
-            "
-            onClick={(e) => {
-                if (
-                    e.target ===
-                    e.currentTarget
-                ) {
-                    setOpen(false);
-                }
-            }}
-        >
-
-            {/* ========================================================= */}
-            {/* CLOSE */}
-            {/* ========================================================= */}
-
-            <button
-                type="button"
-                onClick={() =>
-                    setOpen(false)
-                }
-                className="
-                    absolute
-                    top-4
-                    right-4
-                    z-50
-                    w-10
-                    h-10
-                    rounded-full
-                    bg-white
-                    text-black
-                    flex
-                    items-center
-                    justify-center
-                    text-xl
-                    font-semibold
-                "
-            >
-                ✕
-            </button>
-
-
-            {/* ========================================================= */}
-            {/* IMAGE / SWIPE AREA */}
-            {/* ========================================================= */}
-
-            <div
-                className="
-                    max-w-[95vw]
-                    max-h-[90vh]
-                    flex
-                    items-center
-                    justify-center
-                    touch-pan-y
-                    select-none
-                "
-                onTouchStart={
-                    handleTouchStart
-                }
-                onTouchEnd={
-                    handleTouchEnd
-                }
-            >
-                <img
-                    src={getSrc(current)}
-                    alt=""
-                    draggable={false}
-                    className="
-                        max-w-[95vw]
-                        max-h-[90vh]
-                        object-contain
-                        select-none
-                        pointer-events-none
-                    "
-                />
-            </div>
-
-
-            {/* ========================================================= */}
-            {/* PREVIOUS - DESKTOP */}
-            {/* ========================================================= */}
-
-            {index > 0 && (
-                <button
-                    type="button"
-                    onClick={
-                        goPrevious
-                    }
-                    className="
-                        hidden
-                        md:flex
-                        absolute
-                        left-4
-                        top-1/2
-                        -translate-y-1/2
-                        z-40
-                        w-10
-                        h-10
-                        rounded-full
-                        border-2
-                        border-white
-                        bg-black/40
-                        text-white
-                        items-center
-                        justify-center
-                        text-3xl
-                        pb-1
-                        hover:bg-black/70
-                    "
-                >
-                    ‹
-                </button>
-            )}
-
-
-            {/* ========================================================= */}
-            {/* NEXT - DESKTOP */}
-            {/* ========================================================= */}
-
-            {index <
-                media.length - 1 && (
-                <button
-                    type="button"
-                    onClick={
-                        goNext
-                    }
-                    className="
-                        hidden
-                        md:flex
-                        absolute
-                        right-4
-                        top-1/2
-                        -translate-y-1/2
-                        z-40
-                        w-10
-                        h-10
-                        rounded-full
-                        border-2
-                        border-white
-                        bg-black/40
-                        text-white
-                        items-center
-                        justify-center
-                        text-3xl
-                        pb-1
-                        hover:bg-black/70
-                    "
-                >
-                    ›
-                </button>
-            )}
-
-
-            {/* ========================================================= */}
-            {/* COUNTER */}
-            {/* ========================================================= */}
-
-            {media.length > 1 && (
-                <div
-                    className="
-                        absolute
-                        bottom-5
-                        left-1/2
-                        -translate-x-1/2
-                        bg-black/60
-                        text-white
-                        text-xs
-                        px-3
-                        py-1
-                        rounded-full
-                    "
-                >
-                    {index + 1}
-                    {" / "}
-                    {media.length}
-                </div>
-            )}
-
-        </div>
+            {renderPreview()}
+        </View>
     );
 }

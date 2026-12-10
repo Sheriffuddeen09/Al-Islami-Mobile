@@ -1,5 +1,16 @@
 
-import { useState } from "react";
+import React, { useState } from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Linking,
+} from "react-native";
+
 import ProposalTeacherProfileModal from "./ProposalTeacherProfileModal";
 
 export default function ProposalTeacherRequests({
@@ -12,110 +23,71 @@ export default function ProposalTeacherRequests({
     requests = [],
     setRequests,
 }) {
-
     const [selectedTeacher, setSelectedTeacher] = useState(null);
 
     const [actionLoading, setActionLoading] = useState(null);
     const [rejectLoading, setRejectLoading] = useState(null);
 
-    /*
-    |--------------------------------------------------------------------------
-    | SAFE REQUESTS
-    |--------------------------------------------------------------------------
-    */
-
+    // Safe requests
     const safeRequests = Array.isArray(requests)
         ? requests
         : [];
 
-    /*
-    |--------------------------------------------------------------------------
-    | CURRENCY SYMBOL
-    |--------------------------------------------------------------------------
-    */
-
+    // Currency symbol
     const currencySymbol = (currency) => {
-
         switch (currency) {
-
             case "NGN":
                 return "₦";
-
             case "USD":
                 return "$";
-
             case "EUR":
                 return "€";
-
             default:
                 return currency || "";
         }
-
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | AVATAR COLORS
-    |--------------------------------------------------------------------------
-    */
+    // Avatar colors
+    const colors = [
+        "bg-red-400",
+        "bg-blue-400",
+        "bg-green-400",
+        "bg-purple-400",
+        "bg-pink-400",
+        "bg-yellow-400",
+        "bg-orange-400",
+        "bg-indigo-400",
+        "bg-teal-400",
+        "bg-cyan-400",
+        "bg-emerald-400",
+        "bg-lime-400",
+        "bg-amber-400",
+        "bg-rose-400",
+        "bg-fuchsia-400",
+        "bg-violet-400",
+        "bg-sky-400",
+        "bg-slate-400",
+        "bg-gray-400",
+        "bg-zinc-400",
+        "bg-stone-400",
+        "bg-neutral-400",
+        "bg-red-500",
+        "bg-blue-500",
+    ];
 
     const getColor = (name = "") => {
-
-        const colors = [
-            "bg-red-400",
-            "bg-blue-400",
-            "bg-green-400",
-            "bg-purple-400",
-            "bg-pink-400",
-            "bg-yellow-400",
-            "bg-orange-400",
-            "bg-indigo-400",
-            "bg-teal-400",
-            "bg-cyan-400",
-            "bg-emerald-400",
-            "bg-lime-400",
-            "bg-amber-400",
-            "bg-rose-400",
-            "bg-fuchsia-400",
-            "bg-violet-400",
-            "bg-sky-400",
-            "bg-slate-400",
-            "bg-gray-400",
-            "bg-zinc-400",
-            "bg-stone-400",
-            "bg-neutral-400",
-            "bg-red-500",
-            "bg-blue-500",
-        ];
-
-        return colors[
-            String(name).length % colors.length
-        ];
-
+        return colors[String(name).length % colors.length];
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | AVATAR INITIAL
-    |--------------------------------------------------------------------------
-    */
-
+    // Avatar initial
     const getInitial = (name = "") => {
-
         return String(name || "?")
             .charAt(0)
             .toUpperCase();
-
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | NORMALIZE ARRAYS
-    |--------------------------------------------------------------------------
-    */
-
+    // Normalize arrays
     const normalizeArray = (value) => {
-
         if (Array.isArray(value)) {
             return value;
         }
@@ -124,147 +96,103 @@ export default function ProposalTeacherRequests({
             typeof value === "string" &&
             value.trim() !== ""
         ) {
-
             try {
-
                 const parsed = JSON.parse(value);
 
                 return Array.isArray(parsed)
                     ? parsed
                     : [value];
-
             } catch {
-
                 return [value];
-
             }
-
         }
 
         return [];
-
     };
 
-    /*
-    |--------------------------------------------------------------------------
-    | LOADING SKELETON
-    |--------------------------------------------------------------------------
-    */
+    // Open CV
+    const openCV = (url) => {
+        if (url) {
+            Linking.openURL(url).catch(() => {});
+        }
+    };
 
+    // Loading skeleton
     if (loading) {
-
         return (
-
-            <div className="grid grid-cols-1 gap-1 p-2 lg:ml-64">
-
-                {[...Array(4)].map((_, i) => (
-
-                    <div
-                        key={i}
-                        className="bg-white rounded-2xl border p-6 animate-pulse"
+            <ScrollView
+                className="flex-1 bg-gray-50"
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 30,
+                }}
+            >
+                {[...Array(4)].map((_, index) => (
+                    <View
+                        key={index}
+                        className="bg-white rounded-2xl border border-gray-200 p-5 mb-3"
                     >
+                        <View className="flex-row gap-4">
 
-                        <div className="flex gap-5">
+                            <View className="w-20 h-20 rounded-full bg-gray-200" />
 
-                            <div className="w-24 h-24 rounded-full bg-gray-200" />
+                            <View className="flex-1 gap-3">
+                                <View className="h-5 bg-gray-200 rounded-lg w-3/4" />
 
-                            <div className="flex-1 space-y-3">
+                                <View className="h-4 bg-gray-200 rounded-lg w-2/3" />
 
-                                <div className="h-5 bg-gray-200 rounded" />
+                                <View className="h-4 bg-gray-200 rounded-lg" />
 
-                                <div className="h-4 bg-gray-200 rounded w-2/3" />
+                                <View className="h-4 bg-gray-200 rounded-lg w-3/4" />
+                            </View>
 
-                                <div className="h-4 bg-gray-200 rounded" />
-
-                                <div className="h-4 bg-gray-200 rounded w-3/4" />
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
+                        </View>
+                    </View>
                 ))}
-
-            </div>
-
+            </ScrollView>
         );
-
     }
 
-    /*
-    |--------------------------------------------------------------------------
-    | MAIN COMPONENT
-    |--------------------------------------------------------------------------
-    */
-
     return (
+        <View className="flex-1 bg-gray-50">
 
-        <>
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 40,
+                }}
+            >
 
-            <div className="lg:ml-64">
+                {/* HEADER */}
+                <View className="border-b-2 border-blue-500 pb-3 mb-5">
 
-                <h1
-                    className="
-                        w-full
-                        text-[var(--text-color)]
-                        border-b-2
-                        border-blue-500
-                        mb-6
-                        pb-2
-                        text-2xl
-                        font-bold
-                    "
-                >
-                    Teacher Proposal ({proposalCounts || 0}) Pending
-                </h1>
+                    <Text className="text-2xl font-bold text-gray-900">
+                        Teacher Proposal ({proposalCounts || 0}) Pending
+                    </Text>
 
+                </View>
+
+                {/* EMPTY STATE */}
                 {safeRequests.length === 0 && (
+                    <View className="bg-white border-2 border-gray-200 rounded-2xl shadow-sm p-8 items-center">
 
-                    <div className="col-span-full">
+                        <Text className="text-2xl font-bold text-gray-900 text-center">
+                            No Teacher Requests
+                        </Text>
 
-                        <div
-                            className="
-                                bg-[var(--bg-color)]
-                                text-[var(--text-color)]
-                                border-2
-                                rounded-2xl
-                                shadow
-                                p-10
-                                text-center
-                            "
-                        >
+                        <Text className="mt-3 text-gray-600 text-center">
+                            No teacher has applied for your proposal yet.
+                        </Text>
 
-                            <h2 className="text-2xl font-bold">
-
-                                No Teacher Requests
-
-                            </h2>
-
-                            <p className="mt-3">
-
-                                No teacher has applied for your proposal yet.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
+                    </View>
                 )}
 
+                {/* REQUEST CARDS */}
                 {safeRequests.map((request) => {
 
-                    /*
-                    |--------------------------------------------------------------------------
-                    | SAFE DATA
-                    |--------------------------------------------------------------------------
-                    */
-
                     const teacher = request?.teacher || {};
-
                     const teacherForm = request?.teacher_form || {};
-
                     const proposal = request?.proposal || {};
 
                     const teacherName = [
@@ -277,21 +205,9 @@ export default function ProposalTeacherRequests({
                     const teacherFirstName =
                         teacher.first_name || "?";
 
-                    /*
-                    |--------------------------------------------------------------------------
-                    | CV
-                    |--------------------------------------------------------------------------
-                    */
-
                     const cvUrl = teacherForm.cv
                         ? `http://127.0.0.1:8000/storage/${teacherForm.cv}`
                         : null;
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | SPECIALIZATION
-                    |--------------------------------------------------------------------------
-                    */
 
                     const specs = normalizeArray(
                         teacherForm.specialization
@@ -301,16 +217,9 @@ export default function ProposalTeacherRequests({
                         teacherForm.coursetitle_name
                             ?.toLowerCase() === "other";
 
-                    const displayTitle =
-                        isOther
-                            ? "Other"
-                            : teacherForm.coursetitle_name;
-
-                    /*
-                    |--------------------------------------------------------------------------
-                    | QUALIFICATION
-                    |--------------------------------------------------------------------------
-                    */
+                    const displayTitle = isOther
+                        ? "Other"
+                        : teacherForm.coursetitle_name;
 
                     const qualification =
                         teacherForm.qualification || "";
@@ -321,430 +230,226 @@ export default function ProposalTeacherRequests({
                             : qualification;
 
                     return (
-
-                        <div
+                        <TouchableOpacity
                             key={request.id}
-                            className="
-                                bg-white
-                                rounded-2xl
-                                border
-                                shadow-sm
-                                hover:shadow-xl
-                                hover:-translate-y-1
-                                hover:scale-[1.01]
-                                transition-all
-                                duration-300
-                                cursor-pointer
-                                overflow-hidden
-                                p-5
-                                text-black
-                                mt-3
-                            "
+                            activeOpacity={0.9}
+                            onPress={() => setSelectedTeacher(request)}
+                            className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 mt-3"
                         >
 
-                            <div className="flex flex-col md:flex-row gap-5">
+                            {/* TOP SECTION */}
+                            <View className="flex-row gap-4">
 
                                 {/* AVATAR */}
-
-                                <div
-                                    className="flex justify-start md:block"
-                                    onClick={() =>
-                                        setSelectedTeacher(request)
-                                    }
-                                >
-
+                                <View>
                                     {teacherForm.logo_url ? (
-
-                                        <img
-                                            src={teacherForm.logo_url}
-                                            alt="Teacher Logo"
-                                            className="
-                                                w-24
-                                                h-24
-                                                md:w-28
-                                                md:h-28
-                                                rounded-full
-                                                border-4
-                                                border-black
-                                                object-cover
-                                                shadow-lg
-                                            "
+                                        <Image
+                                            source={{
+                                                uri: teacherForm.logo_url,
+                                            }}
+                                            className="w-20 h-20 rounded-full border-4 border-black"
+                                            resizeMode="cover"
                                         />
-
                                     ) : (
-
-                                        <div
-                                            className={`
-                                                w-24
-                                                h-24
-                                                md:w-28
-                                                md:h-28
-                                                rounded-full
-                                                border-4
-                                                border-black
-                                                flex
-                                                items-center
-                                                justify-center
-                                                text-4xl
-                                                text-white
-                                                font-bold
-                                                ${getColor(teacherFirstName)}
-                                            `}
+                                        <View
+                                            className={`w-20 h-20 rounded-full border-4 border-black items-center justify-center ${getColor(
+                                                teacherFirstName
+                                            )}`}
                                         >
-
-                                            {getInitial(teacherFirstName)}
-
-                                        </div>
-
+                                            <Text className="text-3xl font-bold text-white">
+                                                {getInitial(teacherFirstName)}
+                                            </Text>
+                                        </View>
                                     )}
-
-                                </div>
+                                </View>
 
                                 {/* RIGHT CONTENT */}
-
-                                <div
-                                    className="flex-1"
-                                    onClick={() =>
-                                        setSelectedTeacher(request)
-                                    }
-                                >
+                                <View className="flex-1">
 
                                     {/* PROPOSAL TITLE */}
+                                    <View className="flex-row flex-wrap items-center gap-2">
 
-                                    <div className="inline-flex items-center flex-wrap gap-2">
+                                        <View className="bg-green-200 rounded-md px-2 py-1">
+                                            <Text className="text-[9px] font-semibold text-gray-700">
+                                                Applied for:
+                                            </Text>
+                                        </View>
 
-                                        <span
-                                            className="
-                                                bg-green-200
-                                                rounded-lg
-                                                text-gray-500
-                                                p-1
-                                                text-[8px]
-                                                font-semibold
-                                            "
-                                        >
-                                            Applied for :
-                                        </span>
-
-                                        <h2 className="font-bold text-xs text-gray-800">
-
+                                        <Text className="font-bold text-xs text-gray-800 flex-shrink">
                                             {proposal.title || "Untitled proposal"}
+                                        </Text>
 
-                                            <span className="mx-2 text-black">
-                                                •
-                                            </span>
+                                    </View>
 
-                                            <span className="text-blue-600">
-
-                                                {proposal.subject || "No subject"}
-
-                                            </span>
-
-                                        </h2>
-
-                                    </div>
-
-                                    <br />
+                                    <Text className="text-blue-600 font-semibold text-xs mt-1">
+                                        {proposal.subject || "No subject"}
+                                    </Text>
 
                                     {/* BUDGET */}
+                                    <View className="flex-row items-center flex-wrap gap-2 mt-3">
 
-                                    <div className="inline-flex items-center flex-wrap gap-2">
+                                        <View className="bg-blue-200 rounded-md px-2 py-1">
+                                            <Text className="text-[9px] font-semibold text-gray-700">
+                                                Amount Budget
+                                            </Text>
+                                        </View>
 
-                                        <span
-                                            className="
-                                                bg-blue-200
-                                                rounded-lg
-                                                text-gray-500
-                                                p-1
-                                                text-[8px]
-                                            "
-                                        >
-                                            Amount Budget
-                                        </span>
-
-                                        <h2 className="font-bold text-sm text-gray-800">
-
+                                        <Text className="font-bold text-sm text-gray-800">
                                             {currencySymbol(proposal.currency)}
-
                                             {proposal.price ?? "0"}
+                                        </Text>
 
-                                        </h2>
+                                    </View>
 
-                                    </div>
+                                    {/* HOURS AND TIME */}
+                                    <View className="flex-row flex-wrap gap-3 mt-3">
 
-                                    <br />
-
-                                    {/* TEACHING HOURS */}
-
-                                    <div className="inline-flex items-center flex-wrap text-xs mt-1 gap-3">
-
-                                        <span>
-
+                                        <Text className="text-xs text-gray-700">
                                             ⏰ {proposal.teaching_hours ?? 0} hrs
+                                        </Text>
 
-                                        </span>
+                                        <Text className="text-xs text-gray-700">
+                                            🕒 {proposal.from_time || "--:--"} - {proposal.to_time || "--:--"}
+                                        </Text>
 
-                                        <span>
+                                    </View>
 
-                                            🕒 {proposal.from_time || "--:--"}
+                                </View>
 
-                                            {" - "}
+                            </View>
 
-                                            {proposal.to_time || "--:--"}
+                            {/* TEACHER NAME */}
+                            <Text className="font-bold text-xl text-gray-900 mt-4">
+                                {teacherName || "Unknown Teacher"}
+                            </Text>
 
-                                        </span>
+                            {/* TEACHER DETAILS */}
+                            <View className="flex-row flex-wrap items-center gap-2 mt-2">
 
-                                    </div>
+                                {displayTitle && (
+                                    <Text className="font-semibold text-sm text-gray-800">
+                                        📚 {displayTitle}
+                                    </Text>
+                                )}
 
-                                    {/* TEACHER NAME */}
-
-                                    <h2 className="font-bold text-xl mt-3 sm:mt-0">
-
-                                        {teacherName || "Unknown Teacher"}
-
-                                    </h2>
-
-                                    {/* TEACHER DETAILS */}
-
-                                    <div
-                                        className="
-                                            inline-flex
-                                            flex-wrap
-                                            items-center
-                                            gap-2
-                                            text-black
-                                            text-sm
-                                        "
+                                {isOther && specs.map((spec, index) => (
+                                    <Text
+                                        key={index}
+                                        className="font-semibold text-sm text-gray-800"
                                     >
+                                        {spec}
+                                    </Text>
+                                ))}
 
-                                        {displayTitle && (
+                                {displayTitle && (
+                                    <Text className="text-gray-500">•</Text>
+                                )}
 
-                                            <span className="font-semibold">
+                                <Text className="text-sm text-gray-700">
+                                    💼 {teacherForm.experience || "Experience not provided"}
+                                </Text>
 
-                                                📚 {displayTitle}
+                                <Text className="text-sm text-gray-700">
+                                    💰 {teacherForm.currency || ""}{" "}
+                                    {teacherForm.course_payment ?? "Not specified"}
+                                </Text>
 
-                                            </span>
+                            </View>
 
-                                        )}
+                            {/* CV AND STATUS */}
+                            <View className="flex-row flex-wrap items-center gap-2 mt-4">
 
-                                        {isOther && specs.map((spec, index) => (
-
-                                            <span
-                                                key={index}
-                                                className="font-semibold"
-                                            >
-
-                                                {spec}
-
-                                            </span>
-
-                                        ))}
-
-                                        {displayTitle && (
-                                            <span className="mx-2 text-black">
-                                                •
-                                            </span>
-                                        )}
-
-                                        <span className="text-sm">
-
-                                            💼 {teacherForm.experience || "Experience not provided"}
-
-                                        </span>
-
-                                        <span>
-
-                                            💰
-
-                                            {teacherForm.currency || ""}
-
-                                            {" "}
-
-                                            {teacherForm.course_payment ?? "Not specified"}
-
-                                        </span>
-
-                                    </div>
-
-                                </div>
-
-                                {/* CV AND STATUS */}
-
-                                <div className="mb-3">
-
-                                    {cvUrl && (
-
-                                        <a
-                                            href={cvUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            onClick={(e) => e.stopPropagation()}
-                                            className="
-                                                inline-flex
-                                                items-center
-                                                gap-2
-                                                mt-4
-                                                px-4
-                                                py-2
-                                                rounded-lg
-                                                bg-blue-600
-                                                hover:bg-blue-700
-                                                text-white
-                                                text-sm
-                                                font-semibold
-                                                mb-3
-                                            "
-                                        >
-
+                                {cvUrl && (
+                                    <TouchableOpacity
+                                        onPress={() => openCV(cvUrl)}
+                                        className="bg-blue-600 rounded-lg px-4 py-2"
+                                    >
+                                        <Text className="text-white text-sm font-semibold">
                                             📄 View CV
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
 
-                                        </a>
+                                {request.status === "pending" && (
+                                    <StatusBadge
+                                        label="Pending"
+                                        color="bg-yellow-100"
+                                        textColor="text-yellow-700"
+                                    />
+                                )}
 
-                                    )}
+                                {request.status === "accepted" && (
+                                    <StatusBadge
+                                        label="Accepted"
+                                        color="bg-green-100"
+                                        textColor="text-green-700"
+                                    />
+                                )}
 
-                                    {request.status === "pending" && (
+                                {request.status === "declined" && (
+                                    <StatusBadge
+                                        label="Declined"
+                                        color="bg-red-100"
+                                        textColor="text-red-700"
+                                    />
+                                )}
 
-                                        <span
-                                            className="
-                                                bg-yellow-100
-                                                text-yellow-700
-                                                px-4
-                                                py-2
-                                                rounded-lg
-                                                ml-2
-                                                text-sm
-                                            "
-                                        >
+                                {request.status === "cancelled" && (
+                                    <StatusBadge
+                                        label="Cancelled by Teacher"
+                                        color="bg-gray-100"
+                                        textColor="text-gray-700"
+                                    />
+                                )}
 
-                                            Pending
-
-                                        </span>
-
-                                    )}
-
-                                    {request.status === "accepted" && (
-
-                                        <span
-                                            className="
-                                                bg-green-100
-                                                text-green-700
-                                                px-4
-                                                py-2
-                                                rounded-lg
-                                                ml-2
-                                                text-sm
-                                            "
-                                        >
-
-                                            Accepted
-
-                                        </span>
-
-                                    )}
-
-                                    {request.status === "declined" && (
-
-                                        <span
-                                            className="
-                                                bg-red-100
-                                                text-red-700
-                                                px-4
-                                                py-2
-                                                rounded-lg
-                                                ml-2
-                                                text-sm
-                                            "
-                                        >
-
-                                            Declined
-
-                                        </span>
-
-                                    )}
-
-                                    {request.status === "cancelled" && (
-
-                                        <span
-                                            className="
-                                                bg-gray-100
-                                                text-gray-700
-                                                whitespace-nowrap
-                                                px-4
-                                                py-2
-                                                rounded-lg
-                                                mt-2
-                                                sm:ml-2
-                                                text-sm
-                                            "
-                                        >
-
-                                            Cancelled by Teacher
-
-                                        </span>
-
-                                    )}
-
-                                </div>
-
-                            </div>
+                            </View>
 
                             {/* QUALIFICATION */}
-
-                            <span
-                                className="text-sm font-semibold mt-2"
-                                onClick={() =>
-                                    setSelectedTeacher(request)
-                                }
-                            >
-
+                            <Text className="text-sm font-semibold text-gray-800 mt-4">
                                 🎓 {shortQualification || "Qualification not provided"}
+                            </Text>
 
-                            </span>
+                            {/* VIEW DETAILS */}
+                            <View className="flex-row justify-end mt-4">
+                                <Text className="text-blue-600 font-bold text-sm">
+                                    View Teacher Details →
+                                </Text>
+                            </View>
 
-                        </div>
-
+                        </TouchableOpacity>
                     );
-
                 })}
 
-            </div>
+            </ScrollView>
 
             {/* TEACHER PROFILE MODAL */}
-
             {selectedTeacher && (
-
                 <ProposalTeacherProfileModal
-
                     teacher={selectedTeacher}
-
                     setRequests={setRequests}
-
                     setSelectedTeacher={setSelectedTeacher}
-
                     actionLoading={actionLoading}
-
                     setActionLoading={setActionLoading}
-
                     rejectLoading={rejectLoading}
-
                     setRejectLoading={setRejectLoading}
-
-                    onClose={() => setSelectedTeacher(null)}
-
                     setActiveChat={setActiveChat}
-
                     setMessages={setMessages}
-
                     togglePopup={togglePopup}
-
                     setChats={setChats}
-
                 />
-
             )}
 
-        </>
-
+        </View>
     );
+}
 
+// Status badge
+function StatusBadge({ label, color, textColor }) {
+    return (
+        <View className={`${color} px-3 py-2 rounded-lg`}>
+            <Text className={`${textColor} text-xs font-semibold`}>
+                {label}
+            </Text>
+        </View>
+    );
 }

@@ -1,186 +1,241 @@
-import { useState } from "react";
+
+import React, { useState } from "react";
+
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import Notification from "../../notification/Notification";
-import { useAuth } from "../../layout/AuthProvider";
-import { SendToBack } from "lucide-react";
 
 export function Repost({ post, setPosts, onClose }) {
-  const [notify, setNotify] = useState({ message: "", type: "" });
   const [showModal, setShowModal] = useState(false);
   const [visibility, setVisibility] = useState("public");
   const [loading, setLoading] = useState(false);
 
-  
-   const showNotification = (message, type = "success") => {
-    setNotify({ message, type });
+  const openModal = () => {
+    if (loading) return;
 
-    // Clear after 5 seconds
-    setTimeout(() => {
-      setNotify({ message: "", type: "" });
-    }, 5000);
+    setShowModal(true);
+    onClose?.();
+  };
+
+  const closeModal = () => {
+    if (loading) return;
+    setShowModal(false);
   };
 
   const handleRepost = async () => {
-  if (loading) return;
+    if (loading || !post?.id) return;
 
-  setLoading(true);
+    setLoading(true);
 
-  try {
-    const res = await api.post(`/api/posts/${post.id}/repost`, {
-      visibility: visibility,
-    });
+    try {
+      const res = await api.post(
+        `/api/posts/${post.id}/repost`,
+        {
+          visibility,
+        }
+      );
 
-   const repost = res.data.repost;
+      const repost = res.data.repost;
 
-if (repost) {
-    setPosts(prev => [
-        repost,
-        ...prev.map(p =>
-            p.id === post.id
-                ? {
-                      ...p,
-                      shares_count:
-                          Number(p.shares_count || 0) + 1,
-                  }
-                : p
-        ),
-    ]);
-}
+      if (repost) {
+        setPosts?.((previousPosts) => [
+          repost,
+          ...previousPosts.map((item) =>
+            item.id === post.id
+              ? {
+                  ...item,
+                  shares_count:
+                    Number(item.shares_count || 0) + 1,
+                }
+              : item
+          ),
+        ]);
+      }
 
-    showNotification("Reposted successfully ✅", "success");
-    setShowModal(false);
+      setShowModal(false);
 
-  } catch (err) {
-    console.error(err);
+      Alert.alert(
+        "Success",
+        "Reposted successfully!"
+      );
+    } catch (error) {
+      console.error("Repost error:", error);
 
-    const message =
-      err.response?.data?.message || "Something went wrong";
+      const message =
+        error.response?.data?.message ||
+        "Something went wrong";
 
-    showNotification(message, "error");
+      Alert.alert("Repost failed", message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  } finally {
-    setLoading(false);
-  }
-};
   return (
-    <div>
-
-      <button
-      onClick={() => {setShowModal(true); onClose()}}
-      disabled={loading}
-      className={` flex flex-col items-center font-semibold gap-2 p-2
-        ${loading ? "opacity-50 cursor-not-allowed" : ""}
-      `}
-    >
-      <div
-          className="
-            w-11
-            h-11
-            rounded-full
-            bg-blue-100
-            text-blue-600
-            flex
-            items-center
-            justify-center
-          "
-        >
-      <SendToBack size={23} />
-      </div>
-      <div className="font-semibold text-sm">
-      Repost
-      </div>
-    </button>
-      
-      
-      {notify.message && (
-          <Notification
-            message={notify.message}
-            type={notify.type} // "success" = green, "error" = red
-            onClose={() => setNotify({ message: "", type: "" })}
+    <View>
+      {/* REPOST BUTTON */}
+      <Pressable
+        onPress={openModal}
+        disabled={loading}
+        className={`items-center justify-center gap-2 p-2 ${
+          loading ? "opacity-50" : ""
+        }`}
+      >
+        <View className="w-11 h-11 rounded-full bg-blue-100 items-center justify-center">
+          <Ionicons
+            name="repeat-outline"
+            size={25}
+            color="#2563eb"
           />
-        )}
+        </View>
 
-    {showModal && (
-  <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-    <div className="bg-white text-black p-6 rounded-lg w-80 shadow-xl">
-      <h2 className="text-lg font-semibold mb-4">
-        Who can see your post?
-      </h2>
+        <Text className="text-sm font-semibold text-gray-800 dark:text-white">
+          Repost
+        </Text>
+      </Pressable>
 
-      <div className="space-y-3">
-
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input
-            type="radio"
-            value="public"
-            checked={visibility === "public"}
-            onChange={() => setVisibility("public")}
+      {/* REPOST VISIBILITY MODAL */}
+      <Modal
+        visible={showModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closeModal}
+      >
+        <View className="flex-1 bg-black/50 items-center justify-center px-5">
+          {/* BACKDROP */}
+          <Pressable
+            className="absolute inset-0"
+            onPress={closeModal}
+            disabled={loading}
           />
-          <div>
-            <p className="font-medium">Public</p>
 
-          </div>
-        </label>
-         <p className="text-xs text-start text-gray-500">
-              Everyone can see this post
-          </p>
+          {/* MODAL CONTENT */}
+          <View className="w-full max-w-sm bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-xl">
+            {/* HEADER */}
+            <View className="flex-row items-center justify-between mb-5">
+              <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                Who can see your post?
+              </Text>
 
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input
-            type="radio"
-            value="friends"
-            checked={visibility === "friends"}
-            onChange={() => setVisibility("friends")}
-          />
-          <div>
-            <p className="font-medium">Friends</p>
-           
-          </div>
-        </label>
+              <Pressable
+                onPress={closeModal}
+                disabled={loading}
+                className="p-1"
+              >
+                <Ionicons
+                  name="close"
+                  size={23}
+                  color="#9ca3af"
+                />
+              </Pressable>
+            </View>
 
-         <p className="text-xs text-start text-gray-500">
-              Only accepted friends
-            </p>
+            {/* PUBLIC OPTION */}
+            <Pressable
+              onPress={() => setVisibility("public")}
+              disabled={loading}
+              className="flex-row items-center gap-3 py-3"
+            >
+              <Ionicons
+                name={
+                  visibility === "public"
+                    ? "radio-button-on"
+                    : "radio-button-off"
+                }
+                size={22}
+                color={
+                  visibility === "public"
+                    ? "#2563eb"
+                    : "#9ca3af"
+                }
+              />
 
-      </div>
+              <View className="flex-1">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  Public
+                </Text>
 
-      <div className="flex justify-end gap-3 mt-6">
-        <button
-          onClick={() => setShowModal(false)}
-          className="px-3 py-2 bg-gray-200 hover:bg-gray-300 rounded"
-        >
-          Cancel
-        </button>
+                <Text className="text-xs text-gray-500 mt-1">
+                  Everyone can see this post
+                </Text>
+              </View>
+            </Pressable>
 
-        <button
-          onClick={handleRepost}
-          className="px-3 py-2 bg-green-600 hover:bg-green-600 text-white rounded"
-        >
-         {loading ? <svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg> : "Repost"}
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-    </div>
+            {/* FRIENDS OPTION */}
+            <Pressable
+              onPress={() => setVisibility("friends")}
+              disabled={loading}
+              className="flex-row items-center gap-3 py-3"
+            >
+              <Ionicons
+                name={
+                  visibility === "friends"
+                    ? "radio-button-on"
+                    : "radio-button-off"
+                }
+                size={22}
+                color={
+                  visibility === "friends"
+                    ? "#2563eb"
+                    : "#9ca3af"
+                }
+              />
+
+              <View className="flex-1">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  Friends
+                </Text>
+
+                <Text className="text-xs text-gray-500 mt-1">
+                  Only accepted friends
+                </Text>
+              </View>
+            </Pressable>
+
+            {/* ACTION BUTTONS */}
+            <View className="flex-row justify-end gap-3 mt-6">
+              <Pressable
+                onPress={closeModal}
+                disabled={loading}
+                className="px-4 py-3 rounded-lg bg-gray-200 dark:bg-gray-700"
+              >
+                <Text className="font-semibold text-gray-800 dark:text-white">
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleRepost}
+                disabled={loading}
+                className={`px-5 py-3 rounded-lg bg-green-600 flex-row items-center justify-center ${
+                  loading ? "opacity-70" : ""
+                }`}
+              >
+                {loading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color="#ffffff"
+                  />
+                ) : (
+                  <Text className="font-semibold text-white">
+                    Repost
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

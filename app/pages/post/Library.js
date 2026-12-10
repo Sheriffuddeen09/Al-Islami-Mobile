@@ -1,2393 +1,1165 @@
+
+import React, {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
+
 import {
-  Trash2,
-  Loader2,
-  Download,
-  Eye,
-} from "lucide-react";
+    View,
+    Text,
+    Image,
+    TouchableOpacity,
+    ScrollView,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    Linking,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as FileSystem from "expo-file-system/legacy";
+import * as MediaLibrary from "expo-media-library";
+import Slider from "@react-native-community/slider";
+import {
+    useVideoPlayer,
+    VideoView,
+} from "expo-video";
+
+import { useNavigation } from "@react-navigation/native";
+import { useAuth } from "../../layout/AuthProvider";
+import api from "../../Api/axios";
 
 import ImageGridLibrary from "./ImageGridLibrary";
 import ImageGridLibraryPreview from "./ImageGridLibraryPreview";
 import DownloadImageFlex from "./DownloadImageFlex";
 
-import { useEffect, useRef, useState } from "react";
-import { useAuth } from "../../layout/AuthProvider";
-import { Link, useNavigate } from "react-router-dom";
-import api from "../../Api/axios";
-import toast from "react-hot-toast";
+const API_URL = "http://127.0.0.1:8000";
 
-          
-export default function Library({
-  post,
-  handleRemove,
-  deleteLoading,
-  downloading,
-}) {
-  const { user } = useAuth();
-
-  const navigate = useNavigate();
-
-  // =========================================================
-  // GENERAL STATES
-  // =========================================================
-
-  const [showMore, setShowMore] = useState(false);
-
-  const [showImagePicker, setShowImagePicker] =
-    useState(false);
-
-  const [showContentModal, setShowContentModal] =
-    useState(false);
-
-  const [selectedReel, setSelectedReel] =
-    useState(null);
-
-  const [progressMap, setProgressMap] =
-    useState({});
-
-  // =========================================================
-  // VIDEO REFS
-  // =========================================================
-
-  const reelVideoRef = useRef(null);
-
-  const reelContainerRef = useRef(null);
-
-  const reelControlsTimerRef = useRef(null);
-
-  // =========================================================
-  // VIDEO STATES
-  // =========================================================
-
-  const [videoPlaying, setVideoPlaying] =
-    useState(false);
-
-  const [videoLoading, setVideoLoading] =
-    useState(false);
-
-  const [videoDuration, setVideoDuration] =
-    useState(0);
-
-  const [videoCurrentTime, setVideoCurrentTime] =
-    useState(0);
-
-  const [videoVolume, setVideoVolume] =
-    useState(1);
-
-  const [videoMuted, setVideoMuted] =
-    useState(true);
-
-  const [videoSpeed, setVideoSpeed] =
-    useState(1);
-
-  const [showVideoSpeed, setShowVideoSpeed] =
-    useState(false);
-
-  const [showVideoControls, setShowVideoControls] =
-    useState(true);
-
-  // =========================================================
-  // POST DATA
-  // =========================================================
-
-  const text = post?.content || "";
-
-  const media = post?.media?.[0];
-
-  const hasImage = post?.media?.some(
-    (item) => item.type === "image"
-  );
-
-  const hasVideo = post?.media?.some(
-    (item) => item.type === "video"
-  );
-
-  const hasMedia = hasImage || hasVideo;
-
-  const contentLimit = hasMedia ? 22 : 560;
-
-  const shouldShowMore =
-    text.length > contentLimit;
-
-  const shortText = shouldShowMore
-    ? text.substring(0, contentLimit) + "..."
-    : text;
-
-  // =========================================================
-  // FORMAT VIDEO TIME
-  // =========================================================
-
-  const formatVideoTime = (value) => {
+const formatVideoTime = (value) => {
     const seconds = Number(value);
 
-    if (
-      !Number.isFinite(seconds) ||
-      seconds < 0
-    ) {
-      return "00:00";
+    if (!Number.isFinite(seconds) || seconds < 0) {
+        return "00:00";
     }
 
-    const mins = Math.floor(
-      seconds / 60
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
+
+// ============================================================
+// MAIN LIBRARY COMPONENT
+// ============================================================
+
+export default function Library({
+    post,
+    handleRemove,
+    deleteLoading,
+    downloading,
+}) {
+    const { user } = useAuth();
+    const navigation = useNavigation();
+
+    const [showImagePicker, setShowImagePicker] = useState(false);
+    const [showContentModal, setShowContentModal] = useState(false);
+    const [selectedReel, setSelectedReel] = useState(null);
+
+    const [progressMap, setProgressMap] = useState({});
+    const [token, setToken] = useState(null);
+
+    const [videoDownloadLoading, setVideoDownloadLoading] = useState(false);
+
+    const [videoDuration, setVideoDuration] = useState(0);
+    const [videoCurrentTime, setVideoCurrentTime] = useState(0);
+    const [videoPlaying, setVideoPlaying] = useState(false);
+    const [videoLoading, setVideoLoading] = useState(false);
+    const [videoMuted, setVideoMuted] = useState(true);
+    const [videoVolume, setVideoVolume] = useState(1);
+    const [videoSpeed, setVideoSpeed] = useState(1);
+
+    const [showVideoSpeed, setShowVideoSpeed] = useState(false);
+
+    const text = post?.content || "";
+    const media = post?.media || [];
+
+    const hasImage = media.some((item) => item.type === "image");
+    const hasVideo = media.some((item) => item.type === "video");
+    const hasMedia = hasImage || hasVideo;
+
+    const contentLimit = hasMedia ? 22 : 560;
+    const shouldShowMore = text.length > contentLimit;
+
+    const shortText = shouldShowMore
+        ? text.substring(0, contentLimit) + "..."
+        : text;
+
+    const imageMedia = media.filter((item) => item.type === "image");
+
+    const selectedMedia = selectedReel?.media || [];
+    const selectedImages = selectedMedia.filter(
+        (item) => item.type === "image"
     );
 
-    const secs = Math.floor(
-      seconds % 60
+    const selectedHasVideo = selectedMedia.some(
+        (item) => item.type === "video"
     );
 
-    return `${String(mins).padStart(
-      2,
-      "0"
-    )}:${String(secs).padStart(2, "0")}`;
-  };
+    const selectedHasImage = selectedImages.length > 0;
 
-  // =========================================================
-  // SHOW VIDEO CONTROLS
-  // =========================================================
+    useEffect(() => {
+        AsyncStorage.getItem("token")
+            .then(setToken)
+            .catch(() => setToken(null));
+    }, []);
 
-  const showControls = () => {
-    setShowVideoControls(true);
+    // ========================================================
+    // PROFILE NAVIGATION
+    // ========================================================
 
-    if (reelControlsTimerRef.current) {
-      clearTimeout(
-        reelControlsTimerRef.current
-      );
-    }
+    const openProfile = (userId) => {
+        if (!userId) return;
 
-    if (
-      videoPlaying &&
-      !videoLoading
-    ) {
-      reelControlsTimerRef.current =
-        setTimeout(() => {
-          setShowVideoControls(false);
-          setShowVideoSpeed(false);
-        }, 2500);
-    }
-  };
-
-  // =========================================================
-  // CLEANUP CONTROL TIMER
-  // =========================================================
-
-  useEffect(() => {
-    return () => {
-      if (reelControlsTimerRef.current) {
-        clearTimeout(
-          reelControlsTimerRef.current
-        );
-      }
+        navigation.navigate("UserProfile", {
+            userId,
+        });
     };
-  }, []);
- 
-  const closeContentModal = () => {
-    if (reelControlsTimerRef.current) {
-      clearTimeout(
-        reelControlsTimerRef.current
-      );
-    }
 
-    if (reelVideoRef.current) {
-      try {
-        reelVideoRef.current.pause();
-      } catch {}
-    }
+    // ========================================================
+    // POST NAVIGATION
+    // ========================================================
 
-    setVideoPlaying(false);
-    setVideoLoading(false);
+    const navigateToPost = useCallback((targetPost) => {
+        if (!targetPost?.id) return;
 
-    setVideoCurrentTime(0);
-    setVideoDuration(0);
-
-    setVideoMuted(true);
-    setVideoVolume(1);
-    setVideoSpeed(1);
-
-    setShowVideoControls(true);
-    setShowVideoSpeed(false);
-
-    setShowContentModal(false);
-    setSelectedReel(null);
-  };
- const handlePostClick = (e) => {
-  if (e) {
-    e.preventDefault();
-
-    if (
-      e.target.closest("button") ||
-      e.target.closest("a") ||
-      e.target.closest("input") ||
-      e.target.closest("select") ||
-      e.target.closest("textarea")
-    ) {
-      return;
-    }
-  }
-
-  /*
-   * REEL
-   */
-  if (post?.post_type === "reel") {
-    const reelHasVideo = post?.media?.some(
-      (item) => item.type === "video"
-    );
-
-    // Reel video → navigate
-    if (reelHasVideo) {
-      navigate(`/reel/video/${post.id}`);
-      return;
-    }
-
-    // Reel image/text → open modal
-    setSelectedReel(post);
-
-    setVideoCurrentTime(0);
-    setVideoDuration(0);
-    setVideoPlaying(false);
-
-    setVideoLoading(false);
-
-    setVideoMuted(true);
-    setVideoVolume(1);
-    setVideoSpeed(1);
-
-    setShowVideoControls(true);
-    setShowVideoSpeed(false);
-
-    setShowContentModal(true);
-
-    return;
-  }
-
-  /*
-   * NORMAL POST
-   */
-  if (post?.post_type === "post") {
-    const postHasVideo = post?.media?.some(
-      (item) => item.type === "video"
-    );
-
-    const postHasImage = post?.media?.some(
-      (item) => item.type === "image"
-    );
-
-    if (postHasVideo) {
-      navigate(`/post/video/${post.id}`);
-      return;
-    }
-
-    if (postHasImage) {
-      navigate(`/post/image/${post.id}`);
-      return;
-    }
-
-    navigate(`/post/text/${post.id}`);
-  }
-}; 
-
-
-const handleViewPost = (e) => {
-  e?.preventDefault();
-  e?.stopPropagation();
-
-  /*
-   * REEL
-   */
-  if (post?.post_type === "reel") {
-    const reelHasVideo = post?.media?.some(
-      (item) => item.type === "video"
-    );
-
-    // Reel video → navigate
-    if (reelHasVideo) {
-      navigate(`/reel/video/${post.id}`);
-      return;
-    }
-
-    // Reel image/text → modal
-    setSelectedReel(post);
-
-    setVideoCurrentTime(0);
-    setVideoDuration(0);
-    setVideoPlaying(false);
-
-    setVideoLoading(false);
-
-    setVideoMuted(true);
-    setVideoVolume(1);
-    setVideoSpeed(1);
-
-    setShowVideoControls(true);
-    setShowVideoSpeed(false);
-
-    setShowContentModal(true);
-
-    return;
-  }
-
-  /*
-   * NORMAL POST
-   */
-  if (post?.post_type === "post") {
-    const postHasVideo = post?.media?.some(
-      (item) => item.type === "video"
-    );
-
-    const postHasImage = post?.media?.some(
-      (item) => item.type === "image"
-    );
-
-    if (postHasVideo) {
-      navigate(`/post/video/${post.id}`);
-      return;
-    }
-
-    if (postHasImage) {
-      navigate(`/post/image/${post.id}`);
-      return;
-    }
-
-    navigate(`/post/text/${post.id}`);
-  }
-};
-
-
-const handleModalView = (e) => {
-  e?.preventDefault();
-  e?.stopPropagation();
-
-  const selected = selectedReel;
-
-  if (!selected) {
-    return;
-  }
-
-  /*
-   * REEL
-   */
-  if (selected.post_type === "reel") {
-    const reelHasVideo = selected.media?.some(
-      (item) => item.type === "video"
-    );
-
-    // Reel video → navigate to video page
-    if (reelHasVideo) {
-      closeContentModal();
-      navigate(`/reel/video/${selected.id}`);
-      return;
-    }
-
-    // Reel image/text → keep/open modal
-    setSelectedReel(selected);
-    setShowContentModal(true);
-
-    return;
-  }
-
-  /*
-   * NORMAL POST
-   */
-  closeContentModal();
-
-  if (selected.post_type === "post") {
-    const selectedHasVideo = selected.media?.some(
-      (item) => item.type === "video"
-    );
-
-    const selectedHasImage = selected.media?.some(
-      (item) => item.type === "image"
-    );
-
-    if (selectedHasVideo) {
-      navigate(`/post/video/${selected.id}`);
-      return;
-    }
-
-    if (selectedHasImage) {
-      navigate(`/post/image/${selected.id}`);
-      return;
-    }
-
-    navigate(`/post/text/${selected.id}`);
-  }
-};
-
-
-
-  const handleCardDelete = async (e) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-
-    await handleRemove(
-      post.id
-    );
-  };
- 
-  const handleModalDelete = async (
-    e
-  ) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-
-    const postId =
-      selectedReel?.id;
-
-    if (!postId) {
-      return;
-    }
- 
-    closeContentModal();
-
-    await handleRemove(
-      postId
-    );
-  };
- 
-  const handleDownloadVideo = async (
-    e,
-    targetPost = post
-  ) => {
-    e?.preventDefault();
-    e?.stopPropagation();
-
-    if (!targetPost?.id) {
-      return;
-    }
-
-    try {
-      const token =
-        localStorage.getItem(
-          "token"
+        const hasPostVideo = targetPost.media?.some(
+            (item) => item.type === "video"
         );
 
-      const res =
-        await fetch(
-          `http://127.0.0.1:8000/api/download/video/${targetPost.id}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          }
+        const hasPostImage = targetPost.media?.some(
+            (item) => item.type === "image"
         );
 
-      if (!res.ok) {
-        throw new Error(
-          "Download failed"
-        );
-      }
-
-      const blob =
-        await res.blob();
-
-      const url =
-        window.URL.createObjectURL(
-          blob
-        );
-
-      const link =
-        document.createElement(
-          "a"
-        );
-
-      link.href = url;
-
-      link.download =
-        "IPK video.mp4";
-
-      document.body.appendChild(
-        link
-      );
-
-      link.click();
-
-      link.remove();
-
-      window.URL.revokeObjectURL(
-        url
-      );
-
-      toast.success(
-        "Downloading video..."
-      );
-    } catch (error) {
-      console.error(error);
-
-      toast.error(
-        "Failed to download video!"
-      );
-    }
-  };
-
-   
-  const downloadSingleImage =
-    async (img) => {
-      try {
-        const token =
-          localStorage.getItem(
-            "token"
-          );
-
-        const res =
-          await api.get(
-            `/api/download/image/${img.id}`,
-            {
-              responseType:
-                "blob",
-
-              headers: {
-                Authorization: `Bearer ${token}`,
-              },
-
-              onDownloadProgress:
-                (
-                  progressEvent
-                ) => {
-                  if (
-                    !progressEvent.total
-                  ) {
-                    return;
-                  }
-
-                  const percent =
-                    Math.round(
-                      (progressEvent.loaded *
-                        100) /
-                        progressEvent.total
-                    );
-
-                  setProgressMap(
-                    (prev) => ({
-                      ...prev,
-                      [img.id]:
-                        percent,
-                    })
-                  );
-                },
+        if (targetPost.post_type === "reel") {
+            if (hasPostVideo) {
+                navigation.navigate("ReelVideo", {
+                    postId: targetPost.id,
+                });
+            } else {
+                setSelectedReel(targetPost);
+                setShowContentModal(true);
             }
-          );
 
-        const blob =
-          new Blob([
-            res.data,
-          ]);
-
-        const url =
-          window.URL.createObjectURL(
-            blob
-          );
-
-        const link =
-          document.createElement(
-            "a"
-          );
-
-        link.href = url;
-
-        link.download =
-          img.path
-            ?.split("/")
-            .pop() ||
-          "image.jpg";
-
-        document.body.appendChild(
-          link
-        );
-
-        link.click();
-
-        link.remove();
-
-        window.URL.revokeObjectURL(
-          url
-        );
-
-        setProgressMap(
-          (prev) => ({
-            ...prev,
-            [img.id]: 100,
-          })
-        );
-
-        toast.success(
-          "Image downloaded"
-        );
-      } catch (error) {
-        console.error(error);
-
-        toast.error(
-          "Failed to download image"
-        );
-      }
-    };
- 
-  useEffect(() => {
-    if (
-      !showContentModal ||
-      !selectedReel
-    ) {
-      return;
-    }
-
-    const hasSelectedVideo =
-      selectedReel.media?.some(
-        (item) =>
-          item.type === "video"
-      );
-
-    if (!hasSelectedVideo) {
-      setVideoLoading(false);
-      return;
-    }
-
-    const video =
-      reelVideoRef.current;
-
-    if (!video) {
-      return;
-    }
-
-    let cancelled = false;
-
-    setVideoLoading(true);
-    setVideoPlaying(false);
-    setVideoCurrentTime(0);
-
-    video.currentTime = 0;
- 
-
-    video.muted = true;
-
-    video.volume =
-      videoVolume;
-
-    video.playbackRate =
-      videoSpeed;
-
-    const playVideo =
-      async () => {
-        try {
-          
-          video.muted = true;
-
-          await video.play();
-
-          if (!cancelled) {
-            setVideoPlaying(true);
-            setVideoLoading(false);
-          }
-        } catch (error) {
-          console.log(
-            "Autoplay prevented:",
-            error
-          );
-
-          if (!cancelled) {
-            setVideoPlaying(false);
-            setVideoLoading(false);
-          }
+            return;
         }
-      };
- 
 
-    const timer =
-      setTimeout(() => {
-        if (!cancelled) {
-          playVideo();
+        if (targetPost.post_type === "post") {
+            if (hasPostVideo) {
+                navigation.navigate("PostVideo", {
+                    postId: targetPost.id,
+                });
+            } else if (hasPostImage) {
+                navigation.navigate("PostImage", {
+                    postId: targetPost.id,
+                });
+            } else {
+                navigation.navigate("PostText", {
+                    postId: targetPost.id,
+                });
+            }
         }
-      }, 100);
+    }, [navigation]);
 
-    return () => {
-      cancelled = true;
-
-      clearTimeout(timer);
-
-      try {
-        video.pause();
-      } catch {}
+    const handlePostClick = () => {
+        navigateToPost(post);
     };
-  }, [
-    showContentModal,
-    selectedReel?.id,
-  ]);
- 
-  useEffect(() => {
-    if (!showContentModal) {
-      return;
-    }
 
-    const handleKeyDown = (
-      e
-    ) => {
-      if (
-        e.key === "Escape"
-      ) {
+    const handleViewPost = () => {
+        navigateToPost(post);
+    };
+
+    const handleModalView = () => {
+        if (!selectedReel) return;
+
+        const selected = selectedReel;
+
+        if (
+            selected.post_type === "reel" &&
+            !selected.media?.some((item) => item.type === "video")
+        ) {
+            return;
+        }
+
         closeContentModal();
-        return;
-      }
-
-      if (
-        e.key === " "
-      ) {
-        
-        if (
-          e.target.tagName ===
-            "INPUT" ||
-          e.target.tagName ===
-            "TEXTAREA" ||
-          e.target.tagName ===
-            "SELECT"
-        ) {
-          return;
-        }
-
-        e.preventDefault();
-
-        toggleVideoPlay();
-      }
+        navigateToPost(selected);
     };
 
-    document.addEventListener(
-      "keydown",
-      handleKeyDown
-    );
+    // ========================================================
+    // CLOSE CONTENT MODAL
+    // ========================================================
 
-    return () => {
-      document.removeEventListener(
-        "keydown",
-        handleKeyDown
-      );
-    };
-  }, [
-    showContentModal,
-    videoPlaying,
-  ]);
+    const closeContentModal = () => {
+        setShowContentModal(false);
+        setSelectedReel(null);
 
-  
-  const handleVideoLoadedMetadata =
-    (e) => {
-      const video =
-        e.currentTarget;
+        setVideoPlaying(false);
+        setVideoLoading(false);
+        setVideoCurrentTime(0);
+        setVideoDuration(0);
 
-      if (
-        Number.isFinite(
-          video.duration
-        )
-      ) {
-        setVideoDuration(
-          video.duration
-        );
-      }
-
-      setVideoCurrentTime(
-        video.currentTime ||
-          0
-      );
-
-      setVideoLoading(false);
-    };
-
-   
-  const handleVideoCanPlay =
-    (e) => {
-      const video =
-        e.currentTarget;
-
-      if (
-        Number.isFinite(
-          video.duration
-        )
-      ) {
-        setVideoDuration(
-          video.duration
-        );
-      }
-
-      setVideoLoading(false);
-    };
- 
-  const handleVideoPlaying =
-    () => {
-      setVideoPlaying(true);
-      setVideoLoading(false);
-
-      showControls();
-    };
-
-   
-  const handleVideoWaiting =
-    () => {
-      setVideoLoading(true);
-    };
- 
-  const handleVideoPause =
-    () => {
-      setVideoPlaying(false);
-
-      setShowVideoControls(
-        true
-      );
-
-      if (
-        reelControlsTimerRef.current
-      ) {
-        clearTimeout(
-          reelControlsTimerRef.current
-        );
-      }
-    };
- 
-  const handleVideoTimeUpdate =
-    (e) => {
-      const video =
-        e.currentTarget;
-
-      setVideoCurrentTime(
-        video.currentTime ||
-          0
-      );
-
-      if (
-        Number.isFinite(
-          video.duration
-        )
-      ) {
-        setVideoDuration(
-          video.duration
-        );
-      }
-    };
-
-  const handleVideoEnded =
-    () => {
-      setVideoPlaying(false);
-
-      setShowVideoControls(
-        true
-      );
-
-      setShowVideoSpeed(false);
-
-      if (
-        reelVideoRef.current
-      ) {
-        setVideoCurrentTime(
-          reelVideoRef.current
-            .duration || 0
-        );
-      }
-    };
- 
-  const toggleVideoPlay =
-    async (e) => {
-      e?.preventDefault();
-      e?.stopPropagation();
-
-      const video =
-        reelVideoRef.current;
-
-      if (!video) {
-        return;
-      }
-
-      try {
-        if (
-          video.paused ||
-          video.ended
-        ) {
-          await video.play();
-        } else {
-          video.pause();
-        }
-      } catch (error) {
-        console.error(error);
-      }
-
-      showControls();
-    };
- 
-  const handleVideoClick =
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      toggleVideoPlay(e);
-    };
- 
-  const toggleVideoMute =
-    (e) => {
-      e?.preventDefault();
-      e?.stopPropagation();
-
-      const video =
-        reelVideoRef.current;
-
-      const nextMuted =
-        !videoMuted;
-
-      setVideoMuted(
-        nextMuted
-      );
-
-      if (video) {
-        video.muted =
-          nextMuted;
-      }
-
-      showControls();
-    };
- 
-  const handleVideoVolume =
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-
-      const value =
-        Number(
-          e.target.value
-        );
-
-      if (
-        !Number.isFinite(value)
-      ) {
-        return;
-      }
-
-      setVideoVolume(value);
-
-      if (
-        reelVideoRef.current
-      ) {
-        reelVideoRef.current.volume =
-          value;
-      }
-
-      if (value === 0) {
         setVideoMuted(true);
+        setVideoVolume(1);
+        setVideoSpeed(1);
 
-        if (
-          reelVideoRef.current
-        ) {
-          reelVideoRef.current.muted =
-            true;
-        }
-      } else {
-        setVideoMuted(false);
-
-        if (
-          reelVideoRef.current
-        ) {
-          reelVideoRef.current.muted =
-            false;
-        }
-      }
-
-      showControls();
+        setShowVideoSpeed(false);
     };
- 
-  const handleVideoSeek =
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
 
-      const value =
-        Number(
-          e.target.value
+    // ========================================================
+    // DELETE
+    // ========================================================
+
+    const handleCardDelete = () => {
+        Alert.alert(
+            "Remove saved post",
+            "Are you sure you want to remove this post from your library?",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel",
+                },
+                {
+                    text: "Remove",
+                    style: "destructive",
+                    onPress: async () => {
+                        await handleRemove(post.id);
+                    },
+                },
+            ]
         );
-
-      if (
-        !Number.isFinite(value)
-      ) {
-        return;
-      }
-
-      setVideoCurrentTime(
-        value
-      );
-
-      if (
-        reelVideoRef.current
-      ) {
-        reelVideoRef.current.currentTime =
-          value;
-      }
-
-      showControls();
     };
- 
-  const handleVideoSpeed =
-    (e) => {
-      e.preventDefault();
-      e.stopPropagation();
 
-      const value =
-        Number(
-          e.target.value
+    const handleModalDelete = () => {
+        const postId = selectedReel?.id;
+
+        if (!postId) return;
+
+        Alert.alert(
+            "Remove saved post",
+            "Are you sure you want to remove this post from your library?",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel",
+                },
+                {
+                    text: "Remove",
+                    style: "destructive",
+                    onPress: async () => {
+                        closeContentModal();
+                        await handleRemove(postId);
+                    },
+                },
+            ]
         );
-
-      if (
-        !Number.isFinite(value)
-      ) {
-        return;
-      }
-
-      setVideoSpeed(value);
-
-      if (
-        reelVideoRef.current
-      ) {
-        reelVideoRef.current.playbackRate =
-          value;
-      }
-
-      showControls();
     };
- 
-  const handleVideoFullscreen =
-    async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
 
-      const container =
-        reelContainerRef.current;
+    // ========================================================
+    // SAVE DOWNLOADED FILE TO GALLERY
+    // ========================================================
 
-      if (!container) {
-        return;
-      }
+    const saveToGallery = async (uri) => {
+        const permission =
+            await MediaLibrary.requestPermissionsAsync();
 
-      try {
-        if (
-          document.fullscreenElement
-        ) {
-          await document.exitFullscreen();
-        } else if (
-          container.requestFullscreen
-        ) {
-          await container.requestFullscreen();
+        if (!permission.granted) {
+            Alert.alert(
+                "Permission required",
+                "Allow Al-Islami to access your media library to save downloads."
+            );
+            return false;
         }
-      } catch (error) {
-        console.error(error);
-      }
 
-      showControls();
-    };
- 
-  const handleVideoMouseMove =
-    () => {
-      showControls();
+        await MediaLibrary.saveToLibraryAsync(uri);
+        return true;
     };
 
-  
-  const closeImagePicker =
-    (e) => {
-      e?.preventDefault();
-      e?.stopPropagation();
+    // ========================================================
+    // DOWNLOAD VIDEO
+    // ========================================================
 
-      setShowImagePicker(false);
-    };
- 
-  return (
-    <>
-      
-      <div
-        onClick={
-          handlePostClick
-        }
-        className="
-          bg-[var(--bg-color)]
-          text-[var(--text-color)]
-          border
-          border-blue-500
-          relative
-          h-64
-          p-2
-          cursor-pointer
-        "
-      >
-        {/* =================================================
-            USER HEADER
-        ================================================== */}
+    const handleDownloadVideo = async (targetPost = post) => {
+        if (!targetPost?.id) return;
 
-        <div className="flex items-center gap-1">
-          <Link
-            to={`/profile/${post.user?.id}`}
-            onClick={(e) =>
-              e.stopPropagation()
-            }
-          >
-            <p
-              className="
-                font-bold
-                text-white
-                pb-1
-                bg-black
-                text-[40px]
-                rounded-full
-                w-12
-                h-12
-                text-center
-                flex
-                flex-col
-                items-center
-                justify-center
-              "
-            >
-              {post.user
-                ?.first_name?.[0]}
-            </p>
-          </Link>
+        try {
+            setVideoDownloadLoading(true);
 
-          <div>
-            <Link
-              to={`/profile/${post.user?.id}`}
-              onClick={(e) =>
-                e.stopPropagation()
-              }
-            >
-              <p className="font-semibold">
-                {post.user?.first_name}{" "}
-                {post.user?.last_name}
-              </p>
-            </Link>
+            const authToken =
+                token || await AsyncStorage.getItem("token");
 
-            <p className="text-xs">
-              {new Date(
-                post.created_at
-              ).toLocaleString()}
-            </p>
-          </div>
-        </div>
+            const downloadUrl =
+                `${API_URL}/api/download/video/${targetPost.id}`;
 
-        {/* =================================================
-            CONTENT
-        ================================================== */}
+            const fileUri =
+                `${FileSystem.documentDirectory}IPK-video-${targetPost.id}.mp4`;
 
-        {post.content && (
-          <div
-            className="
-              px-3
-              pb-2
-              font-semibold
-              break-words
-              whitespace-normal
-              text-[10px]
-            "
-          >
-            <p className="px-2">
-              {shouldShowMore
-                ? shortText
-                : text}
-
-              {shouldShowMore && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-
-                    handlePostClick();
-                  }}
-                  className="
-                    ml-1
-                    text-blue-600
-                    font-bold
-                    hover:text-blue-800
-                    hover:underline
-                  "
-                >
-                  See more
-                </button>
-              )}
-            </p>
-          </div>
-        )}
-
-        {/* =================================================
-            MEDIA
-        ================================================== */}
-
-        <div
-          className="px-1"
-          onClick={(e) =>
-            e.stopPropagation()
-          }
-        >
-          {/* IMAGE */}
-
-          {hasImage && (
-            <ImageGridLibrary
-              media={post.media.filter(
-                (item) =>
-                  item.type ===
-                  "image"
-              )}
-              postId={post.id}
-            />
-          )}
-
-          {/* VIDEO */}
-
-          {media?.type ===
-            "video" && (
-            <video
-              src={`http://127.0.0.1:8000/api/video/stream/${post.id}`}
-              className="
-                w-full
-                h-40
-                object-cover
-              "
-              controls
-              muted
-              autoPlay
-              loop
-              playsInline
-              onClick={(e) => {
-                /*
-                 * The video itself should behave
-                 * like the saved post and redirect.
-                 *
-                 * We intentionally do NOT stop
-                 * propagation here.
-                 */
-
-                handlePostClick(
-                  e
-                );
-              }}
-            />
-          )}
-        </div>
-
-        {/* =================================================
-            CARD ACTIONS
-        ================================================== */}
-
-        <div
-          className="
-            absolute
-            top-2
-            right-2
-            inline-flex
-            items-center
-            gap-2
-          "
-          onClick={(e) =>
-            e.stopPropagation()
-          }
-        >
-          {/* VIEW */}
-
-          <button
-            type="button"
-            onClick={
-              handleViewPost
-            }
-            className="
-              text-black
-              p-1
-              text-center
-              inline-flex
-              items-center
-              gap-1
-              rounded-lg
-              bg-gray-200
-              text-xs
-              hover:bg-gray-300
-            "
-            title="View"
-          >
-            <Eye size={15} />
-
-            {post.views || 0}
-          </button>
-
-          {/* DELETE */}
-
-          <button
-            type="button"
-            onClick={
-              handleCardDelete
-            }
-            className="
-              rounded
-              p-1
-              hover:bg-gray-200
-            "
-            title="Remove"
-            disabled={
-              deleteLoading ===
-              post.id
-            }
-          >
-            {deleteLoading ===
-            post.id ? (
-              <Loader2
-                className="
-                  w-4
-                  h-4
-                  animate-spin
-                  text-red-600
-                "
-              />
-            ) : (
-              <Trash2
-                className="
-                  w-4
-                  h-4
-                  text-red-600
-                "
-              />
-            )}
-          </button>
-
-          {/* VIDEO DOWNLOAD */}
-
-          {hasVideo && (
-            <button
-              type="button"
-              onClick={(e) =>
-                handleDownloadVideo(
-                  e,
-                  post
-                )
-              }
-              className="
-                p-1
-                rounded
-                hover:bg-gray-200
-              "
-              title="Download video"
-            >
-              {downloading ===
-              post.id ? (
-                <Loader2
-                  className="
-                    w-4
-                    h-4
-                    animate-spin
-                    text-blue-600
-                  "
-                />
-              ) : (
-                <Download
-                  className="
-                    w-4
-                    h-4
-                    text-blue-600
-                  "
-                />
-              )}
-            </button>
-          )}
-
-          {/* IMAGE DOWNLOAD */}
-
-          {hasImage && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-
-                setShowImagePicker(
-                  true
-                );
-              }}
-              className="
-                flex
-                items-center
-                gap-2
-                font-bold
-                text-[15px]
-                px-2
-                py-2
-                hover:text-gray-600
-                text-gray-800
-                hover:bg-gray-50
-                rounded
-              "
-              title="Download image"
-            >
-              {downloading ===
-              post.id ? (
-                <Loader2
-                  className="
-                    w-4
-                    h-4
-                    animate-spin
-                    text-blue-600
-                  "
-                />
-              ) : (
-                <Download
-                  className="
-                    w-4
-                    h-4
-                    text-blue-600
-                  "
-                />
-              )}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* =====================================================
-          REEL MODAL
-      ====================================================== */}
-
-      {showContentModal &&
-        selectedReel && (
-          <div
-            className="
-              fixed
-              inset-0
-              bg-black/90
-              z-[9999]
-              flex
-              items-center
-              justify-center
-              p-4
-            "
-            onClick={
-              closeContentModal
-            }
-          >
-            <div
-              className="
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-                rounded-2xl
-                shadow-2xl
-                w-full
-                max-w-2xl
-                max-h-[92vh]
-                overflow-hidden
-                flex
-                flex-col
-              "
-              onClick={(e) =>
-                e.stopPropagation()
-              }
-            >
-              {/* =================================================
-                  MODAL HEADER
-              ================================================== */}
-
-              <div
-                className="
-                  flex
-                  items-center
-                  justify-between
-                  px-5
-                  py-4
-                  border-b
-                  flex-shrink-0
-                "
-              >
-                {/* USER */}
-
-                <div className="flex items-center gap-3">
-                  <Link
-                    to={`/profile/${selectedReel.user?.id}`}
-                    onClick={(e) =>
-                      e.stopPropagation()
-                    }
-                  >
-                    <div
-                      className="
-                        w-10
-                        h-10
-                        rounded-full
-                        bg-black
-                        text-white
-                        flex
-                        items-center
-                        justify-center
-                        text-xl
-                        font-bold
-                      "
-                    >
-                      {
-                        selectedReel
-                          .user
-                          ?.first_name?.[0]
-                      }
-                    </div>
-                  </Link>
-
-                  <div>
-                    <p className="font-bold">
-                      {
-                        selectedReel
-                          .user
-                          ?.first_name
-                      }{" "}
-                      {
-                        selectedReel
-                          .user
-                          ?.last_name
-                      }
-                    </p>
-
-                    <p className="text-xs">
-                      {new Date(
-                        selectedReel.created_at
-                      ).toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-
-                {/* =================================================
-                    MODAL ACTIONS
-                ================================================== */}
-
-                <div className="flex items-center gap-2">
-                  {/* VIEW */}
-
-                  <button
-                    type="button"
-                    onClick={
-                      handleModalView
-                    }
-                    className="
-                      w-9
-                      h-9
-                      rounded-full
-                      bg-gray-200
-                      hover:bg-gray-300
-                      text-gray-700
-                      flex
-                      items-center
-                      justify-center
-                    "
-                    title="View"
-                  >
-                    <Eye size={17} />
-                    {selectedReel.views || 0}
-                  </button>
-
-                  {/* VIDEO DOWNLOAD */}
-
-                  {selectedReel.media?.some(
-                    (item) =>
-                      item.type ===
-                      "video"
-                  ) && (
-                    <button
-                      type="button"
-                      onClick={(e) =>
-                        handleDownloadVideo(
-                          e,
-                          selectedReel
-                        )
-                      }
-                      className="
-                        w-9
-                        h-9
-                        rounded-full
-                        bg-gray-200
-                        hover:bg-gray-300
-                        text-blue-600
-                        flex
-                        items-center
-                        justify-center
-                      "
-                      title="Download"
-                    >
-                      {downloading ===
-                      selectedReel.id ? (
-                        <Loader2
-                          size={17}
-                          className="animate-spin"
-                        />
-                      ) : (
-                        <Download
-                          size={17}
-                        />
-                      )}
-                    </button>
-                  )}
-
-                  {/* IMAGE DOWNLOAD */}
-
-                  {selectedReel.media?.some(
-                    (item) =>
-                      item.type ===
-                      "image"
-                  ) && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-
-                        /*
-                         * Reuse the existing
-                         * image picker.
-                         */
-
-                        setShowImagePicker(
-                          true
-                        );
-                      }}
-                      className="
-                        w-9
-                        h-9
-                        rounded-full
-                        bg-gray-200
-                        hover:bg-gray-300
-                        text-blue-600
-                        flex
-                        items-center
-                        justify-center
-                      "
-                      title="Download image"
-                    >
-                      <Download
-                        size={17}
-                      />
-                    </button>
-                  )}
-
-                  {/* DELETE */}
-
-                  <button
-                    type="button"
-                    onClick={
-                      handleModalDelete
-                    }
-                    disabled={
-                      deleteLoading ===
-                      selectedReel.id
-                    }
-                    className="
-                      w-9
-                      h-9
-                      rounded-full
-                      bg-gray-200
-                      hover:bg-gray-300
-                      text-red-600
-                      flex
-                      items-center
-                      justify-center
-                    "
-                    title="Delete"
-                  >
-                    {deleteLoading ===
-                    selectedReel.id ? (
-                      <Loader2
-                        size={17}
-                        className="animate-spin"
-                      />
-                    ) : (
-                      <Trash2
-                        size={17}
-                      />
-                    )}
-                  </button>
-
-                  {/* CLOSE */}
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-
-                      closeContentModal();
-                    }}
-                    className="
-                      w-9
-                      h-9
-                      rounded-full
-                      bg-gray-200
-                      hover:bg-gray-300
-                      flex
-                      items-center
-                      justify-center
-                      text-gray-700
-                      text-lg
-                    "
-                    title="Close"
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-
-              {/* =================================================
-                  MODAL CONTENT
-              ================================================== */}
-
-              <div
-                className="
-                  overflow-y-auto
-                  scrollbar
-                  scrollbar-thumb-gray-200
-                  scrollbar-track-transparent
-                  scrollbar-thin
-                  p-5
-                "
-              >
-                {/* FULL TEXT */}
-
-                {selectedReel.content && (
-                  <div
-                    className="
-                      mb-5
-                      text-sm
-                      leading-6
-                      whitespace-pre-wrap
-                      break-words
-                    "
-                  >
+            const result =
+                await FileSystem.downloadAsync(
+                    downloadUrl,
+                    fileUri,
                     {
-                      selectedReel.content
+                        headers: authToken
+                            ? {
+                                Authorization: `Bearer ${authToken}`,
+                            }
+                            : {},
                     }
-                  </div>
+                );
+
+            if (result.status !== 200) {
+                throw new Error("Video download failed");
+            }
+
+            await saveToGallery(result.uri);
+
+            Alert.alert(
+                "Download complete",
+                "Video saved to your gallery."
+            );
+        } catch (error) {
+            console.error("Video download error:", error);
+
+            Alert.alert(
+                "Download failed",
+                "Unable to download this video. Please try again."
+            );
+        } finally {
+            setVideoDownloadLoading(false);
+        }
+    };
+
+    // ========================================================
+    // DOWNLOAD SINGLE IMAGE
+    // ========================================================
+
+    const downloadSingleImage = async (img) => {
+        if (!img?.id) return;
+
+        try {
+            setProgressMap((prev) => ({
+                ...prev,
+                [img.id]: 0,
+            }));
+
+            const authToken =
+                token || await AsyncStorage.getItem("token");
+
+            const downloadUrl =
+                `${API_URL}/api/download/image/${img.id}`;
+
+            const filename =
+                img.path?.split("/").pop() || `image-${img.id}.jpg`;
+
+            const fileUri =
+                `${FileSystem.documentDirectory}${filename}`;
+
+            const result =
+                await FileSystem.downloadAsync(
+                    downloadUrl,
+                    fileUri,
+                    {
+                        headers: authToken
+                            ? {
+                                Authorization: `Bearer ${authToken}`,
+                            }
+                            : {},
+                    }
+                );
+
+            if (result.status !== 200) {
+                throw new Error("Image download failed");
+            }
+
+            await saveToGallery(result.uri);
+
+            setProgressMap((prev) => ({
+                ...prev,
+                [img.id]: 100,
+            }));
+
+            Alert.alert(
+                "Download complete",
+                "Image saved to your gallery."
+            );
+        } catch (error) {
+            console.error("Image download error:", error);
+
+            Alert.alert(
+                "Download failed",
+                "Unable to download this image."
+            );
+
+            setProgressMap((prev) => ({
+                ...prev,
+                [img.id]: 0,
+            }));
+        }
+    };
+
+    // ========================================================
+    // IMAGE PICKER MODAL
+    // ========================================================
+
+    const openImagePicker = () => {
+        setShowImagePicker(true);
+    };
+
+    const closeImagePicker = () => {
+        setShowImagePicker(false);
+    };
+
+    const imagesForDownload = selectedReel
+        ? selectedImages
+        : imageMedia;
+
+    // ========================================================
+    // VIDEO MODAL
+    // ========================================================
+
+    const videoUrl = selectedReel?.id
+        ? `${API_URL}/api/video/stream/${selectedReel.id}`
+        : null;
+
+    return (
+        <>
+            {/* =================================================
+                LIBRARY CARD
+            ================================================== */}
+
+            <TouchableOpacity
+                activeOpacity={0.95}
+                onPress={handlePostClick}
+                className="bg-white dark:bg-gray-900 border border-blue-500 relative p-2 min-h-64"
+            >
+                {/* USER HEADER */}
+
+                <View className="flex-row items-center gap-2 pr-28">
+                    <TouchableOpacity
+                        onPress={() => openProfile(post.user?.id)}
+                        className="w-12 h-12 rounded-full bg-black items-center justify-center"
+                    >
+                        <Text className="text-white text-2xl font-bold">
+                            {post.user?.first_name?.[0] || "U"}
+                        </Text>
+                    </TouchableOpacity>
+
+                    <View className="flex-1">
+                        <TouchableOpacity
+                            onPress={() => openProfile(post.user?.id)}
+                        >
+                            <Text className="font-semibold text-gray-900 dark:text-white">
+                                {post.user?.first_name}{" "}
+                                {post.user?.last_name}
+                            </Text>
+                        </TouchableOpacity>
+
+                        <Text className="text-xs text-gray-500 dark:text-gray-400">
+                            {post.created_at
+                                ? new Date(post.created_at).toLocaleString()
+                                : ""}
+                        </Text>
+                    </View>
+                </View>
+
+                {/* CONTENT */}
+
+                {!!post.content && (
+                    <View className="px-3 pt-2 pb-2">
+                        <Text className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                            {shouldShowMore ? shortText : text}
+                        </Text>
+
+                        {shouldShowMore && (
+                            <TouchableOpacity
+                                onPress={handlePostClick}
+                            >
+                                <Text className="text-blue-600 font-bold text-xs mt-1">
+                                    See more
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 )}
 
-                {/* IMAGES */}
+                {/* MEDIA */}
 
-                {selectedReel.media?.some(
-                  (item) =>
-                    item.type ===
-                    "image"
-                ) && (
-                  <div className="mb-5">
-                    <ImageGridLibraryPreview
-                      media={selectedReel.media.filter(
-                        (item) =>
-                          item.type ===
-                          "image"
-                      )}
-                      postId={
-                        selectedReel.id
-                      }
-                    />
-                  </div>
-                )}
-
-                {/* =================================================
-                    VIDEO
-                ================================================== */}
-
-                {selectedReel.media?.some(
-                  (item) =>
-                    item.type ===
-                    "video"
-                ) && (
-                  <div
-                    ref={
-                      reelContainerRef
-                    }
-                    className="
-                      relative
-                      w-full
-                      bg-black
-                      rounded-xl
-                      overflow-hidden
-                      select-none
-                    "
-                    onMouseMove={
-                      handleVideoMouseMove
-                    }
-                  >
-                    {/* VIDEO */}
-
-                    <video
-                      ref={
-                        reelVideoRef
-                      }
-                      src={`http://127.0.0.1:8000/api/video/stream/${selectedReel.id}`}
-                      className="
-                        w-full
-                        max-h-[65vh]
-                        object-contain
-                        bg-black
-                        cursor-pointer
-                      "
-                      playsInline
-                      autoPlay
-                      muted={
-                        videoMuted
-                      }
-                      preload="auto"
-                      onClick={
-                        handleVideoClick
-                      }
-                      onLoadedMetadata={
-                        handleVideoLoadedMetadata
-                      }
-                      onCanPlay={
-                        handleVideoCanPlay
-                      }
-                      onPlaying={
-                        handleVideoPlaying
-                      }
-                      onWaiting={
-                        handleVideoWaiting
-                      }
-                      onPause={
-                        handleVideoPause
-                      }
-                      onTimeUpdate={
-                        handleVideoTimeUpdate
-                      }
-                      onEnded={
-                        handleVideoEnded
-                      }
-                    />
-
-                    {/* =================================================
-                        LOADING
-                    ================================================== */}
-
-                    {videoLoading && (
-                      <div
-                        className="
-                          absolute
-                          inset-0
-                          flex
-                          items-center
-                          justify-center
-                          pointer-events-none
-                        "
-                      >
-                        <Loader2
-                          className="
-                            w-10
-                            h-10
-                            text-white
-                            animate-spin
-                          "
+                <View className="px-1">
+                    {hasImage && (
+                        <ImageGridLibrary
+                            media={imageMedia}
+                            postId={post.id}
                         />
-                      </div>
                     )}
 
-                    {/* =================================================
-                        VIDEO CONTROLS
-                    ================================================== */}
-
-                    <div
-                      className={`
-                        absolute
-                        inset-0
-                        pointer-events-none
-                        transition-opacity
-                        duration-200
-                        ${
-                          showVideoControls
-                            ? "opacity-100"
-                            : "opacity-0"
-                        }
-                      `}
-                    >
-                      {/* =================================================
-                          TOP CONTROLS
-                      ================================================== */}
-
-                      <div
-                        className="
-                          absolute
-                          top-0
-                          left-0
-                          right-0
-                          p-3
-                          flex
-                          items-center
-                          justify-between
-                          bg-gradient-to-b
-                          from-black/70
-                          to-transparent
-                          pointer-events-auto
-                        "
-                      >
-                        {/* VOLUME */}
-
-                        <div
-                          className="
-                            flex
-                            items-center
-                            gap-2
-                          "
-                          onClick={(e) =>
-                            e.stopPropagation()
-                          }
+                    {media[0]?.type === "video" && (
+                        <TouchableOpacity
+                            activeOpacity={0.9}
+                            onPress={handlePostClick}
                         >
-                          <button
-                            type="button"
-                            onClick={
-                              toggleVideoMute
-                            }
-                            className="
-                              w-9
-                              h-9
-                              rounded-full
-                              bg-black/50
-                              text-white
-                              flex
-                              items-center
-                              justify-center
-                              hover:bg-black/70
-                            "
-                            title={
-                              videoMuted
-                                ? "Unmute"
-                                : "Mute"
-                            }
-                          >
-                            {videoMuted ? (
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                className="w-5 h-5"
-                              >
-                                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-                                <path d="m23 9-6 6" />
-                                <path d="m17 9 6 6" />
-                              </svg>
-                            ) : (
-                              <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                className="w-5 h-5"
-                              >
-                                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-                                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-                                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-                              </svg>
-                            )}
-                          </button>
-
-                          {/* VOLUME RANGE */}
-
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.01"
-                            value={
-                              videoMuted
-                                ? 0
-                                : videoVolume
-                            }
-                            onChange={
-                              handleVideoVolume
-                            }
-                            className="
-                              w-24
-                              h-1
-                              cursor-pointer
-                              accent-white
-                            "
-                          />
-                        </div>
-
-                        {/* RIGHT */}
-
-                        <div className="flex items-center gap-2">
-                          {/* SPEED */}
-
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-
-                                setShowVideoSpeed(
-                                  (prev) =>
-                                    !prev
-                                );
-
-                                showControls();
-                              }}
-                              className="
-                                h-9
-                                px-3
-                                rounded-full
-                                bg-black/50
-                                text-white
-                                text-xs
-                                font-semibold
-                                hover:bg-black/70
-                              "
-                            >
-                              {videoSpeed}x
-                            </button>
-
-                            {showVideoSpeed && (
-                              <div
-                                className="
-                                  absolute
-                                  right-0
-                                  top-11
-                                  bg-black/90
-                                  rounded-lg
-                                  p-3
-                                  w-36
-                                "
-                                onClick={(e) =>
-                                  e.stopPropagation()
-                                }
-                              >
-                                <p className="text-white text-xs mb-2">
-                                  Speed
-                                </p>
-
-                                <input
-                                  type="range"
-                                  min="0.25"
-                                  max="2"
-                                  step="0.25"
-                                  value={
-                                    videoSpeed
-                                  }
-                                  onChange={
-                                    handleVideoSpeed
-                                  }
-                                  className="
-                                    w-full
-                                    h-1
-                                    accent-white
-                                  "
+                            <View className="h-40 bg-black rounded-lg items-center justify-center">
+                                <Ionicons
+                                    name="play-circle"
+                                    size={55}
+                                    color="#fff"
                                 />
+                                <Text className="text-white text-xs mt-1">
+                                    Play video
+                                </Text>
+                            </View>
+                        </TouchableOpacity>
+                    )}
+                </View>
 
-                                <div className="flex justify-between text-[10px] text-gray-300 mt-1">
-                                  <span>
-                                    0.25x
-                                  </span>
+                {/* CARD ACTIONS */}
 
-                                  <span>
-                                    1x
-                                  </span>
+                <View className="absolute top-2 right-2 flex-row items-center gap-2">
 
-                                  <span>
-                                    2x
-                                  </span>
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                    {/* VIEW */}
 
-                          {/* FULLSCREEN */}
-
-                          <button
-                            type="button"
-                            onClick={
-                              handleVideoFullscreen
-                            }
-                            className="
-                              w-9
-                              h-9
-                              rounded-full
-                              bg-black/50
-                              text-white
-                              flex
-                              items-center
-                              justify-center
-                              hover:bg-black/70
-                            "
-                            title="Fullscreen"
-                          >
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2"
-                              className="w-5 h-5"
-                            >
-                              <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-                              <path d="M16 3h3a2 2 0 0 1 2 2v3" />
-                              <path d="M8 21H5a2 2 0 0 1-2-2v-3" />
-                              <path d="M16 21h3a2 2 0 0 1 2-2v-3" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* =================================================
-                          CENTER PLAY / PAUSE
-                      ================================================== */}
-
-                      <div
-                        className="
-                          absolute
-                          inset-0
-                          flex
-                          items-center
-                          justify-center
-                          pointer-events-auto
-                        "
-                        onClick={
-                          handleVideoClick
-                        }
-                      >
-                        <button
-                          type="button"
-                          className="
-                            w-16
-                            h-16
-                            rounded-full
-                            bg-black/50
-                            text-white
-                            flex
-                            items-center
-                            justify-center
-                            hover:bg-black/70
-                            transition
-                          "
-                        >
-                          {videoPlaying ? (
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              fill="currentColor"
-                              className="w-8 h-8"
-                            >
-                              <rect
-                                x="6"
-                                y="4"
-                                width="4"
-                                height="16"
-                                rx="1"
-                              />
-
-                              <rect
-                                x="14"
-                                y="4"
-                                width="4"
-                                height="16"
-                                rx="1"
-                              />
-                            </svg>
-                          ) : (
-                            <svg
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 24 24"
-                              fill="currentColor"
-                              className="w-8 h-8 ml-1"
-                            >
-                              <path d="M8 5v14l11-7z" />
-                            </svg>
-                          )}
-                        </button>
-                      </div>
-
-                      {/* =================================================
-                          BOTTOM CONTROLS
-                      ================================================== */}
-
-                      <div
-                        className="
-                          absolute
-                          bottom-0
-                          left-0
-                          right-0
-                          p-3
-                          bg-gradient-to-t
-                          from-black/80
-                          to-transparent
-                          pointer-events-auto
-                        "
-                        onClick={(e) =>
-                          e.stopPropagation()
-                        }
-                      >
-                        {/* SEEK */}
-
-                        <input
-                          type="range"
-                          min="0"
-                          max={
-                            videoDuration ||
-                            0
-                          }
-                          step="0.01"
-                          value={Math.min(
-                            videoCurrentTime,
-                            videoDuration ||
-                              0
-                          )}
-                          onChange={
-                            handleVideoSeek
-                          }
-                          className="
-                            w-full
-                            h-1
-                            cursor-pointer
-                            accent-white
-                            block
-                          "
+                    <TouchableOpacity
+                        onPress={handleViewPost}
+                        className="flex-row items-center gap-1 bg-gray-200 px-2 py-1 rounded-lg"
+                    >
+                        <Ionicons
+                            name="eye-outline"
+                            size={16}
+                            color="#111"
                         />
 
-                        {/* TIME */}
+                        <Text className="text-xs text-black">
+                            {post.views || 0}
+                        </Text>
+                    </TouchableOpacity>
 
-                        <div className="flex justify-between mt-2">
-                          <span className="text-white text-xs">
-                            {formatVideoTime(
-                              videoCurrentTime
+                    {/* DELETE */}
+
+                    <TouchableOpacity
+                        onPress={handleCardDelete}
+                        disabled={deleteLoading === post.id}
+                        className="p-2 rounded-lg bg-gray-100"
+                    >
+                        {deleteLoading === post.id ? (
+                            <ActivityIndicator
+                                size="small"
+                                color="#dc2626"
+                            />
+                        ) : (
+                            <Ionicons
+                                name="trash-outline"
+                                size={18}
+                                color="#dc2626"
+                            />
+                        )}
+                    </TouchableOpacity>
+
+                    {/* VIDEO DOWNLOAD */}
+
+                    {hasVideo && (
+                        <TouchableOpacity
+                            onPress={() => handleDownloadVideo(post)}
+                            disabled={
+                                downloading === post.id ||
+                                videoDownloadLoading
+                            }
+                            className="p-2 rounded-lg bg-gray-100"
+                        >
+                            {downloading === post.id ||
+                            videoDownloadLoading ? (
+                                <ActivityIndicator
+                                    size="small"
+                                    color="#2563eb"
+                                />
+                            ) : (
+                                <Ionicons
+                                    name="download-outline"
+                                    size={18}
+                                    color="#2563eb"
+                                />
                             )}
-                          </span>
+                        </TouchableOpacity>
+                    )}
 
-                          <span className="text-white text-xs">
-                            {formatVideoTime(
-                              videoDuration
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
+                    {/* IMAGE DOWNLOAD */}
 
-              {/* =================================================
-                  MODAL FOOTER
-              ================================================== */}
+                    {hasImage && (
+                        <TouchableOpacity
+                            onPress={openImagePicker}
+                            className="p-2 rounded-lg bg-gray-100"
+                        >
+                            <Ionicons
+                                name="download-outline"
+                                size={18}
+                                color="#2563eb"
+                            />
+                        </TouchableOpacity>
+                    )}
+                </View>
+            </TouchableOpacity>
 
-              <div
-                className="
-                  border-t
-                  px-5
-                  py-3
-                  flex
-                  justify-end
-                  flex-shrink-0
-                "
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
+            {/* =================================================
+                REEL / IMAGE / TEXT CONTENT MODAL
+            ================================================== */}
 
-                    closeContentModal();
-                  }}
-                  className="
-                    px-5
-                    py-2
-                    bg-blue-600
-                    hover:bg-blue-700
-                    text-white
-                    rounded-lg
-                    font-semibold
-                  "
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-      {/* =====================================================
-          IMAGE DOWNLOAD MODAL
-      ====================================================== */}
-
-      {showImagePicker && (
-        <div
-          className="
-            fixed
-            inset-0
-            bg-black/70
-            z-[10000]
-            flex
-            items-center
-            justify-center
-            p-4
-          "
-          onClick={
-            closeImagePicker
-          }
-        >
-          <div
-            className="
-              bg-white
-              relative
-              rounded-lg
-              p-4
-              w-80
-              max-h-[80vh]
-              overflow-y-auto
-            "
-            onClick={(e) =>
-              e.stopPropagation()
-            }
-          >
-            {/* CLOSE */}
-
-            <button
-              type="button"
-              onClick={
-                closeImagePicker
-              }
-              className="
-                absolute
-                right-3
-                top-4
-                text-black
-                rounded-full
-                hover:text-gray-700
-                hover:bg-gray-50
-                bg-gray-100
-                transition
-                w-6
-                h-6
-                flex
-                items-center
-                justify-center
-              "
+            <Modal
+                visible={showContentModal && !!selectedReel}
+                animationType="slide"
+                onRequestClose={closeContentModal}
+                statusBarTranslucent
             >
-              ✕
-            </button>
+                <View className="flex-1 bg-white dark:bg-gray-950">
 
-            <h2 className="font-bold mb-3 text-black">
-              Select image to download
-            </h2>
+                    {/* MODAL HEADER */}
 
-            {post.media?.some(
-              (item) =>
-                item.type ===
-                "image"
-            ) && (
-              <div
-                className="
-                  flex
-                  items-center
-                  gap-3
-                  mb-3
-                  cursor-pointer
-                  hover:bg-gray-100
-                  p-2
-                  rounded
-                "
-              >
-                <DownloadImageFlex
-                  downloadSingleImage={
-                    downloadSingleImage
-                  }
-                  progressMap={
-                    progressMap
-                  }
-                  media={post.media.filter(
-                    (item) =>
-                      item.type ===
-                      "image"
-                  )}
-                />
-              </div>
+                    <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-800">
+
+                        <View className="flex-row items-center gap-3 flex-1">
+                            <TouchableOpacity
+                                onPress={() =>
+                                    openProfile(selectedReel?.user?.id)
+                                }
+                                className="w-10 h-10 rounded-full bg-black items-center justify-center"
+                            >
+                                <Text className="text-white text-lg font-bold">
+                                    {selectedReel?.user?.first_name?.[0] || "U"}
+                                </Text>
+                            </TouchableOpacity>
+
+                            <View className="flex-1">
+                                <Text className="font-bold text-gray-900 dark:text-white">
+                                    {selectedReel?.user?.first_name}{" "}
+                                    {selectedReel?.user?.last_name}
+                                </Text>
+
+                                <Text className="text-xs text-gray-500">
+                                    {selectedReel?.created_at
+                                        ? new Date(
+                                            selectedReel.created_at
+                                        ).toLocaleString()
+                                        : ""}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View className="flex-row items-center gap-3">
+
+                            <TouchableOpacity
+                                onPress={handleModalView}
+                                className="items-center"
+                            >
+                                <Ionicons
+                                    name="eye-outline"
+                                    size={21}
+                                    color="#6b7280"
+                                />
+                                <Text className="text-[10px] text-gray-500">
+                                    {selectedReel?.views || 0}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {selectedHasVideo && (
+                                <TouchableOpacity
+                                    onPress={() =>
+                                        handleDownloadVideo(selectedReel)
+                                    }
+                                >
+                                    {videoDownloadLoading ? (
+                                        <ActivityIndicator color="#2563eb" />
+                                    ) : (
+                                        <Ionicons
+                                            name="download-outline"
+                                            size={22}
+                                            color="#2563eb"
+                                        />
+                                    )}
+                                </TouchableOpacity>
+                            )}
+
+                            {selectedHasImage && (
+                                <TouchableOpacity
+                                    onPress={openImagePicker}
+                                >
+                                    <Ionicons
+                                        name="images-outline"
+                                        size={22}
+                                        color="#2563eb"
+                                    />
+                                </TouchableOpacity>
+                            )}
+
+                            <TouchableOpacity
+                                onPress={handleModalDelete}
+                                disabled={
+                                    deleteLoading === selectedReel?.id
+                                }
+                            >
+                                {deleteLoading === selectedReel?.id ? (
+                                    <ActivityIndicator color="#dc2626" />
+                                ) : (
+                                    <Ionicons
+                                        name="trash-outline"
+                                        size={22}
+                                        color="#dc2626"
+                                    />
+                                )}
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                onPress={closeContentModal}
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={27}
+                                    color="#6b7280"
+                                />
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    {/* MODAL BODY */}
+
+                    <ScrollView
+                        className="flex-1"
+                        contentContainerStyle={{
+                            padding: 16,
+                            paddingBottom: 30,
+                        }}
+                    >
+                        {!!selectedReel?.content && (
+                            <Text className="text-sm leading-6 text-gray-900 dark:text-gray-100 mb-5">
+                                {selectedReel.content}
+                            </Text>
+                        )}
+
+                        {/* IMAGES */}
+
+                        {selectedHasImage && (
+                            <View className="mb-5">
+                                <ImageGridLibraryPreview
+                                    media={selectedImages}
+                                    postId={selectedReel.id}
+                                />
+                            </View>
+                        )}
+
+                        {/* VIDEO */}
+
+                        {selectedHasVideo && (
+                            <LibraryVideoPlayer
+                                key={selectedReel.id}
+                                videoUrl={videoUrl}
+                                token={token}
+                                onStateChange={(state) => {
+                                    setVideoPlaying(state.playing);
+                                    setVideoLoading(state.loading);
+                                    setVideoCurrentTime(state.currentTime);
+                                    setVideoDuration(state.duration);
+                                }}
+                            />
+                        )}
+                    </ScrollView>
+
+                    {/* FOOTER */}
+
+                    <View className="border-t border-gray-200 dark:border-gray-800 p-3 items-end">
+                        <TouchableOpacity
+                            onPress={closeContentModal}
+                            className="bg-blue-600 px-6 py-3 rounded-lg"
+                        >
+                            <Text className="text-white font-semibold">
+                                Close
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* =================================================
+                IMAGE DOWNLOAD MODAL
+            ================================================== */}
+
+            <Modal
+                visible={showImagePicker}
+                transparent
+                animationType="fade"
+                onRequestClose={closeImagePicker}
+            >
+                <View className="flex-1 bg-black/70 justify-center items-center px-5">
+                    <View className="bg-white w-full max-w-md rounded-xl p-4 max-h-[80%]">
+
+                        <View className="flex-row items-center justify-between mb-4">
+                            <Text className="font-bold text-black text-base">
+                                Select image to download
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={closeImagePicker}
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={25}
+                                    color="#111"
+                                />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView>
+                            {imagesForDownload.length > 0 ? (
+                                <DownloadImageFlex
+                                    downloadSingleImage={downloadSingleImage}
+                                    progressMap={progressMap}
+                                    media={imagesForDownload}
+                                />
+                            ) : (
+                                <Text className="text-gray-500 text-center py-5">
+                                    No images available.
+                                </Text>
+                            )}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
+        </>
+    );
+}
+
+// ============================================================
+// NATIVE VIDEO PLAYER
+// ============================================================
+
+function LibraryVideoPlayer({
+    videoUrl,
+    token,
+    onStateChange,
+}) {
+    const [playing, setPlaying] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [muted, setMuted] = useState(true);
+    const [volume, setVolume] = useState(1);
+    const [speed, setSpeed] = useState(1);
+    const [duration, setDuration] = useState(0);
+    const [currentTime, setCurrentTime] = useState(0);
+    const [showSpeedOptions, setShowSpeedOptions] = useState(false);
+
+    const player = useVideoPlayer(null, (videoPlayer) => {
+        videoPlayer.loop = false;
+        videoPlayer.muted = true;
+        videoPlayer.volume = 1;
+        videoPlayer.playbackRate = 1;
+    });
+
+    useEffect(() => {
+        if (!videoUrl) return;
+
+        let mounted = true;
+
+        const loadVideo = async () => {
+            try {
+                setLoading(true);
+
+                player.replace({
+                    uri: videoUrl,
+                    headers: token
+                        ? {
+                            Authorization: `Bearer ${token}`,
+                        }
+                        : {},
+                });
+
+                player.muted = true;
+                player.volume = 1;
+                player.playbackRate = 1;
+
+                player.play();
+            } catch (error) {
+                console.error("Video loading error:", error);
+
+                if (mounted) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        loadVideo();
+
+        return () => {
+            mounted = false;
+
+            try {
+                player.pause();
+            } catch {}
+        };
+    }, [videoUrl, token, player]);
+
+    useEffect(() => {
+        const statusSubscription = player.addListener(
+            "statusChange",
+            (event) => {
+                if (event.status === "readyToPlay") {
+                    setLoading(false);
+                    setDuration(player.duration || 0);
+                } else if (event.status === "loading") {
+                    setLoading(true);
+                } else if (event.status === "error") {
+                    setLoading(false);
+                    Alert.alert(
+                        "Video error",
+                        "Unable to play this video."
+                    );
+                }
+            }
+        );
+
+        const timeSubscription = player.addListener(
+            "timeUpdate",
+            (event) => {
+                const time = event.currentTime || 0;
+                const total = player.duration || 0;
+
+                setCurrentTime(time);
+                setDuration(total);
+            }
+        );
+
+        const playingSubscription = player.addListener(
+            "playingChange",
+            (event) => {
+                setPlaying(event.isPlaying);
+            }
+        );
+
+        return () => {
+            statusSubscription.remove();
+            timeSubscription.remove();
+            playingSubscription.remove();
+        };
+    }, [player]);
+
+    useEffect(() => {
+        onStateChange?.({
+            playing,
+            loading,
+            currentTime,
+            duration,
+        });
+    }, [
+        playing,
+        loading,
+        currentTime,
+        duration,
+        onStateChange,
+    ]);
+
+    const togglePlay = () => {
+        if (playing) {
+            player.pause();
+        } else {
+            player.play();
+        }
+    };
+
+    const toggleMute = () => {
+        const nextMuted = !muted;
+
+        setMuted(nextMuted);
+        player.muted = nextMuted;
+
+        if (!nextMuted && volume === 0) {
+            setVolume(1);
+            player.volume = 1;
+        }
+    };
+
+    const changeVolume = (value) => {
+        setVolume(value);
+
+        player.volume = value;
+        player.muted = value === 0;
+
+        setMuted(value === 0);
+    };
+
+    const changeSpeed = (value) => {
+        setSpeed(value);
+        player.playbackRate = value;
+        setShowSpeedOptions(false);
+    };
+
+    const seekVideo = (value) => {
+        setCurrentTime(value);
+        player.currentTime = value;
+    };
+
+    return (
+        <View className="w-full bg-black rounded-xl overflow-hidden">
+
+            <VideoView
+                player={player}
+                style={{
+                    width: "100%",
+                    height: 320,
+                    backgroundColor: "#000",
+                }}
+                contentFit="contain"
+                nativeControls={false}
+                allowsFullscreen
+                allowsPictureInPicture
+            />
+
+            {/* LOADING */}
+
+            {loading && (
+                <View className="absolute inset-0 items-center justify-center">
+                    <ActivityIndicator
+                        size="large"
+                        color="#fff"
+                    />
+                </View>
             )}
-          </div>
-        </div>
-      )}
-    </>
-  );
+
+            {/* CENTER PLAY / PAUSE */}
+
+            <TouchableOpacity
+                onPress={togglePlay}
+                className="absolute self-center top-[42%] w-14 h-14 rounded-full bg-black/60 items-center justify-center"
+            >
+                <Ionicons
+                    name={playing ? "pause" : "play"}
+                    size={30}
+                    color="#fff"
+                />
+            </TouchableOpacity>
+
+            {/* TOP CONTROLS */}
+
+            <View className="absolute top-3 left-3 right-3 flex-row justify-between items-center">
+
+                <TouchableOpacity
+                    onPress={toggleMute}
+                    className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                >
+                    <Ionicons
+                        name={muted ? "volume-mute" : "volume-high"}
+                        size={21}
+                        color="#fff"
+                    />
+                </TouchableOpacity>
+
+                <View className="flex-row items-center gap-2">
+                    <TouchableOpacity
+                        onPress={() =>
+                            setShowSpeedOptions((prev) => !prev)
+                        }
+                        className="bg-black/60 rounded-full px-3 py-2"
+                    >
+                        <Text className="text-white text-xs font-bold">
+                            {speed}x
+                        </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                        onPress={() => {
+                            player.enterFullscreen();
+                        }}
+                        className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                    >
+                        <Ionicons
+                            name="expand"
+                            size={20}
+                            color="#fff"
+                        />
+                    </TouchableOpacity>
+                </View>
+            </View>
+
+            {/* SPEED OPTIONS */}
+
+            {showSpeedOptions && (
+                <View className="absolute top-16 right-3 bg-black/90 rounded-lg p-3 z-20">
+                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map((value) => (
+                        <TouchableOpacity
+                            key={value}
+                            onPress={() => changeSpeed(value)}
+                            className="py-2 px-3"
+                        >
+                            <Text
+                                className={`text-sm ${
+                                    speed === value
+                                        ? "text-blue-400 font-bold"
+                                        : "text-white"
+                                }`}
+                            >
+                                {value}x
+                            </Text>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+            )}
+
+            {/* BOTTOM CONTROLS */}
+
+            <View className="px-3 pt-2 pb-3 bg-black/80">
+
+                {/* SEEK */}
+
+                <Slider
+                    minimumValue={0}
+                    maximumValue={Math.max(duration, 1)}
+                    value={Math.min(currentTime, duration || 0)}
+                    onSlidingComplete={seekVideo}
+                    minimumTrackTintColor="#fff"
+                    maximumTrackTintColor="#777"
+                    thumbTintColor="#fff"
+                />
+
+                <View className="flex-row justify-between">
+                    <Text className="text-white text-xs">
+                        {formatVideoTime(currentTime)}
+                    </Text>
+
+                    <Text className="text-white text-xs">
+                        {formatVideoTime(duration)}
+                    </Text>
+                </View>
+
+                {/* VOLUME */}
+
+                <View className="flex-row items-center gap-2 mt-2">
+                    <Ionicons
+                        name="volume-low"
+                        size={17}
+                        color="#fff"
+                    />
+
+                    <Slider
+                        style={{ flex: 1, height: 30 }}
+                        minimumValue={0}
+                        maximumValue={1}
+                        value={muted ? 0 : volume}
+                        onValueChange={changeVolume}
+                        minimumTrackTintColor="#fff"
+                        maximumTrackTintColor="#777"
+                        thumbTintColor="#fff"
+                    />
+
+                    <Ionicons
+                        name="volume-high"
+                        size={17}
+                        color="#fff"
+                    />
+                </View>
+            </View>
+        </View>
+    );
 }

@@ -1,144 +1,200 @@
-import { useState } from "react";
-import { Loader2, Star } from "lucide-react";
-import { toast } from "react-toastify";
+
+import React, { useState } from "react";
+
+import {
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    ActivityIndicator,
+    Alert,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
 
 export default function SubmitTeacherReview({
-  teacher,
-  onClose,
-  onSuccess, review, setReview, rating, setRating
+    teacher,
+    onClose,
+    onSuccess,
+    review,
+    setReview,
+    rating,
+    setRating,
 }) {
-  const [hover, setHover] = useState(0);
-  const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(false);
 
-  const submitReview = async () => {
-    if (!rating) {
-      toast.error("Please select a star rating.");
-      return;
-    }
+    const submitReview = async () => {
+        if (!rating) {
+            Alert.alert(
+                "Rating Required",
+                "Please select a star rating."
+            );
+            return;
+        }
 
-    try {
-      setLoading(true);
+        try {
+            setLoading(true);
 
-      await api.post("/api/teacher/review", {
-        teacher_id: teacher.teacher_id,
-        rating,
-        review,
-      });
+            await api.post("/api/teacher/review", {
+                teacher_id: teacher.teacher_id,
+                rating,
+                review,
+            });
 
-      toast.success("Review submitted successfully.");
+            Alert.alert(
+                "Success",
+                "Review submitted successfully."
+            );
 
-      onSuccess?.();
-      onClose?.();
+            onSuccess?.();
+            onClose?.();
 
-    } catch (err) {
-      toast.error(
-        err.response?.data?.message ||
-          "Unable to submit review."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+        } catch (err) {
+            Alert.alert(
+                "Error",
+                err.response?.data?.message ||
+                    "Unable to submit review."
+            );
+        } finally {
+            setLoading(false);
+        }
+    };
 
-  return (
-    <div className="max-w-lg w-full bg-white rounded-2xl shadow-xl p-6 text-black ">
+    const ratingLabel = {
+        1: "Poor",
+        2: "Fair",
+        3: "Good",
+        4: "Very Good",
+        5: "Excellent",
+    };
 
-      <h2 className="text-2xl font-bold text-center">
-        Rate Your Teacher
-      </h2>
+    const firstName = teacher?.first_name || "";
+    const lastName = teacher?.last_name || "";
 
-      <p className="text-center text-gray-500 mt-1">
-        Your feedback helps other students.
-      </p>
+    return (
+        <View className="w-full bg-white rounded-2xl p-6">
 
-      <div className="flex items-center justify-center gap-4 mt-8">
+            {/* HEADER */}
+            <Text className="text-2xl font-bold text-center text-gray-900">
+                Rate Your Teacher
+            </Text>
 
-        <div className="w-14 h-14 rounded-full bg-blue-600 text-white flex items-center justify-center text-xl font-bold">
-          {teacher.first_name.charAt(0)}
-        </div>
+            <Text className="text-center text-gray-500 mt-1">
+                Your feedback helps other students.
+            </Text>
 
-        <div>
-          <h3 className="font-bold text-lg">
-            {teacher.first_name} {teacher.last_name}
-          </h3>
+            {/* TEACHER PROFILE */}
+            <View className="flex-row items-center justify-center gap-4 mt-8">
 
-          <p className="text-gray-500 text-sm">
-            {teacher.coursetitle_name}
-          </p>
-        </div>
+                <View className="w-14 h-14 rounded-full bg-blue-600 items-center justify-center">
+                    <Text className="text-white text-xl font-bold">
+                        {firstName.charAt(0).toUpperCase() || "?"}
+                    </Text>
+                </View>
 
-      </div>
+                <View className="flex-1">
+                    <Text className="font-bold text-lg text-gray-900">
+                        {firstName} {lastName}
+                    </Text>
 
-      <div className="flex justify-center gap-2 mt-8">
+                    <Text className="text-gray-500 text-sm">
+                        {teacher?.coursetitle_name || ""}
+                    </Text>
+                </View>
 
-        {[1,2,3,4,5].map((star)=>(
-          <Star
-            key={star}
-            size={38}
-            className={`cursor-pointer transition-all duration-200 ${
-              star <= (hover || rating)
-                ? "fill-yellow-400 text-yellow-400 scale-110"
-                : "text-gray-300"
-            }`}
-            onMouseEnter={()=>setHover(star)}
-            onMouseLeave={()=>setHover(0)}
-            onClick={()=>setRating(star)}
-          />
-        ))}
+            </View>
 
-      </div>
+            {/* STAR RATING */}
+            <View className="flex-row justify-center items-center gap-3 mt-8">
 
-      <div className="text-center mt-2 font-semibold text-gray-600">
+                {[1, 2, 3, 4, 5].map((star) => (
+                    <TouchableOpacity
+                        key={star}
+                        activeOpacity={0.7}
+                        onPress={() => setRating(star)}
+                        disabled={loading}
+                    >
+                        <Ionicons
+                            name={
+                                star <= rating
+                                    ? "star"
+                                    : "star-outline"
+                            }
+                            size={38}
+                            color={
+                                star <= rating
+                                    ? "#FACC15"
+                                    : "#D1D5DB"
+                            }
+                        />
+                    </TouchableOpacity>
+                ))}
 
-        {rating === 1 && "Poor"}
+            </View>
 
-        {rating === 2 && "Fair"}
+            {/* RATING LABEL */}
+            <Text className="text-center mt-3 font-semibold text-gray-600">
+                {ratingLabel[rating] || "Select your rating"}
+            </Text>
 
-        {rating === 3 && "Good"}
+            {/* REVIEW INPUT */}
+            <TextInput
+                value={review}
+                onChangeText={setReview}
+                multiline
+                numberOfLines={5}
+                maxLength={1000}
+                editable={!loading}
+                textAlignVertical="top"
+                placeholder="Tell other students about your learning experience..."
+                placeholderTextColor="#9CA3AF"
+                className="w-full min-h-32 border border-gray-300 rounded-xl text-sm text-black px-4 py-4 mt-6"
+            />
 
-        {rating === 4 && "Very Good"}
+            {/* CHARACTER COUNT */}
+            <Text className="text-right text-xs text-gray-400 mt-2">
+                {review?.length || 0}/1000
+            </Text>
 
-        {rating === 5 && "Excellent"}
+            {/* ACTION BUTTONS */}
+            <View className="flex-row gap-3 mt-8">
 
-      </div>
+                <TouchableOpacity
+                    onPress={onClose}
+                    disabled={loading}
+                    className="flex-1 py-3 rounded-xl border border-gray-300 items-center justify-center"
+                >
+                    <Text className="font-semibold text-gray-800">
+                        Cancel
+                    </Text>
+                </TouchableOpacity>
 
-      <textarea
-        value={review}
-        onChange={(e)=>setReview(e.target.value)}
-        rows={5}
-        maxLength={1000}
-        placeholder="Tell other students about your learning experience..."
-        className="w-full border rounded-xl text-sm text-black p-4 mt-6 resize-none focus:ring-2 
-         scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent focus:ring-blue-500 outline-none"
-      />
+                <TouchableOpacity
+                    onPress={submitReview}
+                    disabled={loading}
+                    className={`flex-1 py-3 rounded-xl bg-blue-600 items-center justify-center ${
+                        loading ? "opacity-60" : ""
+                    }`}
+                >
+                    {loading ? (
+                        <View className="flex-row items-center gap-2">
+                            <ActivityIndicator color="#FFFFFF" size="small" />
 
-      <div className="text-right text-xs text-gray-400 mt-1">
-        {review.length}/1000
-      </div>
+                            <Text className="text-white font-semibold">
+                                Submitting
+                            </Text>
+                        </View>
+                    ) : (
+                        <Text className="text-white font-semibold">
+                            Submit Review
+                        </Text>
+                    )}
+                </TouchableOpacity>
 
-      <div className="flex gap-3 mt-8">
+            </View>
 
-        <button
-          onClick={onClose}
-          className="flex-1 py-3 rounded-xl border font-semibold hover:bg-gray-100"
-        >
-          Cancel
-        </button>
-
-        <button
-          disabled={loading}
-          onClick={submitReview}
-          className="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold disabled:opacity-60"
-        >
-          {loading ? 
-          <p className='inline-flex gap-1 items-center'> 
-            <Loader2 className="animate-spin text-white" /> 
-            Submitting</p> : "Submit Review"}
-        </button>
-
-      </div>
-
-    </div>
-  );
+        </View>
+    );
 }

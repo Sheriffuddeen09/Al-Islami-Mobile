@@ -1,48 +1,76 @@
-import { useState } from "react";
-import { Clipboard } from "lucide-react"; // icon for copy
+
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 
 export default function PostCommentCopyText({ comment }) {
-
   const [copied, setCopied] = useState(false);
 
-  const BASE_URL = "http://127.0.0.1:8000"; // or your real domain
+  // Replace with your actual production domain.
+  // For a physical device, do not use 127.0.0.1.
+  const BASE_URL = "https://your-domain.com";
 
-const handleCopy = async () => {
-  try {
-    let textToCopy = "";
+  useEffect(() => {
+    if (!copied) return;
 
-    if (comment.image) {
-      textToCopy = comment.image.startsWith("http")
-        ? comment.image
-        : `${BASE_URL}/storage/${comment.image}`; // adjust path if needed
-    } else {
-      textToCopy = comment.body || "";
+    const timer = setTimeout(() => {
+      setCopied(false);
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const handleCopy = async () => {
+    try {
+      let textToCopy = "";
+
+      if (comment?.image) {
+        textToCopy = comment.image.startsWith("http")
+          ? comment.image
+          : `${BASE_URL}/storage/${comment.image}`;
+      } else {
+        textToCopy = comment?.body || "";
+      }
+
+      if (!textToCopy.trim()) return;
+
+      await Clipboard.setStringAsync(textToCopy);
+
+      setCopied(true);
+    } catch (err) {
+      console.error("Failed to copy:", err);
     }
-
-    await navigator.clipboard.writeText(textToCopy);
-
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  } catch (err) {
-    console.error("Failed to copy:", err);
-  }
-};
+  };
 
   return (
-    <div>
-      <button
-        onClick={handleCopy}
-        className="text-gray-700 whitespace-nowrap text-sm hover:text-gray-900 inline-flex items-center gap-2 p-1"
+    <View className="relative">
+      <Pressable
+        onPress={handleCopy}
+        className="flex-row items-center gap-2 p-2"
       >
-        <Clipboard className="w-4 h-4" />
-        {comment.image ? "Copy Image Link" : "Copy Text"}
-      </button>
+        <Ionicons
+          name="copy-outline"
+          size={16}
+          color="#6B7280"
+        />
+
+        <Text className="whitespace-nowrap text-sm text-gray-700 dark:text-gray-300">
+          {comment?.image ? "Copy Image Link" : "Copy Text"}
+        </Text>
+      </Pressable>
 
       {copied && (
-        <div className="fixed inset-x-0 bottom-10 mx-auto bg-green-500 text-white p-2 rounded-lg w-40 text-center z-50">
-          Copied!
-        </div>
+        <View className="absolute bottom-12 left-0 z-50 w-32 items-center rounded-lg bg-green-500 px-3 py-2">
+          <Text className="text-sm font-semibold text-white">
+            Copied!
+          </Text>
+        </View>
       )}
-    </div>
+    </View>
   );
 }

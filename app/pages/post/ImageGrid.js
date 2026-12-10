@@ -1,14 +1,32 @@
 
+import React, { useState, useRef } from "react";
 
+import {
+    View,
+    Text,
+    Image,
+    TouchableOpacity,
+    Modal,
+    Dimensions,
+    StatusBar,
+} from "react-native";
 
+import { Ionicons } from "@expo/vector-icons";
 
-
-import { useState } from "react";
 import PostOptions from "./PostOption";
-import { useRef } from "react";
 import ImageGridCommentReactionShare from "./previewimagevideo/ImageGridCommentReactionShare";
 
-export default function ImageGrid({ media = [], 
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } =
+    Dimensions.get("window");
+
+
+// =====================================================
+// MAIN COMPONENT
+// =====================================================
+
+export default function ImageGrid({
+    media = [],
     chats,
     post,
     currentUser,
@@ -23,7 +41,6 @@ export default function ImageGrid({ media = [],
 
     setEmojiList,
     focusCommentInput,
-
     emojiList,
 
     showEmoji,
@@ -35,17 +52,22 @@ export default function ImageGrid({ media = [],
     postComments,
     setPostComments,
     getColor,
+
     setShowReactions,
     showReactions,
     showUsersPopup,
     setShowUsersPopup,
     showEmojiPicker,
     setShowEmojiPicker,
-    commentsByPost, setCommentsByPost,
+
+    commentsByPost,
+    setCommentsByPost,
+
     allUsers,
     firstUser,
     counts,
     others,
+
     setLoading,
     setPostIdModal,
     setShares,
@@ -58,127 +80,288 @@ export default function ImageGrid({ media = [],
     setSelectedChats,
     setSending,
     shareToChat,
-    postIdModal
+    postIdModal,
 
-    
 }) {
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(0);
+
+    const [open, setOpen] = useState(false);
+    const [index, setIndex] = useState(0);
 
 
+    if (!media || media.length === 0) {
+        return null;
+    }
 
-  if (!media.length) return null;
 
-  const total = media.length;
+    const total = media.length;
 
-  const openPreview = (i) => {
-    setIndex(i);
-    setOpen(true);
-  };
 
-  // 1 IMAGE → FULL WIDTH
-  if (!media || media.length === 0) return null;
+    // =========================================
+    // OPEN PREVIEW
+    // =========================================
 
-if (total === 1 && media[0]) {
+    const openPreview = (i) => {
+        setIndex(i);
+        setOpen(true);
+    };
+
+
+    // =========================================
+    // PREVIEW PROPS
+    // =========================================
+
+    const previewProps = {
+        open,
+        setOpen,
+        media,
+        index,
+        setIndex,
+
+        post,
+        chats,
+
+        currentUser,
+        total_reaction,
+        me,
+
+        reactionList,
+        reactionLoading,
+        myReaction,
+        toggleReaction,
+        onLikeClick,
+
+        setEmojiList,
+        focusCommentInput,
+        emojiList,
+
+        showEmoji,
+        setShowEmoji,
+        loading,
+        newComment,
+        setNewComment,
+        commentInputRef,
+        postComments,
+        setPostComments,
+        getColor,
+
+        setShowReactions,
+        showReactions,
+        showUsersPopup,
+        setShowUsersPopup,
+        showEmojiPicker,
+        setShowEmojiPicker,
+
+        commentsByPost,
+        setCommentsByPost,
+
+        allUsers,
+        firstUser,
+        counts,
+        others,
+
+        setLoading,
+        setPostIdModal,
+        setShares,
+        shares,
+        setMessageOpenShare,
+        handleShare,
+        sending,
+        messageOpenShare,
+        selectedChats,
+        setSelectedChats,
+        setSending,
+        shareToChat,
+        postIdModal,
+    };
+
+
+    // =========================================
+    // ONE IMAGE
+    // =========================================
+
+    if (total === 1) {
+
+        return (
+
+            <View className="w-full">
+
+                <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => openPreview(0)}
+                >
+
+                    <Image
+                        source={{ uri: media[0].url }}
+                        className="w-full h-80 rounded-lg bg-gray-200"
+                        resizeMode="cover"
+                    />
+
+                </TouchableOpacity>
+
+
+                <PreviewModal {...previewProps} />
+
+            </View>
+        );
+    }
+
+
+    // =========================================
+    // TWO IMAGES
+    // =========================================
+
+    if (total === 2) {
+
+        return (
+
+            <View className="w-full flex-row gap-1">
+
+                {media.map((img, i) => (
+
+                    <TouchableOpacity
+                        key={img.id || i}
+                        activeOpacity={0.9}
+                        onPress={() => openPreview(i)}
+                        className="flex-1"
+                    >
+
+                        <Image
+                            source={{ uri: img.url }}
+                            className="w-full h-44 rounded bg-gray-200"
+                            resizeMode="cover"
+                        />
+
+                    </TouchableOpacity>
+
+                ))}
+
+
+                <PreviewModal {...previewProps} />
+
+            </View>
+        );
+    }
+
+
+    // =========================================
+    // THREE IMAGES
+    // LAYOUT: ONE LARGE + TWO SMALL
+    // =========================================
+
+    if (total === 3) {
+
+        return (
+
+            <View className="w-full flex-row gap-1">
+
+                {/* LARGE IMAGE */}
+
+                <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => openPreview(0)}
+                    className="flex-1"
+                >
+
+                    <Image
+                        source={{ uri: media[0].url }}
+                        className="w-full h-72 rounded"
+                        resizeMode="cover"
+                    />
+
+                </TouchableOpacity>
+
+
+                {/* TWO SMALL IMAGES */}
+
+                <View className="flex-1 gap-1">
+
+                    {media.slice(1).map((img, i) => (
+
+                        <TouchableOpacity
+                            key={img.id || i}
+                            activeOpacity={0.9}
+                            onPress={() => openPreview(i + 1)}
+                            className="flex-1"
+                        >
+
+                            <Image
+                                source={{ uri: img.url }}
+                                className="w-full h-[142px] rounded bg-gray-200"
+                                resizeMode="cover"
+                            />
+
+                        </TouchableOpacity>
+
+                    ))}
+
+                </View>
+
+
+                <PreviewModal {...previewProps} />
+
+            </View>
+        );
+    }
+
+
+    // =========================================
+    // FOUR OR MORE IMAGES
+    // 2 x 2 GRID + REMAINING COUNT
+    // =========================================
+
+    const visible = media.slice(0, 4);
+    const remaining = total - 4;
+
 
     return (
-      <>
-        <img
-          src={media[index]?.url}
-          className="w-full max-h-[450px] object-cover rounded cursor-pointer"
-          onClick={() => openPreview(0)}
-        />
-        <PreviewModal open={open} setOpen={setOpen} media={media} index={index} setIndex={setIndex}  />
-      </>
+
+        <View className="w-full flex-row flex-wrap justify-between">
+
+            {visible.map((img, i) => (
+
+                <TouchableOpacity
+                    key={img.id || i}
+                    activeOpacity={0.9}
+                    onPress={() => openPreview(i)}
+                    className="w-[49.5%] h-44 mb-1 relative"
+                >
+
+                    <Image
+                        source={{ uri: img.url }}
+                        className="w-full h-full rounded bg-gray-200"
+                        resizeMode="cover"
+                    />
+
+
+                    {/* REMAINING IMAGES OVERLAY */}
+
+                    {i === 3 && remaining > 0 && (
+
+                        <View className="absolute inset-0 bg-black/60 rounded items-center justify-center">
+
+                            <Text className="text-white text-3xl font-bold">
+                                +{remaining}
+                            </Text>
+
+                        </View>
+
+                    )}
+
+                </TouchableOpacity>
+
+            ))}
+
+
+            <PreviewModal {...previewProps} />
+
+        </View>
     );
-  }
+}
 
-  // 2 IMAGES → 2 GRID
-  if (total === 2) {
-    return (
-      <>
-        <div className="grid grid-cols-2 gap-1 w-full">
-          {media.map((img, i) => (
-            <>
-            {media[index] &&(
-            <img
-              key={img.id}
-              src={img?.url}
-              className="h-44 border w-full rounded cursor-pointer"
-              onClick={() => openPreview(i)}
-            />
-          )
-            }
 
-           </>
-          ))}
-            <PreviewModal open={open} setOpen={setOpen} media={media} index={index} setIndex={setIndex}/>
-        </div>
-        
-      </>
-    );
-  }
-
-  // 3 IMAGES → 2 / 1 LAYOUT
-  if (total === 3) {
-    return (
-      <>
-        <div className="grid grid-cols-2 gap-1 w-full">
-          <img
-            src={media[0].url}
-            className="row-span-2 h-full w-full rounded cursor-pointer"
-            onClick={() => openPreview(0)}
-          />
-          {media.slice(1).map((img, i) => (
-            <>
-            <img
-              key={img.id}
-              src={img.url}
-              className="h-32 border w-full rounded cursor-pointer"
-              onClick={() => openPreview(i + 1)}
-            />
-           </>
-          ))}
-            <PreviewModal open={open} setOpen={setOpen} media={media} index={index} setIndex={setIndex}/>
-        </div>
-        
-      </>
-    );
-  }
-
-  // 4+ IMAGES → 2x2 + REMAINING
-  const visible = media.slice(0, 4);
-  const remaining = total - 4;
-
-  return (
-    <>
-      <div className="grid grid-cols-2 gap-1 w-full">
-        {visible.map((img, i) => (
-          <>
-          <div
-            key={img.id}
-            className="relative h-44 cursor-pointer"
-            onClick={() => openPreview(i)}
-          >
-            <img
-              src={img.url}
-              className="h-full w-full object-cover rounded"
-            />
-            {i === 3 && remaining > 0 && (
-              <div className="absolute inset-0 bg-black/60 flex items-center justify-center rounded">
-                <span className="text-white text-2xl font-bold">+{remaining}</span>
-              </div>
-            )}
-          </div>
-      </>
-        ))}
-      <PreviewModal open={open} setOpen={setOpen} media={media} index={index} setIndex={setIndex}/>
-      </div>
-  
-    
-    </>
-  );
-
+// =====================================================
+// IMAGE PREVIEW MODAL
+// =====================================================
 
 function PreviewModal({
     open,
@@ -186,291 +369,395 @@ function PreviewModal({
     media,
     index,
     setIndex,
+
+    post,
+    chats,
+
+    currentUser,
+    total_reaction,
+    me,
+
+    reactionList,
+    reactionLoading,
+    myReaction,
+    toggleReaction,
+    onLikeClick,
+
+    setEmojiList,
+    focusCommentInput,
+    emojiList,
+
+    showEmoji,
+    setShowEmoji,
+    loading,
+    newComment,
+    setNewComment,
+    commentInputRef,
+    postComments,
+    setPostComments,
+    getColor,
+
+    setShowReactions,
+    showReactions,
+    showUsersPopup,
+    setShowUsersPopup,
+    showEmojiPicker,
+    setShowEmojiPicker,
+
+    commentsByPost,
+    setCommentsByPost,
+
+    allUsers,
+    firstUser,
+    counts,
+    others,
+
+    setLoading,
+    setPostIdModal,
+    setShares,
+    shares,
+    setMessageOpenShare,
+    handleShare,
+    sending,
+    messageOpenShare,
+    selectedChats,
+    setSelectedChats,
+    setSending,
+    shareToChat,
+    postIdModal,
+
 }) {
+
     const touchStartX = useRef(null);
     const touchStartY = useRef(null);
+
 
     if (!open || !media || !media[index]) {
         return null;
     }
 
+
     const current = media[index];
 
+
+    // =========================================
+    // PREVIOUS / NEXT
+    // =========================================
+
     const goPrevious = () => {
-        setIndex(i => Math.max(i - 1, 0));
+
+        setIndex((i) => Math.max(i - 1, 0));
+
     };
+
 
     const goNext = () => {
-        setIndex(i =>
+
+        setIndex((i) =>
             Math.min(i + 1, media.length - 1)
         );
+
     };
 
-    const handleTouchStart = (e) => {
-        const touch = e.touches[0];
 
-        touchStartX.current = touch.clientX;
-        touchStartY.current = touch.clientY;
+    // =========================================
+    // SWIPE HANDLERS
+    // =========================================
+
+    const handleTouchStart = (event) => {
+
+        const touch = event.nativeEvent.touches[0];
+
+        touchStartX.current = touch.pageX;
+        touchStartY.current = touch.pageY;
+
     };
 
-    const handleTouchEnd = (e) => {
+
+    const handleTouchEnd = (event) => {
+
         if (touchStartX.current === null) {
             return;
         }
 
-        const touch = e.changedTouches[0];
+        const touch = event.nativeEvent.changedTouches[0];
 
         const deltaX =
-            touch.clientX - touchStartX.current;
+            touch.pageX - touchStartX.current;
 
         const deltaY =
-            touch.clientY - touchStartY.current;
+            touch.pageY - touchStartY.current;
 
-        // Reset
         touchStartX.current = null;
         touchStartY.current = null;
 
-        // Ignore mostly vertical movements
-        if (
-            Math.abs(deltaX) <
-            Math.abs(deltaY)
-        ) {
+
+        // Ignore vertical movements
+
+        if (Math.abs(deltaX) < Math.abs(deltaY)) {
             return;
         }
 
-        // Minimum swipe distance
+
+        // Ignore small movements
+
         if (Math.abs(deltaX) < 50) {
             return;
         }
 
-        // Swipe left = NEXT
+
         if (deltaX < 0) {
             goNext();
-        }
-
-        // Swipe right = PREVIOUS
-        if (deltaX > 0) {
+        } else {
             goPrevious();
         }
+
     };
 
+
+    // =========================================
+    // CLOSE PREVIEW
+    // =========================================
+
+    const closePreview = () => {
+
+        setOpen(false);
+
+    };
+
+
+    // =========================================
+    // UI
+    // =========================================
+
     return (
-        <div
-            className="
-                fixed
-                inset-0
-                bg-black/80
-                z-50
-                flex
-                items-center
-                justify-center
-            "
+
+        <Modal
+            visible={open}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={closePreview}
         >
 
-            {/* TOP RIGHT */}
+            <View className="flex-1 bg-black">
 
-            <div
-                className="
-                    absolute
-                    top-4
-                    right-4
-                    inline-flex
-                    items-center
-                    gap-4
-                    z-50
-                "
-            >
+                <StatusBar
+                    backgroundColor="#000000"
+                    barStyle="light-content"
+                />
 
-                {/* CLOSE */}
 
-                <button
-                    type="button"
-                    className="
-                        text-black
-                        bg-white
-                        rounded-full
-                        w-10
-                        h-10
-                        text-xl
-                        flex
-                        items-center
-                        justify-center
-                    "
-                    onClick={() =>
-                        setOpen(false)
-                    }
+                {/* =================================
+                    TOP RIGHT BUTTONS
+                ================================= */}
+
+                <View className="absolute top-12 right-4 z-50 flex-row items-center gap-4">
+
+                    {/* POST OPTIONS */}
+
+                    <View className="w-10 h-10 rounded-full bg-white items-center justify-center overflow-hidden">
+
+                        <PostOptions
+                            post={post}
+                            chats={chats}
+                        />
+
+                    </View>
+
+
+                    {/* CLOSE */}
+
+                    <TouchableOpacity
+                        onPress={closePreview}
+                        className="w-10 h-10 rounded-full bg-white items-center justify-center"
+                    >
+
+                        <Ionicons
+                            name="close"
+                            size={27}
+                            color="#000000"
+                        />
+
+                    </TouchableOpacity>
+
+                </View>
+
+
+                {/* =================================
+                    IMAGE / SWIPE AREA
+                ================================= */}
+
+                <View
+                    className="flex-1 items-center justify-center"
+                    onTouchStart={handleTouchStart}
+                    onTouchEnd={handleTouchEnd}
                 >
-                    ✕
-                </button>
 
-
-                {/* OPTIONS */}
-
-                <div className="bg-white rounded-full">
-                    <PostOptions
-                        post={post}
-                        chats={chats}
+                    <Image
+                        source={{ uri: current.url }}
+                        style={{
+                            width: SCREEN_WIDTH,
+                            height: SCREEN_HEIGHT * 0.78,
+                        }}
+                        resizeMode="contain"
                     />
-                </div>
 
-            </div>
-
-
-            {/* PREVIOUS - DESKTOP ONLY */}
-
-            {index > 0 && (
-                <button
-                    type="button"
-                    className="
-                        hidden
-                        md:flex
-                        absolute
-                        left-4
-                        top-1/2
-                        -translate-y-1/2
-                        w-10
-                        h-10
-                        border-2
-                        rounded-full
-                        items-center
-                        justify-center
-                        pb-2
-                        hover:bg-gray-800
-                        text-white
-                        text-3xl
-                        z-40
-                    "
-                    onClick={goPrevious}
-                >
-                    ‹
-                </button>
-            )}
+                </View>
 
 
-            {/* IMAGE / SWIPE AREA */}
+                {/* =================================
+                    REACTION / COMMENT / SHARE
+                ================================= */}
 
-            <div
-                className="
-                    relative
-                    max-w-[90vw]
-                    max-h-[80vh]
-                    flex
-                    items-center
-                    justify-center
-                    touch-pan-y
-                    select-none
-                "
-                onTouchStart={handleTouchStart}
-                onTouchEnd={handleTouchEnd}
-            >
+                <View className="absolute right-2 top-1/3 z-30">
 
-                <img
-                    src={current.url}
-                    alt=""
-                    draggable={false}
-                    className="
-                        max-h-[80vh]
-                        max-w-[90vw]
-                        object-contain
-                        select-none
-                        pointer-events-none
-                    "
-                />
+                    <ImageGridCommentReactionShare
 
-                <div className="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 z-30">
-                <ImageGridCommentReactionShare 
-                post={post}
-                setOpen={setOpen}
-                counts = {counts}
-                total = {total_reaction}
-                me={me}
-                firstUser={firstUser}
-                others = {others} 
-                allUsers = {allUsers}
-                myReaction={myReaction}
-                reactionList = {reactionList}
-                reactionLoading = {reactionLoading}
-                toggleReaction ={toggleReaction}
-                onLikeClick = {onLikeClick}
+                        post={post}
+                        setOpen={setOpen}
 
-                showReactions={showReactions}
-                setShowReactions={setShowReactions}
+                        counts={counts}
+                        total={total_reaction}
+                        me={me}
+                        firstUser={firstUser}
+                        others={others}
+                        allUsers={allUsers}
 
-                showEmojiPicker={showEmojiPicker}
-                setShowEmojiPicker={setShowEmojiPicker}
+                        myReaction={myReaction}
+                        reactionList={reactionList}
+                        reactionLoading={reactionLoading}
+                        toggleReaction={toggleReaction}
+                        onLikeClick={onLikeClick}
 
-                showUsersPopup={showUsersPopup}
-                setShowUsersPopup={setShowUsersPopup}
-                currentUser={currentUser}
-                getColor={getColor}
+                        showReactions={showReactions}
+                        setShowReactions={setShowReactions}
 
-                // Comment
-                postComments = {postComments} 
-                setPostComments={setPostComments}
-                commentInputRef={commentInputRef}
-                commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                focusCommentInput={focusCommentInput}
-                newComment={newComment}
-                setNewComment={setNewComment}
-                loading={loading}
-                setLoading={setLoading}
+                        showEmojiPicker={showEmojiPicker}
+                        setShowEmojiPicker={setShowEmojiPicker}
 
-                showEmoji={showEmoji}
-                setShowEmoji={setShowEmoji}
-                emojiList={emojiList}
-                setEmojiList={setEmojiList}
+                        showUsersPopup={showUsersPopup}
+                        setShowUsersPopup={setShowUsersPopup}
 
-                // Share
-                chats = {chats}
-                setPostIdModal={setPostIdModal}
-                shares={shares}
-                setShares={setShares}
-                setMessageOpenShare={setMessageOpenShare}
-                handleShare={handleShare}
-                sending={sending}
-                messageOpenShare={messageOpenShare}
-                selectedChats={selectedChats}
-                setSelectedChats={setSelectedChats}
-                setSending={setSending}
-                shareToChat={shareToChat}
-                postIdModal={postIdModal}
-                />
-                </div>
-            </div>
+                        currentUser={currentUser}
+                        getColor={getColor}
+
+                        // COMMENTS
+
+                        postComments={postComments}
+                        setPostComments={setPostComments}
+
+                        commentInputRef={commentInputRef}
+
+                        commentsByPost={commentsByPost}
+                        setCommentsByPost={setCommentsByPost}
+
+                        focusCommentInput={focusCommentInput}
+
+                        newComment={newComment}
+                        setNewComment={setNewComment}
+
+                        loading={loading}
+                        setLoading={setLoading}
+
+                        showEmoji={showEmoji}
+                        setShowEmoji={setShowEmoji}
+
+                        emojiList={emojiList}
+                        setEmojiList={setEmojiList}
+
+                        // SHARING
+
+                        chats={chats}
+
+                        setPostIdModal={setPostIdModal}
+
+                        shares={shares}
+                        setShares={setShares}
+
+                        setMessageOpenShare={setMessageOpenShare}
+
+                        handleShare={handleShare}
+
+                        sending={sending}
+
+                        messageOpenShare={messageOpenShare}
+
+                        selectedChats={selectedChats}
+                        setSelectedChats={setSelectedChats}
+
+                        setSending={setSending}
+                        shareToChat={shareToChat}
+
+                        postIdModal={postIdModal}
+
+                    />
+
+                </View>
 
 
-            {/* NEXT - DESKTOP ONLY */}
+                {/* =================================
+                    PREVIOUS BUTTON
+                ================================= */}
 
-            {index < media.length - 1 && (
-                <button
-                    type="button"
-                    className="
-                        hidden
-                        md:flex
-                        absolute
-                        right-4
-                        top-1/2
-                        -translate-y-1/2
-                        w-10
-                        h-10
-                        border-2
-                        rounded-full
-                        items-center
-                        justify-center
-                        pb-2
-                        hover:bg-gray-800
-                        text-white
-                        text-3xl
-                        z-40
-                    "
-                    onClick={goNext}
-                >
-                    ›
-                </button>
-            )}
+                {index > 0 && (
 
-        </div>
+                    <TouchableOpacity
+                        onPress={goPrevious}
+                        className="absolute left-3 top-1/2 w-11 h-11 rounded-full border-2 border-white bg-black/50 items-center justify-center"
+                    >
+
+                        <Ionicons
+                            name="chevron-back"
+                            size={28}
+                            color="#FFFFFF"
+                        />
+
+                    </TouchableOpacity>
+
+                )}
+
+
+                {/* =================================
+                    NEXT BUTTON
+                ================================= */}
+
+                {index < media.length - 1 && (
+
+                    <TouchableOpacity
+                        onPress={goNext}
+                        className="absolute right-3 top-1/2 w-11 h-11 rounded-full border-2 border-white bg-black/50 items-center justify-center"
+                    >
+
+                        <Ionicons
+                            name="chevron-forward"
+                            size={28}
+                            color="#FFFFFF"
+                        />
+
+                    </TouchableOpacity>
+
+                )}
+
+
+                {/* =================================
+                    IMAGE COUNTER
+                ================================= */}
+
+                {media.length > 1 && (
+
+                    <View className="absolute bottom-8 self-center bg-black/70 px-4 py-2 rounded-full">
+
+                        <Text className="text-white text-xs">
+                            {index + 1} / {media.length}
+                        </Text>
+
+                    </View>
+
+                )}
+
+            </View>
+
+        </Modal>
     );
-}
 }

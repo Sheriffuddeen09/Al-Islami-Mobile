@@ -6,13 +6,21 @@ import React, {
     useState,
 } from "react";
 
+import {
+    View,
+    Text,
+    Pressable,
+    FlatList,
+    RefreshControl,
+    ActivityIndicator,
+} from "react-native";
+
+import NetInfo from "@react-native-community/netinfo";
+
 import api from "../../Api/axios";
 
 import PostCardVideo from "./PostCardVideo";
 import ProductFeedBlock from "./ProductFeedBlock";
-
-import SidebarLeft from "../homepageComponent/SideBarLeft";
-import SidebarRight from "../homepageComponent/SidebarRight";
 
 export default function PostFeedVideo({
     videos,
@@ -86,67 +94,130 @@ export default function PostFeedVideo({
     video,
     setVideo,
     lastVideoRef,
-    feedLoading, 
-    feedRefreshing, 
+    feedLoading,
+    feedRefreshing,
     feedLoaded,
     feedProducts,
     hasMorePosts,
-    loadingMore, 
+    loadingMore,
     loadingMoreRef,
-    loadMoreError, setLoadMoreError,
+    loadMoreError,
+    setLoadMoreError,
     waitingForNetwork,
     setWaitingForNetwork,
-    feedSessionRef, nextCursorRef,
-    hasMoreRef, authUser, fetchPosts
+    feedSessionRef,
+    nextCursorRef,
+    hasMoreRef,
+    authUser,
+    fetchPosts,
 }) {
-     
     const [followedUserIds, setFollowedUserIds] = useState([]);
     const [followIdsLoaded, setFollowIdsLoaded] = useState(false);
-     
+
+    const retryVideoWhenOnlineRef = useRef(false);
+    const paginationRequestRef = useRef(false);
+
+    // --------------------------------------------------
+    // FETCH FOLLOWING USERS
+    // --------------------------------------------------
+
     useEffect(() => {
         let cancelled = false;
-    
+
         const fetchFollowingIds = async () => {
             try {
                 const response = await api.get("/api/following/ids", {
                     withCredentials: true,
                 });
-    
+
                 if (!cancelled) {
                     setFollowedUserIds(
                         (response.data.following_ids || []).map(Number)
                     );
                 }
             } catch (error) {
-                console.error("Unable to load following users:", error);
+                console.error(
+                    "Unable to load following users:",
+                    error
+                );
             } finally {
                 if (!cancelled) {
                     setFollowIdsLoaded(true);
                 }
             }
         };
-    
+
         if (authUser?.id) {
+            setFollowIdsLoaded(false);
             fetchFollowingIds();
         } else {
             setFollowedUserIds([]);
             setFollowIdsLoaded(true);
         }
-    
+
         return () => {
             cancelled = true;
         };
     }, [authUser?.id]);
-    
-    
 
-   
+    // --------------------------------------------------
+    // CHECK INTERNET CONNECTION
+    // --------------------------------------------------
+
+    useEffect(() => {
+        const unsubscribe = NetInfo.addEventListener((state) => {
+            const isOnline =
+                state.isConnected === true &&
+                state.isInternetReachable !== false;
+
+            if (!isOnline) {
+                if (
+                    loadingMoreRef.current ||
+                    retryVideoWhenOnlineRef.current
+                ) {
+                    setWaitingForNetwork(true);
+                }
+
+                return;
+            }
+
+            if (!retryVideoWhenOnlineRef.current) {
+                return;
+            }
+
+            if (loadingMoreRef.current) {
+                return;
+            }
+
+            if (!hasMoreRef.current) {
+                retryVideoWhenOnlineRef.current = false;
+                setWaitingForNetwork(false);
+                return;
+            }
+
+            console.log(
+                "Internet restored. Retrying video feed..."
+            );
+
+            retryVideoWhenOnlineRef.current = false;
+            setWaitingForNetwork(false);
+
+            fetchPosts(false, true);
+        });
+
+        return unsubscribe;
+    }, [
+        fetchPosts,
+        loadingMoreRef,
+        hasMoreRef,
+        setWaitingForNetwork,
+    ]);
+
     // --------------------------------------------------
     // AUTOMATIC VIDEO PAGINATION
     // --------------------------------------------------
 
-    useEffect(() => {
-
+    const loadMoreVideos = useCallback(async () => {
         if (
             !feedLoaded ||
             feedLoading ||
@@ -154,163 +225,39 @@ export default function PostFeedVideo({
             loadingMore ||
             waitingForNetwork ||
             loadMoreError ||
-            !hasMorePosts
+            !hasMorePosts ||
+            paginationRequestRef.current ||
+            loadingMoreRef.current ||
+            !hasMoreRef.current
         ) {
             return;
         }
 
-        let disposed = false;
+        const networkState = await NetInfo.fetch();
 
-        let frameId = null;
+        const isOnline =
+            networkState.isConnected === true &&
+            networkState.isInternetReachable !== false;
 
-        const checkForNextPage = () => {
-
-            if (
-                disposed ||
-                frameId !== null
-            ) {
-                return;
-            }
-
-            frameId = window.requestAnimationFrame(() => {
-
-                frameId = null;
-
-                if (disposed) return;
-
-                if (
-                    loadingMoreRef.current ||
-                    !hasMoreRef.current
-                ) {
-                    return;
-                }
-
-                // --------------------------------------------------
-                // CHECK INTERNET
-                // --------------------------------------------------
-
-                if (!navigator.onLine) {
-
-                    retryVideoWhenOnlineRef.current = true;
-
-                    setWaitingForNetwork(true);
-
-                    return;
-                }
-
-                // --------------------------------------------------
-                // LAST VIDEO
-                // --------------------------------------------------
-
-                const target = lastVideoRef.current;
-
-                if (
-                    !target ||
-                    !target.isConnected
-                ) {
-                    return;
-                }
-
-                const rect = target.getBoundingClientRect();
-
-                const shouldLoad =
-                    rect.top <= window.innerHeight + 800 &&
-                    rect.bottom >= -800;
-
-                if (shouldLoad) {
-
-                    console.log(
-                        "Loading next video page:",
-                        {
-                            cursor: nextCursorRef.current,
-                            feedSession: feedSessionRef.current,
-                        }
-                    );
-
-                    fetchPosts(false, true);
-                }
-
-            });
-
-        };
-
-        // --------------------------------------------------
-        // INTERSECTION OBSERVER
-        // --------------------------------------------------
-
-        const target = lastVideoRef.current;
-
-        let observer = null;
-
-        if (target) {
-
-            observer = new IntersectionObserver(
-                (entries) => {
-
-                    if (
-                        entries.some(
-                            (entry) => entry.isIntersecting
-                        )
-                    ) {
-
-                        checkForNextPage();
-                    }
-
-                },
-                {
-                    root: null,
-                    rootMargin: "800px 0px",
-                    threshold: 0,
-                }
-            );
-
-            observer.observe(target);
+        if (!isOnline) {
+            retryVideoWhenOnlineRef.current = true;
+            setWaitingForNetwork(true);
+            return;
         }
 
-        // Listen to window and nested scroll containers.
-        document.addEventListener(
-            "scroll",
-            checkForNextPage,
-            {
-                capture: true,
-                passive: true,
-            }
-        );
+        paginationRequestRef.current = true;
 
-        window.addEventListener(
-            "resize",
-            checkForNextPage
-        );
+        console.log("Loading next video page:", {
+            cursor: nextCursorRef.current,
+            feedSession: feedSessionRef.current,
+        });
 
-        // Check immediately after rendering.
-        checkForNextPage();
-
-        return () => {
-
-            disposed = true;
-
-            if (frameId !== null) {
-
-                window.cancelAnimationFrame(frameId);
-            }
-
-            observer?.disconnect();
-
-            document.removeEventListener(
-                "scroll",
-                checkForNextPage,
-                true
-            );
-
-            window.removeEventListener(
-                "resize",
-                checkForNextPage
-            );
-
-        };
-
+        try {
+            await fetchPosts(false, true);
+        } finally {
+            paginationRequestRef.current = false;
+        }
     }, [
-        videos.length,
         feedLoaded,
         feedLoading,
         feedRefreshing,
@@ -319,77 +266,18 @@ export default function PostFeedVideo({
         loadMoreError,
         hasMorePosts,
         fetchPosts,
+        loadingMoreRef,
+        hasMoreRef,
+        nextCursorRef,
+        feedSessionRef,
+        setWaitingForNetwork,
     ]);
 
     // --------------------------------------------------
-    // NETWORK RECONNECTION
-    // --------------------------------------------------
-
-    useEffect(() => {
-
-        const handleOnline = () => {
-
-            if (!retryVideoWhenOnlineRef.current) return;
-
-            if (loadingMoreRef.current) return;
-
-            if (!hasMoreRef.current) return;
-
-            console.log(
-                "Internet restored. Retrying video feed..."
-            );
-
-            setWaitingForNetwork(false);
-
-            fetchPosts(false, true);
-        };
-
-        const handleOffline = () => {
-
-            if (
-                loadingMoreRef.current ||
-                retryVideoWhenOnlineRef.current
-            ) {
-
-                setWaitingForNetwork(true);
-
-                setLoadMoreError(false);
-            }
-
-        };
-
-        window.addEventListener(
-            "online",
-            handleOnline
-        );
-
-        window.addEventListener(
-            "offline",
-            handleOffline
-        );
-
-        return () => {
-
-            window.removeEventListener(
-                "online",
-                handleOnline
-            );
-
-            window.removeEventListener(
-                "offline",
-                handleOffline
-            );
-
-        };
-
-    }, [fetchPosts]);
-
-    // --------------------------------------------------
-    // REFRESH VIDEO FEED Refresh
+    // REFRESH VIDEO FEED
     // --------------------------------------------------
 
     const handleRefresh = useCallback(async () => {
-
         if (
             feedRefreshing ||
             feedLoading ||
@@ -398,269 +286,20 @@ export default function PostFeedVideo({
             return;
         }
 
+        retryVideoWhenOnlineRef.current = false;
+
+        setLoadMoreError(false);
+        setWaitingForNetwork(false);
+
         await fetchPosts(true, false);
-
-        window.scrollTo({
-            top: 0,
-            behavior: "smooth",
-        });
-
     }, [
         feedRefreshing,
         feedLoading,
         fetchPosts,
+        loadingMoreRef,
+        setLoadMoreError,
+        setWaitingForNetwork,
     ]);
-
-    // --------------------------------------------------
-    // EMPTY VIDEO FEED
-    // --------------------------------------------------
-
-    const renderNoVideos = () => {
-
-        if (
-            !feedLoaded ||
-            videos?.length > 0 ||
-            hasMorePosts
-        ) {
-            return null;
-        }
-
-        return (
-            <div
-                className="
-                    w-full
-                    flex
-                    flex-col
-                    justify-center
-                    items-center
-                    text-center
-                    py-20
-                    px-4
-                "
-            >
-
-                <p className="text-xl font-bold">
-                    No Video Available
-                </p>
-
-                <p className="mt-2 text-[9px] ">
-                    Try refreshing to check for new videos.
-                </p>
-
-                <button
-                    type="button"
-                    onClick={handleRefresh}
-                    disabled={feedRefreshing || feedLoading}
-                    className="
-                        min-w-[160px]
-                        px-5
-                        py-2.5
-                        rounded-lg
-                        text-white
-                        font-semibold
-                        transition
-                        disabled:opacity-50
-                        disabled:cursor-not-allowed
-                        flex
-                        items-center
-                        justify-center
-                        gap-2
-                        mt-4
-                        text-[9px]
-                    "
-                >
-
-                    {feedRefreshing ? (
-
-                        <>
-                            <svg
-                                className="animate-spin h-5 w-5"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                            >
-                                <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                />
-
-                                <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="
-                                        M4 12
-                                        a8 8 0 018-8
-                                        v4
-                                        a4 4 0 00-4 4
-                                        H4z
-                                    "
-                                />
-                            </svg>
-
-                            Refreshing
-                        </>
-
-                    ) : (
-
-                        <>
-                            <span className="text-[9px] leading-none">
-                                ↻
-                            </span>
-
-                            Refresh Videos
-                        </>
-
-                    )}
-
-                </button>
-
-            </div>
-        );
-    };
-
-    // --------------------------------------------------
-    // VIDEO FEED END / LOADING / RETRY
-    // --------------------------------------------------
-
-    const renderFeedEnd = () => {
-
-        if (!feedLoaded) return null;
-
-        // --------------------------------------------------
-        // LOADING MORE / WAITING FOR INTERNET
-        // --------------------------------------------------
-
-        if (
-            loadingMore ||
-            waitingForNetwork
-        ) {
-
-            return (
-                <div className="w-full space-y-3 py-3">
-
-                    {[1].map((item) => (
-
-                        <div
-                            key={item}
-                            className="
-                                w-full
-                                animate-pulse
-                                space-y-3
-                                rounded-xl
-                                p-3
-                            "
-                        >
-
-                            <div className="h-10 w-2/3 rounded-lg bg-gray-200 dark:bg-gray-800" />
-
-                            <div className="h-4 w-1/2 rounded bg-gray-200 dark:bg-gray-800" />
-
-                            <div className="h-48 w-full rounded-lg bg-gray-200 dark:bg-gray-800" />
-
-                            <div className="h-5 w-4/5 rounded bg-gray-200 dark:bg-gray-800" />
-
-                        </div>
-
-                    ))}
-
-                    {waitingForNetwork && (
-
-                        <p className="text-center text-[9px] ">
-                            Waiting for internet connection...
-                        </p>
-
-                    )}
-
-                </div>
-            );
-        }
-
-        // --------------------------------------------------
-        // LOAD MORE ERROR
-        // --------------------------------------------------
-
-        if (
-            loadMoreError &&
-            hasMorePosts
-        ) {
-
-            return (
-                <div
-                    className="
-                        flex
-                        w-full
-                        flex-col
-                        items-center
-                        gap-3
-                        px-4
-                        py-8
-                    "
-                >
-
-                    <p className="text-center text-[9px]">
-                        Could not load more videos. Check your connection.
-                    </p>
-
-                    <button
-                        type="button"
-                        onClick={() => fetchPosts(false, true)}
-                        disabled={loadingMore}
-                        className="
-                            font-semibold
-                            transition
-                            disabled:opacity-50
-                        "
-                    >
-                        Retry
-                    </button>
-
-                </div>
-            );
-        }
-
-        // --------------------------------------------------
-        // END OF VIDEO FEED
-        // --------------------------------------------------
-
-        if (
-            !hasMorePosts &&
-            videos.length > 0
-        ) {
-
-            return (
-                <div className="w-full px-4 pb-10 pt-5 text-center">
-
-                    <p className="text-[9px]">
-                        You have reached the end of the video feed.
-                    </p>
-
-                    <button
-                        type="button"
-                        onClick={handleRefresh}
-                        disabled={feedRefreshing || feedLoading}
-                        className="
-                            mt-3
-                            font-semibold
-                            transition
-                            text-[9px]
-                            disabled:opacity-50
-                        "
-                    >
-                        {feedRefreshing
-                            ? "Refreshing"
-                            : "Refresh Videos"}
-                    </button>
-
-                </div>
-            );
-        }
-
-        return null;
-    };
 
     // --------------------------------------------------
     // VIDEO CARD PROPS
@@ -670,6 +309,7 @@ export default function PostFeedVideo({
         followedUserIds,
         setFollowedUserIds,
         followIdsLoaded,
+
         post,
         setVideos,
 
@@ -756,867 +396,278 @@ export default function PostFeedVideo({
 
         setShowOptions,
         showOptions,
-
     });
 
     // --------------------------------------------------
-    // VIDEO CARD RENDERING
+    // EMPTY VIDEO FEED
     // --------------------------------------------------
 
-    const renderVideoPosts = (alignment = "center") => {
+    const renderNoVideos = () => {
+        if (
+            !feedLoaded ||
+            videos?.length > 0 ||
+            hasMorePosts
+        ) {
+            return null;
+        }
 
         return (
-            <>
+            <View className="w-full items-center justify-center px-5 py-20">
+                <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                    No Video Available
+                </Text>
 
-                {videos.map((post, index) => {
+                <Text className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">
+                    Try refreshing to check for new videos.
+                </Text>
 
-                    const isLastPost =
-                        index === videos.length - 1;
+                <Pressable
+                    onPress={handleRefresh}
+                    disabled={feedRefreshing || feedLoading}
+                    className="mt-5 min-w-[160px] flex-row items-center justify-center gap-2 rounded-lg bg-blue-600 px-5 py-3"
+                >
+                    {feedRefreshing ? (
+                        <>
+                            <ActivityIndicator color="#ffffff" size="small" />
 
-                    return (
-                        <React.Fragment key={post.id}>
-
-                            <div
-                                ref={
-                                    isLastPost
-                                        ? lastVideoRef
-                                        : null
-                                }
-                                className={`
-                                    w-full
-                                    flex
-                                    ${
-                                        alignment === "end"
-                                            ? "justify-end"
-                                            : "justify-center"
-                                    }
-                                `}
-                            >
-
-                                <PostCardVideo
-                                    {...videoCardProps(post)}
-                                />
-
-                            </div>
-
-                            {/* PRODUCT BLOCK AFTER 10 VIDEOS */}
-
-                            {index === 9 &&
-                                feedProducts.length > 0 && (
-
-                                    <ProductFeedBlock
-                                        products={feedProducts}
-                                    />
-
-                                )}
-
-                        </React.Fragment>
-                    );
-
-                })}
-
-                {/* 
-                    If the current page contains no videos,
-                    this sentinel allows pagination to continue.
-                */}
-
-                {videos.length === 0 && hasMorePosts && (
-
-                    <div
-                        ref={lastVideoRef}
-                        className="w-full h-px"
-                    />
-
-                )}
-
-            </>
+                            <Text className="text-sm font-semibold text-white">
+                                Refreshing
+                            </Text>
+                        </>
+                    ) : (
+                        <Text className="text-sm font-semibold text-white">
+                            ↻ Refresh Videos
+                        </Text>
+                    )}
+                </Pressable>
+            </View>
         );
     };
 
     // --------------------------------------------------
-    // LARGE SCREEN
+    // FEED END / LOADING / RETRY
     // --------------------------------------------------
 
-    
-const largeScreen = (
+    const renderFeedEnd = () => {
+        if (!feedLoaded) {
+            return null;
+        }
 
-    <div className="block md:hidden lg:block w-full">
+        // LOADING MORE / WAITING FOR INTERNET
 
-        <div
-            className="
-                flex
-                w-full
-                min-h-screen
-                flex-col
-                items-stretch
-                justify-start
-                lg:flex-row
-                lg:items-start
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-            "
-        >
+        if (loadingMore || waitingForNetwork) {
+            return (
+                <View className="w-full px-3 py-5">
+                    <View className="rounded-xl bg-gray-100 p-4 dark:bg-gray-900">
+                        <View className="mb-4 h-10 w-2/3 rounded-lg bg-gray-200 dark:bg-gray-800" />
 
-            <SidebarLeft
-                handleVideoClick={handleVideoClick}
-                videoCount={videoCount}
-                jobProfile={jobProfile}
-                setJobProfile={setJobProfile}
-                fetchJobProfile={fetchJobProfile}
-                handlePostCreated={handlePostCreated}
-                show={show}
-                setShow={setShow}
-                showAdvertisement={showAdvertisement}
-                setShowAdvertisement={setShowAdvertisement}
-                showJobCreate={showJobCreate}
-                setShowJobCreate={setShowJobCreate}
-            />
+                        <View className="mb-4 h-4 w-1/2 rounded bg-gray-200 dark:bg-gray-800" />
 
-            <div
-                className="
-                    flex
-                    w-full
-                    min-w-0
-                    flex-1
-                    flex-col
-                    items-stretch
-                    justify-start
-                    gap-3
-                    p-0
-                    mt-20
-                    transition-all
-                    sm:p-4
-                    lg:items-center
-                "
-            >
+                        <View className="mb-4 h-48 w-full rounded-lg bg-gray-200 dark:bg-gray-800" />
 
-                {renderNoVideos()}
+                        <View className="h-5 w-4/5 rounded bg-gray-200 dark:bg-gray-800" />
+                    </View>
 
-                {renderVideoPosts("center")}
+                    {waitingForNetwork && (
+                        <View className="mt-4 flex-row items-center justify-center gap-2">
+                            <ActivityIndicator
+                                size="small"
+                                color="#64748b"
+                            />
 
-                {renderFeedEnd()}
+                            <Text className="text-center text-xs text-gray-500">
+                                Waiting for internet connection...
+                            </Text>
+                        </View>
+                    )}
+                </View>
+            );
+        }
 
-            </div>
+        // LOAD MORE ERROR
 
-            <SidebarRight />
+        if (loadMoreError && hasMorePosts) {
+            return (
+                <View className="w-full items-center gap-3 px-4 py-8">
+                    <Text className="text-center text-xs text-gray-500 dark:text-gray-400">
+                        Could not load more videos. Check your connection.
+                    </Text>
 
-        </div>
+                    <Pressable
+                        onPress={() => {
+                            setLoadMoreError(false);
+                            loadMoreVideos();
+                        }}
+                        disabled={loadingMore}
+                        className="rounded-lg bg-blue-600 px-5 py-2.5"
+                    >
+                        <Text className="font-semibold text-white">
+                            Retry
+                        </Text>
+                    </Pressable>
+                </View>
+            );
+        }
 
-    </div>
-);
+        // END OF VIDEO FEED
 
-// --------------------------------------------------
-// IPAD SCREEN
-// --------------------------------------------------
+        if (!hasMorePosts && videos.length > 0) {
+            return (
+                <View className="w-full items-center px-4 pb-10 pt-5">
+                    <Text className="text-center text-xs text-gray-500 dark:text-gray-400">
+                        You have reached the end of the video feed.
+                    </Text>
 
-const ipadScreen = (
+                    <Pressable
+                        onPress={handleRefresh}
+                        disabled={feedRefreshing || feedLoading}
+                        className="mt-3 rounded-lg px-4 py-2"
+                    >
+                        <Text className="text-xs font-semibold text-blue-600">
+                            {feedRefreshing
+                                ? "Refreshing"
+                                : "Refresh Videos"}
+                        </Text>
+                    </Pressable>
+                </View>
+            );
+        }
 
-    <div className="hidden w-full md:block lg:hidden">
+        return null;
+    };
 
-        <div
-            className="
-                flex
-                w-full
-                min-h-screen
-                flex-col
-                items-stretch
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-            "
-        >
+    // --------------------------------------------------
+    // VIDEO ITEM
+    // --------------------------------------------------
 
-            <SidebarRight />
+    const renderVideoItem = ({ item: post, index }) => {
+        return (
+            <View className="w-full items-center">
+                <PostCardVideo
+                    {...videoCardProps(post)}
+                />
 
-            <div
-                className="
-                    relative
-                    flex
-                    w-full
-                    min-w-0
-                    flex-1
-                    flex-col
-                    items-end
-                    gap-3
-                    p-4
-                    mt-20
-                    transition-all
-                "
-            >
+                {/* PRODUCT BLOCK AFTER 10 VIDEOS */}
 
-                {renderNoVideos()}
+                {index === 9 && feedProducts?.length > 0 && (
+                    <View className="w-full">
+                        <ProductFeedBlock
+                            products={feedProducts}
+                        />
+                    </View>
+                )}
+            </View>
+        );
+    };
 
-                {renderVideoPosts("end")}
+    // --------------------------------------------------
+    // INITIAL LOADING SKELETON
+    // --------------------------------------------------
 
-                {renderFeedEnd()}
-
-            </div>
-
-        </div>
-
-    </div>
-);
-
- if (feedLoading && !feedLoaded) {
-
+    if (feedLoading && !feedLoaded) {
         return <FeedSkeleton />;
-
     }
 
+    // --------------------------------------------------
+    // MAIN VIDEO FEED
+    // --------------------------------------------------
 
-return (
-    <div className="w-full px-2 min-w-0">
-        {largeScreen}
-        {ipadScreen}
-    </div>
-);
- 
+    return (
+        <View className="w-full flex-1 bg-white px-2 dark:bg-black">
+            <FlatList
+                data={videos || []}
+                keyExtractor={(item, index) =>
+                    String(item?.id ?? index)
+                }
+                renderItem={renderVideoItem}
+                extraData={{
+                    followedUserIds,
+                    followIdsLoaded,
+                    loading,
+                    sending,
+                }}
+                contentContainerStyle={{
+                    flexGrow: 1,
+                    paddingBottom: 30,
+                }}
+                showsVerticalScrollIndicator={false}
+                onEndReached={loadMoreVideos}
+                onEndReachedThreshold={0.7}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={!!feedRefreshing}
+                        onRefresh={handleRefresh}
+                        tintColor="#2563eb"
+                        colors={["#2563eb"]}
+                    />
+                }
+                ListEmptyComponent={renderNoVideos}
+                ListFooterComponent={renderFeedEnd}
+                removeClippedSubviews={false}
+                initialNumToRender={3}
+                maxToRenderPerBatch={3}
+                windowSize={5}
+            />
+        </View>
+    );
 }
+
+// ==================================================
+// FEED SKELETON
+// ==================================================
 
 const FeedSkeleton = () => {
     return (
-        <div
-            className="
-                w-full
-                max-w-full
-                min-w-0
-                min-h-screen
-                overflow-x-hidden
-                sm:pt-20
-                pt-14
-            "
-        >
-
-            <div
-                className="
-                    w-full
-                    max-w-full
-                    min-w-0
-                    mx-auto
-                    px-2
-                    sm:px-4
-                    lg:px-6
-                    py-4
-                    overflow-x-hidden
-                "
-            >
-
-                <div
-                    className="
-                        grid
-                        w-full
-                        max-w-full
-                        min-w-0
-                        grid-cols-1
-                        sm:grid-cols-[220px_minmax(0,1fr)]
-                        lg:grid-cols-[240px_minmax(0,1fr)_280px]
-                        gap-4
-                        lg:gap-6
-                    "
+        <View className="min-h-screen w-full bg-white px-3 pt-5 dark:bg-black">
+            {[1, 2, 3].map((item) => (
+                <View
+                    key={item}
+                    className="mb-5 w-full overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-gray-950"
                 >
+                    {/* USER HEADER */}
 
-                    {/* ==================================================
-                        LEFT SIDEBAR
-                    ================================================== */}
+                    <View className="flex-row items-center gap-3 p-4">
+                        <View className="h-11 w-11 rounded-full bg-gray-200 dark:bg-gray-700" />
 
-                    <aside
-                        className="
-                            hidden
-                            sm:block
-                            min-w-0
-                            max-w-full
-                        "
-                    >
+                        <View className="flex-1 gap-2">
+                            <View className="h-3 w-32 rounded bg-gray-200 dark:bg-gray-700" />
 
-                        <div
-                            className="
-                                sticky
-                                top-4
-                                space-y-4
-                                animate-pulse
-                                min-w-0
-                            "
-                        >
+                            <View className="h-2 w-20 rounded bg-gray-200 dark:bg-gray-700" />
+                        </View>
 
-                            {/* PROFILE */}
+                        <View className="h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700" />
+                    </View>
 
-                            <div
-                                className="
-                                    w-full
-                                    max-w-full
-                                    min-w-0
-                                    rounded-2xl
-                                    border
-                                    border-gray-200
-                                    dark:border-gray-800
-                                    bg-[var(--bg-color)]
-                                    p-4
-                                "
-                            >
+                    {/* CONTENT */}
 
-                                <div
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        min-w-0
-                                    "
-                                >
+                    <View className="gap-3 px-4 pb-4">
+                        <View className="h-3 w-full rounded bg-gray-200 dark:bg-gray-700" />
 
-                                    <div
-                                        className="
-                                            w-12
-                                            h-12
-                                            rounded-full
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                            shrink-0
-                                        "
-                                    />
+                        <View className="h-3 w-5/6 rounded bg-gray-200 dark:bg-gray-700" />
 
-                                    <div
-                                        className="
-                                            flex-1
-                                            min-w-0
-                                            space-y-2
-                                        "
-                                    >
+                        <View className="h-3 w-2/3 rounded bg-gray-200 dark:bg-gray-700" />
+                    </View>
 
-                                        <div
-                                            className="
-                                                h-3
-                                                w-24
-                                                max-w-full
-                                                rounded
-                                                bg-gray-200
-                                                dark:bg-gray-700
-                                            "
-                                        />
+                    {/* VIDEO */}
 
-                                        <div
-                                            className="
-                                                h-2
-                                                w-16
-                                                max-w-full
-                                                rounded
-                                                bg-gray-200
-                                                dark:bg-gray-700
-                                            "
-                                        />
+                    <View className="h-[320px] w-full bg-gray-200 dark:bg-gray-700" />
 
-                                    </div>
+                    {/* ACTION BUTTONS */}
 
-                                </div>
-
-                            </div>
-
-
-                            {/* MENU */}
-
-                            <div
-                                className="
-                                    w-full
-                                    max-w-full
-                                    min-w-0
-                                    rounded-2xl
-                                    border
-                                    border-gray-200
-                                    dark:border-gray-800
-                                    bg-[var(--bg-color)]
-                                    p-3
-                                "
-                            >
-
-                                <div className="space-y-4">
-
-                                    {Array.from({
-                                        length: 7,
-                                    }).map((_, index) => (
-
-                                        <div
-                                            key={index}
-                                            className="
-                                                flex
-                                                items-center
-                                                gap-3
-                                                px-2
-                                                min-w-0
-                                            "
-                                        >
-
-                                            <div
-                                                className="
-                                                    w-9
-                                                    h-9
-                                                    rounded-lg
-                                                    bg-gray-200
-                                                    dark:bg-gray-700
-                                                    shrink-0
-                                                "
-                                            />
-
-                                            <div
-                                                className="
-                                                    h-3
-                                                    flex-1
-                                                    min-w-0
-                                                    rounded
-                                                    bg-gray-200
-                                                    dark:bg-gray-700
-                                                "
-                                            />
-
-                                        </div>
-
-                                    ))}
-
-                                </div>
-
-                            </div>
-
-                        </div>
-
-                    </aside>
-
-
-                    {/* ==================================================
-                        MAIN FEED
-                    ================================================== */}
-
-                    <main
-                        className="
-                            w-full
-                            max-w-full
-                            min-w-0
-                            overflow-x-hidden
-                            sm:pt-0
-                            pt-10 no-scrollbar
-                        "
-                    >
-
-                        {Array.from({
-                            length: 3,
-                        }).map((_, index) => (
-
-                            <div
-                                key={index}
-                                className="
-                                    w-full
-                                    max-w-full
-                                    min-w-0
-                                    mb-5
-                                    rounded-2xl
-                                    overflow-hidden
-                                    border
-                                    border-gray-200
-                                    dark:border-gray-800
-                                    bg-[var(--bg-color)]
-                                    animate-pulse no-scrollbar
-                                "
-                            >
-
-                                {/* USER HEADER */}
-
-                                <div
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        p-4
-                                        min-w-0
-                                    "
-                                >
-
-                                    <div
-                                        className="
-                                            w-11
-                                            h-11
-                                            rounded-full
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                            shrink-0
-                                        "
-                                    />
-
-                                    <div
-                                        className="
-                                            flex-1
-                                            min-w-0
-                                            space-y-2
-                                        "
-                                    >
-
-                                        <div
-                                            className="
-                                                h-3
-                                                w-32
-                                                max-w-full
-                                                rounded
-                                                bg-gray-200
-                                                dark:bg-gray-700
-                                            "
-                                        />
-
-                                        <div
-                                            className="
-                                                h-2
-                                                w-20
-                                                max-w-full
-                                                rounded
-                                                bg-gray-200
-                                                dark:bg-gray-700
-                                            "
-                                        />
-
-                                    </div>
-
-                                    <div
-                                        className="
-                                            w-8
-                                            h-8
-                                            rounded-full
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                            shrink-0
-                                        "
-                                    />
-
-                                </div>
-
-
-                                {/* CONTENT */}
-
-                                <div
-                                    className="
-                                        w-full
-                                        max-w-full
-                                        min-w-0
-                                        px-4
-                                        pb-4
-                                        space-y-2
-                                    "
-                                >
-
-                                    <div
-                                        className="
-                                            h-3
-                                            w-full
-                                            max-w-full
-                                            rounded
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                        "
-                                    />
-
-                                    <div
-                                        className="
-                                            h-3
-                                            w-5/6
-                                            max-w-full
-                                            rounded
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                        "
-                                    />
-
-                                    <div
-                                        className="
-                                            h-3
-                                            w-2/3
-                                            max-w-full
-                                            rounded
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                        "
-                                    />
-
-                                </div>
-
-
-                                {/* MEDIA */}
-
-                                <div
-                                    className="
-                                        w-full
-                                        max-w-full
-                                        h-[320px]
-                                        sm:h-[420px]
-                                        bg-gray-200
-                                        dark:bg-gray-700
-                                    "
+                    <View className="flex-row items-center justify-between p-4">
+                        <View className="flex-row gap-3">
+                            {[1, 2, 3].map((button) => (
+                                <View
+                                    key={button}
+                                    className="h-8 w-14 rounded-lg bg-gray-200 dark:bg-gray-700"
                                 />
+                            ))}
+                        </View>
 
-
-                                {/* ACTION BUTTONS */}
-
-                                <div
-                                    className="
-                                        flex
-                                        items-center
-                                        justify-between
-                                        gap-3
-                                        p-4
-                                        min-w-0
-                                        max-w-full
-                                    "
-                                >
-
-                                    <div
-                                        className="
-                                            flex
-                                            items-center
-                                            gap-2
-                                            sm:gap-4
-                                            min-w-0
-                                            overflow-hidden
-                                        "
-                                    >
-
-                                        {[1, 2, 3].map(
-                                            (button) => (
-
-                                                <div
-                                                    key={button}
-                                                    className="
-                                                        h-8
-                                                        w-14
-                                                        sm:w-16
-                                                        rounded-lg
-                                                        bg-gray-200
-                                                        dark:bg-gray-700
-                                                        shrink-0
-                                                    "
-                                                />
-
-                                            )
-                                        )}
-
-                                    </div>
-
-                                    <div
-                                        className="
-                                            w-8
-                                            h-8
-                                            rounded-full
-                                            bg-gray-200
-                                            dark:bg-gray-700
-                                            shrink-0
-                                        "
-                                    />
-
-                                </div>
-
-                            </div>
-
-                        ))}
-
-                    </main>
-
-
-                    {/* ==================================================
-                        RIGHT SIDEBAR
-                    ================================================== */}
-
-                    <aside
-                        className="
-                            hidden
-                            lg:block
-                            min-w-0
-                            max-w-full
-                            overflow-hidden
-                        "
-                    >
-
-                        <div
-                            className="
-                                sticky
-                                top-4
-                                space-y-4
-                                animate-pulse
-                                min-w-0
-                            "
-                        >
-
-                            {/* SEARCH */}
-
-                            <div
-                                className="
-                                    h-11
-                                    w-full
-                                    max-w-full
-                                    rounded-xl
-                                    bg-gray-200
-                                    dark:bg-gray-700
-                                "
-                            />
-
-
-                            {/* PEOPLE */}
-
-                            <div
-                                className="
-                                    w-full
-                                    max-w-full
-                                    min-w-0
-                                    rounded-2xl
-                                    border
-                                    border-gray-200
-                                    dark:border-gray-800
-                                    bg-[var(--bg-color)]
-                                    p-4
-                                "
-                            >
-
-                                <div
-                                    className="
-                                        h-4
-                                        w-32
-                                        max-w-full
-                                        rounded
-                                        bg-gray-200
-                                        dark:bg-gray-700
-                                        mb-5
-                                    "
-                                />
-
-                                <div className="space-y-5">
-
-                                    {Array.from({
-                                        length: 5,
-                                    }).map((_, index) => (
-
-                                        <div
-                                            key={index}
-                                            className="
-                                                flex
-                                                items-center
-                                                gap-3
-                                                min-w-0
-                                            "
-                                        >
-
-                                            <div
-                                                className="
-                                                    w-10
-                                                    h-10
-                                                    rounded-full
-                                                    bg-gray-200
-                                                    dark:bg-gray-700
-                                                    shrink-0
-                                                "
-                                            />
-
-                                            <div
-                                                className="
-                                                    flex-1
-                                                    min-w-0
-                                                    space-y-2
-                                                "
-                                            >
-
-                                                <div
-                                                    className="
-                                                        h-3
-                                                        w-24
-                                                        max-w-full
-                                                        rounded
-                                                        bg-gray-200
-                                                        dark:bg-gray-700
-                                                    "
-                                                />
-
-                                                <div
-                                                    className="
-                                                        h-2
-                                                        w-16
-                                                        max-w-full
-                                                        rounded
-                                                        bg-gray-200
-                                                        dark:bg-gray-700
-                                                    "
-                                                />
-
-                                            </div>
-
-                                            <div
-                                                className="
-                                                    w-14
-                                                    h-7
-                                                    rounded-lg
-                                                    bg-gray-200
-                                                    dark:bg-gray-700
-                                                    shrink-0
-                                                "
-                                            />
-
-                                        </div>
-
-                                    ))}
-
-                                </div>
-
-                            </div>
-
-
-                            {/* SECOND RIGHT CARD */}
-
-                            <div
-                                className="
-                                    w-full
-                                    max-w-full
-                                    min-w-0
-                                    rounded-2xl
-                                    border
-                                    border-gray-200
-                                    dark:border-gray-800
-                                    bg-[var(--bg-color)]
-                                    p-4
-                                "
-                            >
-
-                                <div
-                                    className="
-                                        h-4
-                                        w-28
-                                        max-w-full
-                                        rounded
-                                        bg-gray-200
-                                        dark:bg-gray-700
-                                        mb-5
-                                    "
-                                />
-
-                                <div className="space-y-3">
-
-                                    {Array.from({
-                                        length: 4,
-                                    }).map((_, index) => (
-
-                                        <div
-                                            key={index}
-                                            className="
-                                                h-3
-                                                w-full
-                                                max-w-full
-                                                rounded
-                                                bg-gray-200
-                                                dark:bg-gray-700
-                                            "
-                                        />
-
-                                    ))}
-
-                                </div>
-
-                            </div>
-
-                        </div>
-
-                    </aside>
-
-                </div>
-
-            </div>
-
-        </div>
+                        <View className="h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700" />
+                    </View>
+                </View>
+            ))}
+        </View>
     );
 };

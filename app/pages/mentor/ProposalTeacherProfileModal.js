@@ -1,24 +1,34 @@
-import { toast } from "react-toastify";
+
+import React, { useState } from "react";
+import {
+    View,
+    Text,
+    Image,
+    ScrollView,
+    Modal,
+    TouchableOpacity,
+    ActivityIndicator,
+    Linking,
+    Alert,
+} from "react-native";
+
 import api from "../../Api/axios";
-import { Loader2 } from "lucide-react";
-import { useState } from "react";
 
 export default function ProposalTeacherProfileModal({
-
     teacher,
     setSelectedTeacher,
     setRequests,
     actionLoading,
     setActionLoading,
-    rejectLoading, setRejectLoading,
-    setActiveChat, setMessages, togglePopup, setChats
+    rejectLoading,
+    setRejectLoading,
+    setActiveChat,
+    setMessages,
+    togglePopup,
+    setChats,
 }) {
-
     const [loadingMessageId, setLoadingMessageId] = useState(null);
-    
-    const getColor = (name = "") => {
 
-            
     const colors = [
         "bg-red-400",
         "bg-blue-400",
@@ -46,37 +56,33 @@ export default function ProposalTeacherProfileModal({
         "bg-blue-500",
     ];
 
+    const getColor = (name = "") => {
         return colors[name.length % colors.length];
-
     };
 
     const getInitial = (name = "") => {
-
         return name.charAt(0).toUpperCase();
-
     };
 
     const acceptRequest = async () => {
-
         if (actionLoading) return;
 
         setActionLoading(teacher.id);
 
         try {
-
             const res = await api.patch(
                 `/api/teacher-request/${teacher.id}/accept`
             );
 
-            toast.success(res.data.message);
+            Alert.alert(
+                "Success",
+                res.data.message || "Request accepted."
+            );
 
             setRequests(prev =>
                 prev.map(item =>
                     item.id === teacher.id
-                        ? {
-                              ...item,
-                              status: "accepted",
-                          }
+                        ? { ...item, status: "accepted" }
                         : item
                 )
             );
@@ -87,41 +93,35 @@ export default function ProposalTeacherProfileModal({
             }));
 
         } catch (err) {
-
-            toast.error(
+            Alert.alert(
+                "Error",
                 err.response?.data?.message ||
                 "Unable to accept request."
             );
-
         } finally {
-
             setActionLoading(null);
-
         }
-
     };
 
     const rejectRequest = async () => {
-
         if (rejectLoading) return;
 
         setRejectLoading(teacher.id);
 
         try {
-
             const res = await api.patch(
                 `/api/teacher-request/${teacher.id}/decline`
             );
 
-            toast.success(res.data.message);
+            Alert.alert(
+                "Success",
+                res.data.message || "Request declined."
+            );
 
             setRequests(prev =>
                 prev.map(item =>
                     item.id === teacher.id
-                        ? {
-                              ...item,
-                              status: "declined",
-                          }
+                        ? { ...item, status: "declined" }
                         : item
                 )
             );
@@ -132,133 +132,110 @@ export default function ProposalTeacherProfileModal({
             }));
 
         } catch (err) {
-
-            toast.error(
+            Alert.alert(
+                "Error",
                 err.response?.data?.message ||
                 "Unable to decline request."
             );
-
         } finally {
-
             setRejectLoading(null);
-
         }
-
     };
 
     const removeCancelledRequest = async () => {
-
-    try {
-
-        setActionLoading(teacher.id);
-
-        await api.delete(
-            `/api/student/teacher-request/${teacher.id}`
-        );
-
-        toast.success("Request removed.");
-
-        setRequests(prev =>
-            prev.filter(item => item.id !== teacher.id)
-        );
-
-        setSelectedTeacher(null);
-
-    } catch (err) {
-
-        toast.error(
-            err.response?.data?.message ||
-            "Unable to remove request."
-        );
-
-    } finally {
-
-        setActionLoading(null);
-
-    }
-};
-
-   
-
-    const handleMessageTeacher = async () => {
-
-    try {
-
-        setLoadingMessageId(teacher.id);
-
         try {
+            setActionLoading(teacher.id);
 
-            // 1. Open existing chat
-            const { data } = await api.get(
-                `/api/chat/user/${teacher.teacher_id}`
+            await api.delete(
+                `/api/student/teacher-request/${teacher.id}`
             );
 
-            togglePopup();
-            setActiveChat(data.chat);
-            setMessages(data.messages);
+            setRequests(prev =>
+                prev.filter(item => item.id !== teacher.id)
+            );
+
             setSelectedTeacher(null);
 
+            Alert.alert("Success", "Request removed.");
 
         } catch (err) {
+            Alert.alert(
+                "Error",
+                err.response?.data?.message ||
+                "Unable to remove request."
+            );
+        } finally {
+            setActionLoading(null);
+        }
+    };
 
-            // Chat doesn't exist yet
-            if (err.response?.status === 404) {
+    const handleMessageTeacher = async () => {
+        try {
+            setLoadingMessageId(teacher.id);
 
-                // 2. Create chat
-                const { data } = await api.post(
-                    `/api/student/request/${teacher.id}/message`
-                );
-
-                setChats(prev => {
-                    const exists = prev.some(
-                        chat => chat.id === data.chat.id
-                    );
-
-                    if (exists) return prev;
-
-                    return [data.chat, ...prev];
-                });
-
-                // 3. Load messages of the newly created chat
-                const msgRes = await api.get(
-                    `/api/chats/${data.chat.id}/messages`
+            try {
+                // Open existing chat
+                const { data } = await api.get(
+                    `/api/chat/user/${teacher.teacher_id}`
                 );
 
                 setActiveChat(data.chat);
-                setMessages(msgRes.data.messages || []);
+                setMessages(data.messages);
                 setSelectedTeacher(null);
                 togglePopup();
 
-            } else {
+            } catch (err) {
+                if (err.response?.status === 404) {
 
-                throw err;
+                    // Create a new chat
+                    const { data } = await api.post(
+                        `/api/student/request/${teacher.id}/message`
+                    );
 
+                    setChats(prev => {
+                        const exists = prev.some(
+                            chat => chat.id === data.chat.id
+                        );
+
+                        if (exists) return prev;
+
+                        return [data.chat, ...prev];
+                    });
+
+                    // Fetch messages
+                    const msgRes = await api.get(
+                        `/api/chats/${data.chat.id}/messages`
+                    );
+
+                    setActiveChat(data.chat);
+                    setMessages(
+                        msgRes.data.messages || []
+                    );
+
+                    setSelectedTeacher(null);
+                    togglePopup();
+
+                } else {
+                    throw err;
+                }
             }
 
+        } catch (err) {
+            Alert.alert(
+                "Error",
+                err.response?.data?.message ||
+                "Unable to open chat."
+            );
+        } finally {
+            setLoadingMessageId(null);
         }
-
-
-    } catch (err) {
-
-        toast.error(
-            err.response?.data?.message ||
-            "Unable to open chat."
-        );
-
-    } finally {
-
-        setLoadingMessageId(null);
-
-    }
-
-};
+    };
 
     const cvUrl = teacher.teacher_form?.cv
-                ? `http://127.0.0.1:8000/storage/${teacher.teacher_form.cv}`
-                : null;
+        ? `http://127.0.0.1:8000/storage/${teacher.teacher_form.cv}`
+        : null;
 
-
-    const t = teacher.teacher_form;
+    const t = teacher.teacher_form || {};
 
     const normalizeArray = (value) => {
         if (Array.isArray(value)) return value;
@@ -272,362 +249,296 @@ export default function ProposalTeacherProfileModal({
                     : [value];
 
             } catch {
-
                 return [value];
-
             }
         }
 
         return [];
     };
 
-    const specs = normalizeArray(t?.specialization);
+    const specs = normalizeArray(t.specialization);
 
     const isOther =
-        t?.coursetitle_name?.toLowerCase() === "other";
+        t.coursetitle_name?.toLowerCase() === "other";
 
     const displayTitle = isOther
         ? "Other"
-        : t?.coursetitle_name;
-
-
-    return (
-
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex justify-center items-center p-4">
-
-            <div className="bg-white text-black rounded-2xl w-full max-w-3xl max-h-[90vh]
-             overflow-y-auto scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
-
-                <div className="p-8">
-
-                    {/* Header */}
-
-                    <div className="flex flex-col md:flex-row gap-3 items-start">
-
-                         {teacher.teacher_form?.logo_url ? (
-
-                                <img
-                                    src={teacher.teacher_form.logo_url}
-                                    alt="Teacher Logo"
-                                    className="
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        object-cover
-                                        shadow-lg
-                                    "
-                                />
-
-                            ) : (
-
-                                <div
-                                    className={`
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        flex
-                                        items-center
-                                        justify-center
-                                        text-4xl
-                                        text-white
-                                        font-bold
-                                        ${getColor(teacher.teacher.first_name)}
-                                    `}
-                                >
-
-                                    {getInitial(teacher.teacher.first_name)}
-
-                                </div>
-
-                            )}
-
-                        <div className="flex-1">
-
-                            <h2 className="text-3xl font-bold">
-
-                                {teacher.teacher.first_name}{" "}
-                                {teacher.teacher.last_name}
-
-                            </h2>
-
-                             <p className="font-bold mt-2 text-sm">
-                                Teacher Payment 
-                                <span className="mx-2 text-black">•</span>
-                                {teacher.teacher_form.currency}{" "}
-                                {teacher.teacher_form.course_payment}
-
-                            </p>
-
-                            <div className="inline-flex flex-wrap items-center mt-2 gap-2 text-black text-lg 
-                            font-semibold">
-
-                            {displayTitle && (
-
-                                <span className="font-semibold">
-
-                                    📚 {displayTitle}
-
-                                </span>
-
-                            )}
-
-                            {isOther &&
-                                specs.map((spec, index) => (
-
-                                    <span
-                                        key={index}
-                                        className="font-semibold"
-                                    >
-
-                                        {spec}
-
-                                    </span>
-
-                                ))}
-                            <span className="mx-1 text-black">•</span>
-
-                            <p>
-
-                               💼 {teacher.teacher_form.experience}
-
-                            </p>
-
-                           </div>
-                            
-                             <p className="font-bold mt-2 text-sm">
-                                Location
-                                <span className="mx-2 text-black">•</span>
-                                {teacher.teacher.location}
-
-                            </p>
-
-                            <p className="font-bold mt-2 text-sm capitalize">
-                                Gender
-                                <span className="mx-2 text-black">•</span>
-                                {teacher.teacher.gender}
-
-                            </p>
-                        </div>
-
-                         {cvUrl && (
-
-                        <a
-                            href={cvUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="
-                                inline-flex
-                                items-center
-                                gap-2
-                                mt-4
-                                px-4
-                                py-3
-                                rounded-lg
-                                bg-blue-600
-                                hover:bg-blue-700
-                                text-white
-                                text-sm
-                                font-semibold
-                            "
-                        >
-
-                            📄 View CV
-
-                        </a>
-
-                    )}
-
-
-
-                    </div>
-
-                    
-
-                    <div className="mt-5">
-
-                        <div>
-
-                            <h3 className="font-bold  mb-3">
-
-                                Qualification
-
-                            </h3>
-
-                            <p className="text-sm">
-
-                                {teacher.teacher_form.qualification}
-
-                            </p>
-
-                        </div>
-
-                      
-                    </div>
-
-                    {/* About */}
-
-                    <div className="mt-4">
-
-                        <h3 className="font-bold text-lg">
-
-                            About Teacher
-
-                        </h3>
-
-                        <p className="text-black text-sm mt-3">
-
-                            {teacher.teacher_form.compliment}
-
-                        </p>
-
-                    </div>
-
-                    {/* Buttons */}
-
-                    <div className="mt-5">
-
-                        {teacher.status === "pending" && (
-
-                            <div className="flex gap-4">
-
-                                <button
-                                    onClick={acceptRequest}
-                                    disabled={actionLoading === teacher.id}
-                                    className="flex-1 bg-green-600 hover:bg-green-700 text-sm text-white rounded-xl py-3 font-bold"
-                                >
-
-                                    {actionLoading === teacher.id
-                                        ? <p className='inline-flex gap-1 items-center'> 
-                                            <Loader2 className="animate-spin text-white" /> 
-                                            Accepting</p>
-                                        : "Accept"}
-
-                                </button>
-
-                                <button
-                                    onClick={rejectRequest}
-                                    disabled={rejectLoading === teacher.id}
-                                    className="flex-1 bg-red-600 hover:bg-red-700 text-sm text-white rounded-xl py-3 font-bold"
-                                >
-
-                                    {rejectLoading === teacher.id
-                                       ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Rejecting</p>
-                                        : "Reject"}
-
-                                </button>
-
-                            </div>
-
-                        )}
-
-                        {teacher.status === "accepted" && (
-
-                            <button
-                                onClick={handleMessageTeacher}
-                                disabled={loadingMessageId === teacher.id}
-                                className="w-full bg-blue-600 hover:bg-blue-700 text-white rounded-xl py-3 font-bold"
-                            >
-                                {loadingMessageId === teacher.id
-                                    ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Loading</p>
-                                    : "Message Teacher"}
-                            </button>
-
-                        )}
-
-                        {teacher.status === "declined" && (
-
-                            <div className="bg-red-100 text-red-700 mb-3 text-sm rounded-xl p-4 text-center font-semibold">
-
-                                You rejected this request.
-
-                            </div>
-
-                        )}
-
-                        { teacher.status === "declined" && (
-
-                                <div className="space-y-4">
-
-                                    <button
-                                        onClick={removeCancelledRequest}
-                                        disabled={actionLoading === teacher.id}
-                                        className="w-full bg-red-600 hover:bg-red-700 text-sm text-white rounded-xl py-3 font-bold"
-                                    >
-
-                                        {actionLoading === teacher.id
-                                            ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Rejecting</p>
-                                            : "Remove Request"}
-
-                                    </button>
-
-                                </div>
-
-                            )}
-
-
-                            {teacher.status === "cancelled" && (
-
-                                <div className="space-y-4">
-
-                                    <div className="bg-gray-100 text-gray-700 text-sm rounded-xl p-4 text-center font-semibold">
-
-                                        This teacher cancelled the request.
-
-                                    </div>
-
-                                    <button
-                                        onClick={removeCancelledRequest}
-                                        disabled={actionLoading === teacher.id}
-                                        className="w-full bg-red-600 hover:bg-red-700 text-sm text-white rounded-xl py-3 font-bold"
-                                    >
-
-                                        {actionLoading === teacher.id
-                                            ? <p className='inline-flex gap-1 items-center'> 
-                                        <Loader2 className="animate-spin text-white" /> 
-                                        Rejecting</p>
-                                            : "Remove Request"}
-
-                                    </button>
-
-                                </div>
-
-                            )}
-
-                    </div>
-
-                </div>
-
-                {/* Close */}
-
-                <button
-                    onClick={() =>
-                        setSelectedTeacher(null)
-                    }
-                    className="absolute top-5 right-5 bg-white rounded-full shadow w-10 h-10 hover:bg-gray-100"
-                >
-
-                    ✕
-
-                </button>
-
-            </div>
-
-        </div>
-
+        : t.coursetitle_name;
+
+    const teacherName = teacher.teacher?.first_name || "";
+
+    const renderActionButton = ({
+        title,
+        onPress,
+        color,
+        loading,
+        disabled,
+    }) => (
+        <TouchableOpacity
+            onPress={onPress}
+            disabled={disabled || loading}
+            className={`${color} flex-1 py-3 rounded-xl flex-row items-center justify-center`}
+            activeOpacity={0.8}
+        >
+            {loading ? (
+                <View className="flex-row items-center gap-2">
+                    <ActivityIndicator color="#ffffff" size="small" />
+                    <Text className="text-white font-bold">
+                        {title}
+                    </Text>
+                </View>
+            ) : (
+                <Text className="text-white font-bold text-sm">
+                    {title}
+                </Text>
+            )}
+        </TouchableOpacity>
     );
 
+    return (
+        <Modal
+            visible={!!teacher}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setSelectedTeacher(null)}
+            statusBarTranslucent
+        >
+            <View className="flex-1 bg-black/60 justify-center px-3 py-6">
+
+                <View className="bg-white rounded-2xl w-full max-h-[90%] overflow-hidden">
+
+                    <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{
+                            padding: 20,
+                            paddingTop: 55,
+                        }}
+                    >
+
+                        {/* Teacher Header */}
+
+                        <View className="flex-col gap-4">
+
+                            <View className="flex-row items-center gap-4">
+
+                                {teacher.teacher_form?.logo_url ? (
+                                    <Image
+                                        source={{
+                                            uri: teacher.teacher_form.logo_url,
+                                        }}
+                                        className="w-24 h-24 rounded-full border-4 border-black"
+                                        resizeMode="cover"
+                                    />
+                                ) : (
+                                    <View
+                                        className={`w-24 h-24 rounded-full border-4 border-black items-center justify-center ${getColor(
+                                            teacherName
+                                        )}`}
+                                    >
+                                        <Text className="text-4xl text-white font-bold">
+                                            {getInitial(teacherName)}
+                                        </Text>
+                                    </View>
+                                )}
+
+                                <View className="flex-1">
+
+                                    <Text className="text-xl font-bold text-black">
+                                        {teacherName}{" "}
+                                        {teacher.teacher?.last_name || ""}
+                                    </Text>
+
+                                    <Text className="font-bold text-sm mt-2 text-gray-800">
+                                        Teacher Payment
+                                    </Text>
+
+                                    <Text className="text-sm text-gray-700 font-semibold">
+                                        {t.currency} {t.course_payment}
+                                    </Text>
+
+                                </View>
+
+                            </View>
+
+                            {/* Course Information */}
+
+                            <View className="gap-2">
+
+                                {displayTitle && (
+                                    <Text className="text-base font-semibold text-black">
+                                        📚 {displayTitle}
+                                    </Text>
+                                )}
+
+                                {isOther && specs.map((spec, index) => (
+                                    <Text
+                                        key={index}
+                                        className="text-sm text-gray-700"
+                                    >
+                                        • {spec}
+                                    </Text>
+                                ))}
+
+                                <Text className="text-sm font-semibold text-gray-800">
+                                    💼 Experience: {t.experience || "N/A"}
+                                </Text>
+
+                                <Text className="text-sm font-semibold text-gray-800">
+                                    📍 Location: {teacher.teacher?.location || "N/A"}
+                                </Text>
+
+                                <Text className="text-sm font-semibold text-gray-800 capitalize">
+                                    Gender: {teacher.teacher?.gender || "N/A"}
+                                </Text>
+
+                            </View>
+
+                            {/* CV */}
+
+                            {cvUrl && (
+                                <TouchableOpacity
+                                    onPress={() => Linking.openURL(cvUrl)}
+                                    className="bg-blue-600 rounded-lg py-3 px-4 self-start"
+                                    activeOpacity={0.8}
+                                >
+                                    <Text className="text-white font-bold">
+                                        📄 View CV
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+
+                        </View>
+
+                        {/* Qualification */}
+
+                        <View className="mt-6 border-t border-gray-200 pt-4">
+
+                            <Text className="font-bold text-lg text-black mb-2">
+                                Qualification
+                            </Text>
+
+                            <Text className="text-sm text-gray-700 leading-6">
+                                {t.qualification || "N/A"}
+                            </Text>
+
+                        </View>
+
+                        {/* About Teacher */}
+
+                        <View className="mt-5">
+
+                            <Text className="font-bold text-lg text-black">
+                                About Teacher
+                            </Text>
+
+                            <Text className="text-sm text-gray-700 mt-3 leading-6">
+                                {t.compliment || "No description available."}
+                            </Text>
+
+                        </View>
+
+                        {/* Actions */}
+
+                        <View className="mt-7">
+
+                            {teacher.status === "pending" && (
+                                <View className="flex-row gap-3">
+
+                                    {renderActionButton({
+                                        title: "Accepting",
+                                        onPress: acceptRequest,
+                                        color: "bg-green-600",
+                                        loading: actionLoading === teacher.id,
+                                        disabled: actionLoading !== null,
+                                    })}
+
+                                    {renderActionButton({
+                                        title: "Rejecting",
+                                        onPress: rejectRequest,
+                                        color: "bg-red-600",
+                                        loading: rejectLoading === teacher.id,
+                                        disabled: rejectLoading !== null,
+                                    })}
+
+                                </View>
+                            )}
+
+                            {teacher.status === "accepted" && (
+                                <TouchableOpacity
+                                    onPress={handleMessageTeacher}
+                                    disabled={loadingMessageId === teacher.id}
+                                    className="bg-blue-600 rounded-xl py-4 items-center justify-center"
+                                >
+                                    {loadingMessageId === teacher.id ? (
+                                        <View className="flex-row items-center gap-2">
+                                            <ActivityIndicator color="#fff" />
+                                            <Text className="text-white font-bold">
+                                                Loading...
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        <Text className="text-white font-bold">
+                                            Message Teacher
+                                        </Text>
+                                    )}
+                                </TouchableOpacity>
+                            )}
+
+                            {teacher.status === "declined" && (
+                                <View className="bg-red-100 rounded-xl p-4 mb-4">
+                                    <Text className="text-red-700 text-sm font-semibold text-center">
+                                        You rejected this request.
+                                    </Text>
+                                </View>
+                            )}
+
+                            {(teacher.status === "declined" ||
+                                teacher.status === "cancelled") && (
+                                <View className="gap-3">
+
+                                    {teacher.status === "cancelled" && (
+                                        <View className="bg-gray-100 rounded-xl p-4">
+                                            <Text className="text-gray-700 text-sm font-semibold text-center">
+                                                This teacher cancelled the request.
+                                            </Text>
+                                        </View>
+                                    )}
+
+                                    <TouchableOpacity
+                                        onPress={removeCancelledRequest}
+                                        disabled={actionLoading === teacher.id}
+                                        className="bg-red-600 rounded-xl py-4 items-center"
+                                    >
+                                        {actionLoading === teacher.id ? (
+                                            <ActivityIndicator color="#ffffff" />
+                                        ) : (
+                                            <Text className="text-white font-bold">
+                                                Remove Request
+                                            </Text>
+                                        )}
+                                    </TouchableOpacity>
+
+                                </View>
+                            )}
+
+                        </View>
+
+                    </ScrollView>
+
+                    {/* Close Button */}
+
+                    <TouchableOpacity
+                        onPress={() => setSelectedTeacher(null)}
+                        className="absolute top-3 right-3 bg-gray-100 w-10 h-10 rounded-full items-center justify-center z-10"
+                    >
+                        <Text className="text-black text-xl font-bold">
+                            ✕
+                        </Text>
+                    </TouchableOpacity>
+
+                </View>
+
+            </View>
+        </Modal>
+    );
 }

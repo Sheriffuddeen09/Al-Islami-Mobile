@@ -1,231 +1,183 @@
+
+import React from "react";
+
+import {
+    View,
+    Text,
+    TouchableOpacity,
+} from "react-native";
+
 export default function ProposalCard({
     proposal,
     onView,
 }) {
-
-
     const currencySymbol = (currency) => {
+        switch (currency) {
+            case "NGN":
+                return "₦";
+            case "USD":
+                return "$";
+            case "EUR":
+                return "€";
+            default:
+                return currency || "";
+        }
+    };
 
-    switch(currency){
-
-        case "NGN":
-            return "₦";
-
-        case "USD":
-            return "$";
-
-        case "EUR":
-            return "€";
-
-        default:
-            return currency;
-    }
-
-    }
-
-
-        
     const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
         "bg-red-500",
         "bg-blue-500",
+        "bg-green-500",
+        "bg-purple-500",
+        "bg-pink-500",
+        "bg-yellow-500",
+        "bg-orange-500",
+        "bg-indigo-500",
+        "bg-teal-500",
+        "bg-cyan-500",
+        "bg-emerald-500",
+        "bg-lime-500",
+        "bg-amber-500",
+        "bg-rose-500",
+        "bg-fuchsia-500",
+        "bg-violet-500",
+        "bg-sky-500",
+        "bg-slate-500",
+        "bg-gray-500",
+        "bg-zinc-500",
+        "bg-stone-500",
+        "bg-neutral-500",
+        "bg-red-600",
+        "bg-blue-600",
     ];
-    
-        const getColor = (name = "") => {
+
+    const firstName = proposal?.student?.first_name || "";
+
+    const getColor = (name = "") => {
+        if (!name) return "bg-gray-500";
+
         const index = name.charCodeAt(0) % colors.length;
+
         return colors[index];
-        };
-    
-        const getInitial = (name) => {
+    };
+
+    const getInitial = (name) => {
         if (!name) return "?";
+
         return name.charAt(0).toUpperCase();
-        };
+    };
+
+    const description = proposal?.description || "";
 
     return (
+        <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={onView}
+            className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden mt-3"
+        >
+            <View className="p-4">
 
-        <div
-    onClick={onView}
-    className="
-        
-        bg-white
-        rounded-2xl
-        border
-        shadow-sm
-        hover:shadow-xl
-        hover:-translate-y-1
-        hover:scale-[1.01]
-        transition-all
-        duration-300
-        cursor-pointer
-        overflow-hidden
-        px-2
-        mt-3
-        text-black
-    "
->
-    <div className="p-5">
+                <View className="flex-row gap-4">
 
-        <div className="
-            flex
-            flex-col
-            md:flex-row
-            gap-5
-        ">
+                    {/* STUDENT AVATAR */}
+                    <View className="justify-start">
 
-            {/* Avatar */}
+                        <View
+                            className={`w-20 h-20 rounded-full items-center justify-center border-4 border-black ${getColor(
+                                firstName
+                            )}`}
+                        >
+                            <Text className="text-3xl font-bold text-white">
+                                {getInitial(firstName)}
+                            </Text>
+                        </View>
 
-            <div className="flex justify-start md:block">
+                    </View>
 
-                <div
-                    className={`w-24 h-24 md:w-28 md:h-28 rounded-full
-                    flex items-center justify-center
-                    text-4xl
-                    font-bold
-                    text-white
-                    border-4 border-black
-                    shadow-lg
-                    ${getColor(proposal.student.first_name)}`}
-                >
-                    {getInitial(proposal.student.first_name)}
-                </div>
+                    {/* PROPOSAL CONTENT */}
+                    <View className="flex-1">
 
-            </div>
+                        {/* TITLE */}
+                        <Text className="font-bold text-lg text-gray-800 dark:text-white">
+                            {proposal?.title || "Untitled Proposal"}
+                        </Text>
 
-            {/* Content */}
+                        {/* SUBJECT */}
+                        {proposal?.subject && (
+                            <Text className="text-blue-600 font-semibold text-sm mt-1">
+                                {proposal.subject}
+                            </Text>
+                        )}
 
-            <div className="flex-1">
+                        {/* LOCATION AND TEACHER TYPE */}
+                        <View className="flex-row flex-wrap gap-3 mt-3">
 
-                {/* Title & Subject */}
+                            {proposal?.student?.location && (
+                                <Text className="text-sm text-gray-700 dark:text-gray-300 font-semibold">
+                                    📍 {proposal.student.location}
+                                </Text>
+                            )}
 
-                <h2 className="font-bold text-xl text-gray-800">
+                            {proposal?.teacher_type && (
+                                <Text className="text-sm text-gray-700 dark:text-gray-300 font-semibold capitalize">
+                                    👨‍🏫 {proposal.teacher_type}
+                                </Text>
+                            )}
 
-                    {proposal.title}
+                        </View>
 
-                    <span className="mx-2 text-black">•</span>
+                        {/* TEACHING MODE AND PREFERRED LOCATION */}
+                        {proposal?.teaching_mode !== "online" && (
+                            <View className="mt-2">
 
-                    <span className="text-blue-600">
+                                <Text className="text-sm text-gray-700 dark:text-gray-300 font-semibold">
+                                    Prefer: 📍 {proposal?.preferred_location || "Not specified"}
+                                </Text>
 
-                        {proposal.subject}
+                            </View>
+                        )}
 
-                    </span>
+                        {/* PRICE, HOURS AND TIME */}
+                        <View className="flex-row flex-wrap gap-4 mt-4">
 
-                </h2>
+                            <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                                💰 {currencySymbol(proposal?.currency)}
+                                {proposal?.price ?? "N/A"}
+                            </Text>
 
-                {/* Type & Location */}
+                            <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                                ⏰ {proposal?.teaching_hours ?? "N/A"} hrs
+                            </Text>
 
-                <div className="
-                    flex
-                    flex-wrap
-                    gap-3
-                    mt-2
-                    text-sm
-                    text-black
-                    capitalize
-                    font-semibold
-                ">
+                            <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200">
+                                🕒 {proposal?.from_time || "--:--"}
+                                {" - "}
+                                {proposal?.to_time || "--:--"}
+                            </Text>
 
-                    
-                     <span>
-                            
-                        📍 {proposal.student.location}
+                        </View>
 
-                    </span>
+                    </View>
 
-                    <span>
+                </View>
 
-                        👨‍🏫 {proposal.teacher_type}
+                {/* DESCRIPTION */}
+                {description.length > 0 && (
+                    <Text className="mt-4 text-sm font-semibold text-gray-800 dark:text-gray-300 leading-6">
+                        {description.length > 200
+                            ? description.slice(0, 200) + "..."
+                            : description}
+                    </Text>
+                )}
 
-                    </span>
+                {/* VIEW INDICATOR */}
+                <View className="flex-row justify-end items-center mt-3">
+                    <Text className="text-blue-600 text-xs font-bold">
+                        View Proposal
+                    </Text>
+                </View>
 
-                    {proposal.teaching_mode !== "online" && (
-                    <div>
-                        <span>Prefer: </span>
-                        <span>
-
-                            📍 {proposal.preferred_location}
-
-                        </span>
-                    </div>
-                    )}
-
-                </div>
-
-                {/* Price */}
-
-                <div
-                    className="
-                        flex
-                        flex-wrap
-                        gap-5
-                        mt-3
-                        text-sm
-                        font-medium
-                    "
-                >
-
-                    <span>
-
-                    💰 {currencySymbol(proposal.currency)}
-
-                        {proposal.price}
-
-                    </span>
-
-                    <span>
-
-                        ⏰ {proposal.teaching_hours} hrs
-
-                    </span>
-
-                    <span>
-
-                        🕒 {proposal.from_time}
-
-                        {" - "}
-
-                        {proposal.to_time}
-
-                    </span>
-
-                </div>
-
-                {/* Description */}
-
-                <p className="mt-4 text-black text-sm font-semibold">
-
-                    {proposal.description.length > 200
-                        ? proposal.description.slice(0, 200) + "..."
-                        : proposal.description}
-
-                </p>
-
-            </div>
-
-        </div>
-
-    </div>
-</div>
+            </View>
+        </TouchableOpacity>
     );
-
 }

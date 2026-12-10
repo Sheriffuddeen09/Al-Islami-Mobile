@@ -1,38 +1,70 @@
 
-import { useRef, useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import React, {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
+
+import {
+    View,
+    Text,
+    Pressable,
+    ActivityIndicator,
+    Modal,
+    StatusBar,
+    useWindowDimensions,
+} from "react-native";
+
+import {
+    useVideoPlayer,
+    VideoView,
+} from "expo-video";
+
+import { Ionicons } from "@expo/vector-icons";
+
+import { useNavigation } from "@react-navigation/native";
+
 import api from "../../Api/axios";
 
-export default function PostVideoCard({ v, post }) {
-    const videoRef = useRef(null);
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+
+const formatTime = (seconds) => {
+    if (!Number.isFinite(seconds)) return "0:00";
+
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+
+    return `${mins}:${secs.toString().padStart(2, "0")}`;
+};
+
+function VideoPlayerContent({
+    v,
+    post,
+    onClose,
+    onViewed,
+}) {
+    const { width, height } = useWindowDimensions();
+
+    const player = useVideoPlayer(v.url, (player) => {
+        player.loop = false;
+        player.muted = false;
+        player.play();
+    });
+
     const viewedRef = useRef(false);
+    const hideControlsTimer = useRef(null);
 
-    const [playing, setPlaying] = useState(false);
+    const [playing, setPlaying] = useState(true);
     const [videoLoading, setVideoLoading] = useState(true);
-
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
-
     const [isMuted, setIsMuted] = useState(false);
     const [showControls, setShowControls] = useState(true);
     const [playbackRate, setPlaybackRate] = useState(1);
+    const [isSeeking, setIsSeeking] = useState(false);
 
-    const hideControlsTimer = useRef(null);
-
-    const navigate = useNavigate();
-
-    const formatTime = (seconds) => {
-        if (!Number.isFinite(seconds)) {
-            return "0:00";
-        }
-
-        const mins = Math.floor(seconds / 60);
-        const secs = Math.floor(seconds % 60);
-
-        return `${mins}:${secs.toString().padStart(2, "0")}`;
-    };
-
-    const revealControls = () => {
+    const revealControls = useCallback(() => {
         setShowControls(true);
 
         if (hideControlsTimer.current) {
@@ -44,8 +76,54 @@ export default function PostVideoCard({ v, post }) {
                 setShowControls(false);
             }, 3000);
         }
-    };
+    }, [playing]);
 
+    useEffect(() => {
+        const subscription = player.addListener(
+            "statusChange",
+            ({ status }) => {
+                if (status === "readyToPlay") {
+                    setVideoLoading(false);
+
+                    const videoDuration = player.duration || 0;
+                    setDuration(videoDuration);
+                } else if (status === "loading") {
+                    setVideoLoading(true);
+                } else if (status === "error") {
+                    setVideoLoading(false);
+                }
+            }
+        );
+
+        return () => subscription.remove();
+    }, [player]);
+
+    useEffect(() => {
+        const subscription = player.addListener(
+            "playingChange",
+            ({ isPlaying }) => {
+                setPlaying(isPlaying);
+
+                if (isPlaying && !viewedRef.current) {
+                    viewedRef.current = true;
+                    onViewed();
+                }
+            }
+        );
+
+        return () => subscription.remove();
+    }, [player, onViewed]);
+
+    useEffect(() => {
+        const interval = setInterval(() => {
+            if (!isSeeking) {
+                setCurrentTime(player.currentTime || 0);
+                setDuration(player.duration || 0);
+            }
+        }, 500);
+
+        return () => clearInterval(interval);
+    }, [player, isSeeking]);
 
     useEffect(() => {
         return () => {
@@ -55,212 +133,276 @@ export default function PostVideoCard({ v, post }) {
         };
     }, []);
 
-    useEffect(() => {
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        const observer = new IntersectionObserver(
-            ([entry]) => {
-                if (!videoRef.current) return;
-
-                if (entry.isIntersecting) {
-                    videoRef.current
-                        .play()
-                        .catch(() => {});
-
-                    setPlaying(true);
-                    revealControls();
-                } else {
-                    if (!videoRef.current.paused) {
-                        videoRef.current.pause();
-                    }
-
-                    setPlaying(false);
-                    setShowControls(true);
-                }
-            },
-            {
-                threshold: 0.6,
-            }
-        );
-
-        observer.observe(video);
-
-        return () => {
-            observer.disconnect();
-        };
-    }, []);
-
-    const handleMouseEnter = () => {
-        revealControls();
-
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        video.play().catch(() => {});
-
-        setPlaying(true);
-    };
-
-    const handleMouseLeave = () => {
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        video.pause();
-        video.currentTime = 0;
-
-        setCurrentTime(0);
-        setPlaying(false);
-        setShowControls(true);
-    };
-
-    const togglePlay = (e) => {
-        e.stopPropagation();
-
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        if (video.paused) {
-            video.play().catch(() => {});
-            setPlaying(true);
+    const togglePlay = () => {
+        if (playing) {
+            player.pause();
         } else {
-            video.pause();
-            setPlaying(false);
+            player.play();
         }
 
         revealControls();
     };
 
-    const toggleMute = (e) => {
-        e.stopPropagation();
+    const toggleMute = () => {
+        const nextMuted = !isMuted;
 
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        video.muted = !video.muted;
-
-        setIsMuted(video.muted);
+        player.muted = nextMuted;
+        setIsMuted(nextMuted);
 
         revealControls();
     };
 
-    const changeSpeed = (e) => {
-        e.stopPropagation();
+    const changeSpeed = () => {
+        const currentIndex = SPEEDS.indexOf(playbackRate);
+        const nextIndex = (currentIndex + 1) % SPEEDS.length;
+        const nextSpeed = SPEEDS[nextIndex];
 
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        const speeds = [1, 1.25, 1.5, 1.75, 2];
-
-        const currentIndex = speeds.indexOf(playbackRate);
-
-        const nextIndex =
-            currentIndex === -1
-                ? 0
-                : (currentIndex + 1) % speeds.length;
-
-        const nextSpeed = speeds[nextIndex];
-
-        video.playbackRate = nextSpeed;
-
+        player.playbackRate = nextSpeed;
         setPlaybackRate(nextSpeed);
 
         revealControls();
     };
 
-
-    const goFullScreen = (e) => {
-        e.stopPropagation();
-
-        const video = videoRef.current;
-
-        if (!video) return;
-
-        if (document.fullscreenElement) {
-            document.exitFullscreen?.();
-        } else if (video.requestFullscreen) {
-            video.requestFullscreen();
-        }
-
-        revealControls();
-    };
-
-    const handleSeek = (e) => {
-        e.stopPropagation();
-
-        const video = videoRef.current;
-
-        if (!video || !duration) return;
-
-        const value = Number(e.target.value);
-
-        video.currentTime = value;
-
+    const handleSeek = (value) => {
         setCurrentTime(value);
-
+        player.currentTime = value;
         revealControls();
     };
 
-    const handleVideoLoaded = () => {
-        setVideoLoading(false);
+    const handleClose = () => {
+        player.pause();
 
-        const video = videoRef.current;
-
-        if (video) {
-            setDuration(video.duration || 0);
+        if (hideControlsTimer.current) {
+            clearTimeout(hideControlsTimer.current);
         }
+
+        onClose();
     };
 
+    return (
+        <View className="flex-1 bg-black justify-center">
+            <StatusBar hidden />
 
-    const handleCanPlay = () => {
-        setVideoLoading(false);
-    };
+            <Pressable
+                className="absolute inset-0"
+                onPress={revealControls}
+            >
+                <VideoView
+                    player={player}
+                    style={{
+                        width,
+                        height,
+                    }}
+                    contentFit="contain"
+                    nativeControls={false}
+                />
+            </Pressable>
 
+            {videoLoading && (
+                <View className="absolute inset-0 items-center justify-center">
+                    <ActivityIndicator
+                        size="large"
+                        color="#ffffff"
+                    />
+                </View>
+            )}
 
-    const handleWaiting = () => {
-        setVideoLoading(true);
-    };
+            {showControls && (
+                <>
+                    {/* TOP CONTROLS */}
 
+                    <View className="absolute top-12 left-4 right-4 flex-row justify-between items-center z-20">
+                        <Pressable
+                            onPress={handleClose}
+                            className="w-10 h-10 rounded-full bg-black/50 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={26}
+                                color="white"
+                            />
+                        </Pressable>
 
-    const handlePlaying = () => {
-        setVideoLoading(false);
-        setPlaying(true);
-    };
+                        {playbackRate !== 1 && (
+                            <View className="px-3 py-2 rounded-full bg-black/50">
+                                <Text className="text-white text-xs font-semibold">
+                                    {playbackRate}x
+                                </Text>
+                            </View>
+                        )}
+                    </View>
 
+                    {/* CENTER PLAY BUTTON */}
 
-    const handleTimeUpdate = () => {
-        const video = videoRef.current;
+                    <View className="absolute inset-0 items-center justify-center z-10">
+                        <Pressable
+                            onPress={togglePlay}
+                            className="w-16 h-16 rounded-full bg-black/50 items-center justify-center"
+                        >
+                            <Ionicons
+                                name={playing ? "pause" : "play"}
+                                size={32}
+                                color="white"
+                            />
+                        </Pressable>
+                    </View>
 
-        if (!video) return;
+                    {/* BOTTOM CONTROLS */}
 
-        setCurrentTime(video.currentTime);
-    };
+                    <View className="absolute bottom-8 left-4 right-4 z-20">
+                        {/* PROGRESS */}
 
+                        <View className="mb-4">
+                            <View className="h-1 bg-white/30 rounded-full overflow-hidden">
+                                <View
+                                    className="h-full bg-white rounded-full"
+                                    style={{
+                                        width: `${
+                                            duration > 0
+                                                ? Math.min(
+                                                    100,
+                                                    (currentTime / duration) * 100
+                                                )
+                                                : 0
+                                        }%`,
+                                    }}
+                                />
+                            </View>
 
-    const handleLoadedMetadata = () => {
-        const video = videoRef.current;
+                            <View className="flex-row justify-between mt-2">
+                                <Text className="text-white text-xs">
+                                    {formatTime(currentTime)}
+                                </Text>
 
-        if (!video) return;
+                                <Text className="text-white text-xs">
+                                    {formatTime(duration)}
+                                </Text>
+                            </View>
 
-        setDuration(video.duration || 0);
-    };
+                            {/* Seek buttons */}
 
+                            <View className="flex-row justify-between mt-2">
+                                <Pressable
+                                    onPress={() =>
+                                        handleSeek(
+                                            Math.max(0, currentTime - 10)
+                                        )
+                                    }
+                                    className="flex-row items-center"
+                                >
+                                    <Ionicons
+                                        name="play-back"
+                                        size={20}
+                                        color="white"
+                                    />
+                                    <Text className="text-white text-xs ml-1">
+                                        -10s
+                                    </Text>
+                                </Pressable>
 
-    const onPlay = async () => {
+                                <Pressable
+                                    onPress={() =>
+                                        handleSeek(
+                                            Math.min(
+                                                duration,
+                                                currentTime + 10
+                                            )
+                                        )
+                                    }
+                                    className="flex-row items-center"
+                                >
+                                    <Text className="text-white text-xs mr-1">
+                                        +10s
+                                    </Text>
+                                    <Ionicons
+                                        name="play-forward"
+                                        size={20}
+                                        color="white"
+                                    />
+                                </Pressable>
+                            </View>
+                        </View>
+
+                        {/* ACTION BUTTONS */}
+
+                        <View className="flex-row items-center justify-between">
+                            <Pressable
+                                onPress={toggleMute}
+                                className="flex-row items-center"
+                            >
+                                <Ionicons
+                                    name={
+                                        isMuted
+                                            ? "volume-mute"
+                                            : "volume-high"
+                                    }
+                                    size={23}
+                                    color="white"
+                                />
+
+                                <Text className="text-white text-xs ml-2">
+                                    {isMuted ? "Muted" : "Sound"}
+                                </Text>
+                            </Pressable>
+
+                            <Pressable
+                                onPress={changeSpeed}
+                                className="px-3 py-2 rounded-full bg-black/50 flex-row items-center"
+                            >
+                                <Ionicons
+                                    name="speedometer-outline"
+                                    size={18}
+                                    color="white"
+                                />
+
+                                <Text className="text-white text-xs font-semibold ml-2">
+                                    {playbackRate}x
+                                </Text>
+                            </Pressable>
+                        </View>
+                    </View>
+                </>
+            )}
+        </View>
+    );
+}
+
+export default function PostVideoCard({ v, post }) {
+    const navigation = useNavigation();
+
+    const [showFullscreen, setShowFullscreen] = useState(false);
+    const [videoLoading, setVideoLoading] = useState(true);
+
+    const viewedRef = useRef(false);
+
+    const player = useVideoPlayer(v.url, (player) => {
+        player.loop = true;
+        player.muted = true;
+        player.pause();
+    });
+
+    useEffect(() => {
+        const subscription = player.addListener(
+            "statusChange",
+            ({ status }) => {
+                if (status === "readyToPlay") {
+                    setVideoLoading(false);
+                } else if (status === "loading") {
+                    setVideoLoading(true);
+                }
+            }
+        );
+
+        return () => subscription.remove();
+    }, [player]);
+
+    const onViewed = useCallback(async () => {
         if (viewedRef.current) return;
 
         viewedRef.current = true;
 
         try {
-            await api.post(
-                `/api/post/${post.id}/view`
-            );
+            await api.post(`/api/post/${post.id}/view`);
         } catch (error) {
             console.error(
                 "VIDEO VIEW ERROR:",
@@ -269,423 +411,101 @@ export default function PostVideoCard({ v, post }) {
 
             viewedRef.current = false;
         }
+    }, [post?.id]);
+
+    const openVideo = () => {
+        player.pause();
+        setShowFullscreen(true);
     };
 
-    const handleCardClick = () => {
-        navigate(`/post/video/${post.id}`);
+    const closeVideo = () => {
+        setShowFullscreen(false);
     };
 
+    const handleCardPress = () => {
+        player.pause();
+
+        navigation.navigate("PostVideo", {
+            postId: post.id,
+        });
+    };
 
     return (
-        <div
-            key={v.id}
-            className="
-                group
-                relative
-                aspect-video
-                bg-black
-                cursor-pointer
-                overflow-hidden
-                shadow-md
-                hover:shadow-xl
-                transition-all
-                px-2
-                duration-300
-            "
-            onClick={handleCardClick}
-            onMouseEnter={handleMouseEnter}
-            onMouseLeave={handleMouseLeave}
-            onMouseMove={revealControls}
-        >
-            <video
-                ref={videoRef}
-                src={v.url}
-                className="
-                    absolute
-                    inset-0
-                    w-full
-                    h-full
-                    object-cover
-                "
-                muted={isMuted}
-                playsInline
-                preload="auto"
-
-                onLoadedData={handleVideoLoaded}
-                onCanPlay={handleCanPlay}
-                onWaiting={handleWaiting}
-                onPlaying={handlePlaying}
-                onTimeUpdate={handleTimeUpdate}
-                onLoadedMetadata={handleLoadedMetadata}
-                onPlay={onPlay}
-            />
-            <div
-                className="
-                    absolute
-                    inset-0
-                    pointer-events-none
-                    bg-gradient-to-b
-                    from-black/20
-                    via-transparent
-                    to-black/70
-                "
-            />
-            {videoLoading && (
-                <div
-                    className="
-                        absolute
-                        inset-0
-                        z-30
-                        flex
-                        items-center
-                        justify-center
-                        pointer-events-none
-                    "
-                >
-                    <div
-                        className="
-                            w-11
-                            h-11
-                            rounded-full
-                            border-[3px]
-                            border-white/25
-                            border-t-white
-                            animate-spin
-                        "
-                    />
-                </div>
-            )}
-           
-            <div
-                className={`
-                    absolute
-                    left-0
-                    right-0
-                    bottom-0
-                    z-40
-                    px-3
-                    pb-3
-                    pt-8
-
-                    transition-all
-                    duration-300
-
-                    ${
-                        showControls
-                            ? "opacity-100 translate-y-0"
-                            : "opacity-0 translate-y-2 pointer-events-none"
-                    }
-                `}
-                onClick={(e) => e.stopPropagation()}
+        <>
+            <Pressable
+                onPress={openVideo}
+                className="relative aspect-video bg-black overflow-hidden rounded-xl shadow-md"
             >
-                <div className="relative w-full mb-2">
+                <VideoView
+                    player={player}
+                    style={{
+                        width: "100%",
+                        height: "100%",
+                    }}
+                    contentFit="cover"
+                    nativeControls={false}
+                />
 
-                    <input
-                        type="range"
-                        min="0"
-                        max={duration || 0}
-                        step="0.1"
-                        value={currentTime}
-                        onChange={handleSeek}
-                        className="
-                            video-progress
-                            w-full
-                            h-[3px]
-                            appearance-none
-                            cursor-pointer
-                            rounded-full
-                            bg-white/25
-                            accent-white
-                        "
-                    />
+                {/* Gradient-like overlay */}
 
-                </div>
-                <div className="flex items-center justify-between">
+                <View className="absolute inset-0 bg-black/20" />
 
-                    {/* LEFT */}
+                {/* Loading */}
 
-                    <div className="flex items-center gap-2">
+                {videoLoading && (
+                    <View className="absolute inset-0 items-center justify-center">
+                        <ActivityIndicator
+                            size="large"
+                            color="white"
+                        />
+                    </View>
+                )}
 
-                        {/* PLAY */}
+                {/* Play icon */}
 
-                        <button
-                            type="button"
-                            onClick={togglePlay}
-                            className="
-                                w-8
-                                h-8
-                                rounded-full
-                                bg-black/30
-                                backdrop-blur-md
-                                border
-                                border-white/15
-                                flex
-                                items-center
-                                justify-center
-                                text-white
-                                hover:bg-black/50
-                                transition
-                            "
-                        >
-                            {playing ? (
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="currentColor"
-                                    className="w-4 h-4"
-                                >
-                                    <path d="M7 5h3v14H7zM14 5h3v14h-3z" />
-                                </svg>
-                            ) : (
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="currentColor"
-                                    className="w-4 h-4 ml-[1px]"
-                                >
-                                    <path d="M8 5.14v13.72a1 1 0 0 0 1.54.84l9.88-6.86a1 1 0 0 0 0-1.68L9.54 4.3A1 1 0 0 0 8 5.14Z" />
-                                </svg>
-                            )}
-                        </button>
+                <View className="absolute inset-0 items-center justify-center">
+                    <View className="w-12 h-12 rounded-full bg-black/50 items-center justify-center border border-white/30">
+                        <Ionicons
+                            name="play"
+                            size={24}
+                            color="white"
+                        />
+                    </View>
+                </View>
 
+                {/* Bottom overlay */}
 
-                        <button
-                            type="button"
-                            onClick={toggleMute}
-                            className="
-                                w-8
-                                h-8
-                                rounded-full
-                                bg-black/30
-                                backdrop-blur-md
-                                border
-                                border-white/15
-                                flex
-                                items-center
-                                justify-center
-                                text-white
-                                hover:bg-black/50
-                                transition
-                            "
-                        >
+                <View className="absolute bottom-0 left-0 right-0 px-3 py-3 bg-black/30">
+                    <View className="flex-row items-center justify-between">
+                        <Text className="text-white text-xs font-medium">
+                            Watch video
+                        </Text>
 
-                            {isMuted ? (
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                    className="w-4 h-4"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M11 5 6 9H3v6h3l5 4V5Z"
-                                    />
+                        <Ionicons
+                            name="expand-outline"
+                            size={20}
+                            color="white"
+                        />
+                    </View>
+                </View>
+            </Pressable>
 
-                                    <path
-                                        strokeLinecap="round"
-                                        d="m16 9 4 4m0-4-4 4"
-                                    />
-                                </svg>
-                            ) : (
-                                <svg
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="1.8"
-                                    className="w-4 h-4"
-                                >
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M11 5 6 9H3v6h3l5 4V5Z"
-                                    />
+            {/* FULLSCREEN VIDEO */}
 
-                                    <path
-                                        strokeLinecap="round"
-                                        strokeLinejoin="round"
-                                        d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"
-                                    />
-                                </svg>
-                            )}
-
-                        </button>
-
-                        <span
-                            className="
-                                text-[11px]
-                                sm:text-xs
-                                text-white
-                                font-medium
-                                tabular-nums
-                                ml-1
-                            "
-                        >
-                            {formatTime(currentTime)}
-                            <span className="text-white/50 mx-1">
-                                /
-                            </span>
-                            {formatTime(duration)}
-                        </span>
-
-                    </div>
-
-
-                    <div className="flex items-center gap-2">
-
-                        {/* SPEED */}
-
-                        <button
-                            type="button"
-                            onClick={changeSpeed}
-                            className="
-                                h-8
-                                min-w-8
-                                px-2
-                                rounded-full
-                                bg-black/30
-                                backdrop-blur-md
-                                border
-                                border-white/15
-                                flex
-                                items-center
-                                justify-center
-                                gap-1
-                                text-white
-                                hover:bg-black/50
-                                transition
-                            "
-                        >
-
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                className="w-4 h-4"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M4 12a8 8 0 1 1 16 0"
-                                />
-
-                                <path
-                                    strokeLinecap="round"
-                                    d="M12 12 16 8"
-                                />
-
-                                <path
-                                    strokeLinecap="round"
-                                    d="M7 19h10"
-                                />
-                            </svg>
-
-                            <span className="text-[10px] font-semibold">
-                                {playbackRate}x
-                            </span>
-
-                        </button>
-
-
-                        {/* FULLSCREEN */}
-
-                        <button
-                            type="button"
-                            onClick={goFullScreen}
-                            className="
-                                w-8
-                                h-8
-                                rounded-full
-                                bg-black/30
-                                backdrop-blur-md
-                                border
-                                border-white/15
-                                flex
-                                items-center
-                                justify-center
-                                text-white
-                                hover:bg-black/50
-                                transition
-                            "
-                        >
-
-                            <svg
-                                xmlns="http://www.w3.org/2000/svg"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="1.8"
-                                className="w-4 h-4"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    d="M8 3H5a2 2 0 0 0-2 2v3"
-                                />
-
-                                <path
-                                    strokeLinecap="round"
-                                    d="M16 3h3a2 2 0 0 1 2 2v3"
-                                />
-
-                                <path
-                                    strokeLinecap="round"
-                                    d="M8 21H5a2 2 0 0 1-2-2v-3"
-                                />
-
-                                <path
-                                    strokeLinecap="round"
-                                    d="M16 21h3a2 2 0 0 0 2-2v-3"
-                                />
-                            </svg>
-
-                        </button>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-
-            {/* ------------------------------------------------
-                SMALL SPEED INDICATOR
-            ------------------------------------------------ */}
-
-            {playbackRate !== 1 && playing && (
-                <div
-                    className="
-                        absolute
-                        top-3
-                        right-3
-                        z-30
-
-                        px-2
-                        py-1
-
-                        rounded-full
-
-                        bg-black/35
-                        backdrop-blur-md
-
-                        border
-                        border-white/15
-
-                        text-white
-                        text-[10px]
-                        font-semibold
-
-                        pointer-events-none
-                    "
-                >
-                    {playbackRate}x
-                </div>
-            )}
-
-        </div>
+            <Modal
+                visible={showFullscreen}
+                animationType="fade"
+                presentationStyle="fullScreen"
+                onRequestClose={closeVideo}
+            >
+                <VideoPlayerContent
+                    key={v.id}
+                    v={v}
+                    post={post}
+                    onClose={closeVideo}
+                    onViewed={onViewed}
+                />
+            </Modal>
+        </>
     );
 }

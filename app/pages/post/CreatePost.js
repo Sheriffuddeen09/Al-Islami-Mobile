@@ -1,1212 +1,1008 @@
+
+import React, {
+    useEffect,
+    useRef,
+    useState,
+} from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    ScrollView,
+    TouchableOpacity,
+    TextInput,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+} from "react-native";
+
+import * as ImagePicker from "expo-image-picker";
+import { VideoView, useVideoPlayer } from "expo-video";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import imagePost from './image/image.jpg'
-import "rc-slider/assets/index.css";
+import imagePost from "./image/image.jpg";
+
 import ImageCrop from "./util/ImageCrop";
-import { useEffect, useRef, useState } from "react";
 import CreatePostModal from "./CreatePostModal";
-import toast from "react-hot-toast";
-import { Send } from "lucide-react";
 
 
-export default function CreatePost({handlePostCreated}) {
-  const [text, setText] = useState("");
+export default function CreatePost({ handlePostCreated }) {
 
-  const [images, setImages] = useState([]);          // original files
-  const [croppedImages, setCroppedImages] = useState([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [showCrop, setShowCrop] = useState(false);
-  const [selectedIndex, setSelectedIndex] = useState(null);
+    const [text, setText] = useState("");
 
-  
-  const [video, setVideo] = useState(null);
-  const [videoPreview, setVideoPreview] = useState(null);
-  const [showTrimModal, setShowTrimModal] = useState(false);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const [videoTrim, setVideoTrim] = useState({
-    start: 0,
-    end: 0,
-  });
-  const [trimApplied, setTrimApplied] = useState(false);
-  const [dragType, setDragType] = useState(null);
-  const videoRef = useRef(null);
-  const trackRef = useRef(null);
+    const [images, setImages] = useState([]);
+    const [croppedImages, setCroppedImages] = useState([]);
 
-  const [loading, setLoading] = useState(false);
-  const [showVisibilityModal, setShowVisibilityModal] = useState(false);
-  const [visibility, setVisibility] = useState("public");
+    const [currentIndex, setCurrentIndex] = useState(0);
+    const [showCrop, setShowCrop] = useState(false);
+    const [selectedIndex, setSelectedIndex] = useState(null);
 
-  const [selected,setSelected] = useState(null); 
+    const [video, setVideo] = useState(null);
+    const [videoDuration, setVideoDuration] = useState(0);
 
+    const [showTrimModal, setShowTrimModal] = useState(false);
 
-  const applyTrim = () => {
-
-  if (!video) {
-    toast.error(
-      "Please select a video first."
-    );
-    return;
-  }
-
-  if (!videoDuration) {
-    toast.error(
-      "Video duration is not ready yet."
-    );
-    return;
-  }
-
-  if (
-    videoTrim.start < 0 ||
-    videoTrim.end > videoDuration ||
-    videoTrim.end <= videoTrim.start
-  ) {
-    toast.error(
-      "Please select a valid video range."
-    );
-    return;
-  }
-
-  setTrimApplied(true);
-
-  toast.success(
-    "Video trim applied."
-  );
-};
-
-  const handleVideoUpload = (file) => {
-  if (!file) return;
-
-  if (video) {
-    toast.error(
-      "You can only upload one video per post."
-    );
-    return;
-  }
-
-  const maxSize =
-    50 * 1024 * 1024; // 50MB
-
-  if (file.size > maxSize) {
-    toast.error(
-      "Video must not exceed 50MB."
-    );
-    return;
-  }
-
-  setVideo(file);
-
-  const previewUrl =
-    URL.createObjectURL(file);
-
-  setVideoPreview(previewUrl);
-
-  setVideoDuration(0);
-
-  setVideoTrim({
-    start: 0,
-    end: 0,
-  });
-
-  setTrimApplied(false);
-
-  setShowTrimModal(true);
-  setSelected(null);
-};
-
-useEffect(() => {
-  return () => {
-    if (videoPreview) {
-      URL.revokeObjectURL(videoPreview);
-    }
-  };
-}, [videoPreview]);
-
-const handleCropDone = (blob) => {
-  const file = new File(
-    [blob],
-    `image-${selectedIndex}.jpg`,
-    {
-      type: "image/jpeg",
-    }
-  );
-
-  setCroppedImages((prev) => {
-    const updated = [...prev];
-
-    updated[selectedIndex] = file;
-
-    return updated;
-  });
-
-};
-
-
-const handleVideoLoadedMetadata = (e) => {
-  const duration =
-    e.currentTarget.duration;
-
-  if (!duration || !isFinite(duration)) {
-    toast.error(
-      "Unable to read video duration."
-    );
-    return;
-  }
-
-  setVideoDuration(duration);
-
-  setVideoTrim({
-    start: 0,
-    end: duration,
-  });
-
-  setTrimApplied(false);
-};
-
-
-const handleDrag = (clientX, rect) => {
-  if (!dragType || !videoDuration) {
-    return;
-  }
-
-  const percent = Math.min(
-    Math.max(
-      (clientX - rect.left) /
-        rect.width,
-      0
-    ),
-    1
-  );
-
-  const time =
-    percent * videoDuration;
-
-  setVideoTrim((current) => {
-
-    let start = current.start;
-    let end = current.end;
-
-    if (dragType === "left") {
-      start = Math.min(
-        time,
-        end - 0.5
-      );
-    }
-
-    if (dragType === "right") {
-      end = Math.max(
-        time,
-        start + 0.5
-      );
-    }
-
-    if (dragType === "move") {
-
-      const length =
-        end - start;
-
-      start = Math.max(
-        0,
-        time - length / 2
-      );
-
-      end =
-        start + length;
-
-      if (end > videoDuration) {
-
-        end = videoDuration;
-
-        start =
-          videoDuration - length;
-      }
-    }
-
-    if (videoRef.current) {
-      videoRef.current.currentTime =
-        start;
-    }
-
-    return {
-      start,
-      end,
-    };
-  });
-  setTrimApplied(false);
-};
-
-useEffect(() => {
-
-  const handleMouseMove = (e) => {
-
-    if (
-      !dragType ||
-      !trackRef.current
-    ) {
-      return;
-    }
-
-    const rect =
-      trackRef.current.getBoundingClientRect();
-
-    handleDrag(
-      e.clientX,
-      rect
-    );
-  };
-
-
-  const handleTouchMove = (e) => {
-
-    if (
-      !dragType ||
-      !trackRef.current
-    ) {
-      return;
-    }
-
-    const rect =
-      trackRef.current.getBoundingClientRect();
-
-    handleDrag(
-      e.touches[0].clientX,
-      rect
-    );
-  };
-
-
-  const stopDragging = () => {
-    setDragType(null);
-  };
-
-
-  window.addEventListener(
-    "mousemove",
-    handleMouseMove
-  );
-
-  window.addEventListener(
-    "mouseup",
-    stopDragging
-  );
-
-  window.addEventListener(
-    "touchmove",
-    handleTouchMove
-  );
-
-  window.addEventListener(
-    "touchend",
-    stopDragging
-  );
-
-
-  return () => {
-
-    window.removeEventListener(
-      "mousemove",
-      handleMouseMove
-    );
-
-    window.removeEventListener(
-      "mouseup",
-      stopDragging
-    );
-
-    window.removeEventListener(
-      "touchmove",
-      handleTouchMove
-    );
-
-    window.removeEventListener(
-      "touchend",
-      stopDragging
-    );
-
-  };
-
-}, [dragType, videoDuration]);
-
-
-const isTrimmed =
-  videoDuration > 0 &&
-  (
-    videoTrim.start > 0 ||
-    videoTrim.end < videoDuration
-  );
-
-
-  const handleTimeUpdate = () => {
-
-  if (!videoRef.current) {
-    return;
-  }
-
-  const video =
-    videoRef.current;
-
-  if (
-    video.currentTime >=
-    videoTrim.end
-  ) {
-    video.currentTime =
-      videoTrim.start;
-  }
-
-  if (
-    video.currentTime <
-    videoTrim.start
-  ) {
-    video.currentTime =
-      videoTrim.start;
-  }
-};
-
-
-const handlePlay = () => {
-
-  if (!videoRef.current) {
-    return;
-  }
-
-  const video =
-    videoRef.current;
-
-  if (
-    video.currentTime <
-      videoTrim.start ||
-    video.currentTime >=
-      videoTrim.end
-  ) {
-    video.currentTime =
-      videoTrim.start;
-  }
-
-  video.play();
-};
-
-const removeVideo = () => {
-
-  if (videoPreview) {
-    URL.revokeObjectURL(
-      videoPreview
-    );
-  }
-
-  setVideo(null);
-  setVideoPreview(null);
-
-  setVideoDuration(0);
-
-  setVideoTrim({
-    start: 0,
-    end: 0,
-  });
-
-  setTrimApplied(false);
-
-  setShowTrimModal(false);
-};
-
-  const handleSelectImage = (index) => {
-    setSelectedIndex(index);
-  };
-
-const handleSelectImages = (files) => {
-  const selectedFiles = Array.from(files);
-
-  if (!selectedFiles.length) {
-    toast.error("Please select at least one image.", "error");
-    return;
-  }
-
-  setImages(selectedFiles);
-  setCroppedImages([]);
-
-  setCurrentIndex(0);
-
-  setSelectedIndex(null);
-
-  setSelected(null);
-  setShowCrop(true);
-
-};
-
-const submitPost = async () => {
-
-  const finalImages = images.map(
-    (image, index) =>
-      croppedImages[index] || image
-  );
-
-
-  if (
-    !text &&
-    finalImages.length === 0 &&
-    !video
-  ) {
-
-    toast.error(
-      "Please add some text, an image, or a video."
-    );
-
-    return;
-  }
-
-
-  if (
-    finalImages.length > 0 &&
-    video
-  ) {
-
-    toast.error(
-      "You can upload images OR a video, not both."
-    );
-
-    return;
-  }
-
-
-  const formData =
-    new FormData();
-
-
-  formData.append(
-    "visibility",
-    visibility
-  );
-
-
-  if (text) {
-
-    formData.append(
-      "content",
-      text
-    );
-
-  }
-
-
-  finalImages.forEach((file) => {
-
-    formData.append(
-      "images[]",
-      file
-    );
-
-  });
-
-
-  if (video) {
-
-    formData.append(
-      "video",
-      video
-    );
-
-    if (trimApplied) {
-
-      formData.append(
-        "trim_start",
-        String(videoTrim.start)
-      );
-
-      formData.append(
-        "trim_end",
-        String(videoTrim.end)
-      );
-
-    }
-
-  }
-
-
-  setLoading(true);
-  try {
-
-    const res =
-      await api.post(
-        "/api/posts",
-        formData,
-        {
-          headers: {
-            "Content-Type":
-              "multipart/form-data",
-          },
-
-        }
-      );
-    handlePostCreated(res.data?.post);
-    toast.success(
-      "Uploaded successfully!"
-    );
-
-
-    // RESET
-
-    setText("");
-
-    setImages([]);
-
-    setCroppedImages([]);
-
-    setSelectedIndex(null);
-
-
-    if (videoPreview) {
-
-      URL.revokeObjectURL(
-        videoPreview
-      );
-
-    }
-
-    setVideo(null);
-
-    setVideoPreview(null);
-
-    setVideoDuration(0);
-
-    setVideoTrim({
-      start: 0,
-      end: 0,
+    const [videoTrim, setVideoTrim] = useState({
+        start: 0,
+        end: 0,
     });
 
-    setTrimApplied(false);
+    const [trimApplied, setTrimApplied] = useState(false);
+    const [playing, setPlaying] = useState(false);
 
-    setShowTrimModal(false);
+    const [loading, setLoading] = useState(false);
 
+    const [visibility, setVisibility] = useState("public");
 
-  } catch (err) {
+    const [selected, setSelected] = useState(null);
 
-    console.error(err);
+    const videoTrimRef = useRef(videoTrim);
 
-    toast.error(
-      err.response?.data?.message ||
-      err.response?.data?.errors?.images?.[0] ||
-      err.response?.data?.errors?.video?.[0] ||
-      "Upload failed."
-    );
+    useEffect(() => {
+        videoTrimRef.current = videoTrim;
+    }, [videoTrim]);
 
-
-  } finally {
-
-    setLoading(false);
-
-  }
-
-};
-
-  return (
-    <div className="sm:px-6 px-2 lg:ml-64 max-w-3xl mx-auto">
-
-      <CreatePostModal text={text} setText={setText}
-      submitPost={submitPost} loading={loading}
-      handleSelectImages={handleSelectImages} imagePost={imagePost} video={video} images={images}
-      visibility={visibility} setVisibility={setVisibility} handleVideoUpload={handleVideoUpload}
-      selected={selected} setSelected={setSelected} />
+    // Native video player.
+    const player = useVideoPlayer(video?.uri ?? null, (player) => {
+        player.loop = false;
+        player.timeUpdateEventInterval = 0.25;
+    });
 
 
-      {showCrop && images.length > 0 && (
-   <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center">
+    // --------------------------------------------------
+    // HELPERS
+    // --------------------------------------------------
 
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        w-full
-        h-full
-        sm:w-[90vw]
-        sm:h-[96vh]
-        sm:max-w-5xl
-        rounded-xl
-        relative
-        p-4
-        flex
-        flex-col flex items-center justify-center
-        overflow-y-auto scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
+    const showError = (message) => {
+        Alert.alert("Al-Islami", message || "Something went wrong.");
+    };
 
-      <button
-        onClick={() => setShowCrop(false)}
-        className="absolute top-3 right-3 p-2 rounded-full"
-      >
-        ✕
-      </button>
-      <div className="border border-green-500 sm:h-96 w-80 sm:w-96 w-full flex 
-      items-center justify-center rounded-xl py-2 px-4 mb-6">
+    const showSuccess = (message) => {
+        Alert.alert("Al-Islami", message);
+    };
 
-  {selectedIndex !== null ? (
-    <ImageCrop
-      url={URL.createObjectURL(
-        croppedImages[selectedIndex] ||
-        images[selectedIndex]
-      )}
-      onCropDone={handleCropDone}
-      selectedIndex={selectedIndex}
-      setCurrentIndex={setCurrentIndex}
-      croppedImages={croppedImages}
-      setSelectedIndex={setSelectedIndex}
-    />
+    const getAsset = (item) => {
+        if (!item?.uri) return null;
 
-  ) : (
+        return {
+            uri: item.uri,
+            name: item.fileName || `upload-${Date.now()}`,
+            type: item.mimeType || (
+                item.type === "video"
+                    ? "video/mp4"
+                    : "image/jpeg"
+            ),
+        };
+    };
 
-    <div className="flex flex-col items-center justify-center h-full">
+    const normalizeAssets = (input) => {
 
-      <img
-        src={URL.createObjectURL(
-          croppedImages[currentIndex] ||
-          images[currentIndex]
-        )}
-        alt={`Image ${currentIndex + 1}`}
-        className="
-          max-w-full
-          max-h-[55vh]
-          object-contain
-          rounded-xl
-        "
-      />
+        if (!input) return [];
 
-      {/* CROP IMAGE BUTTON */}
-      <button
-        type="button"
-        onClick={() => {
-          setSelectedIndex(currentIndex);
-        }}
-        className="
-          mt-2
-          bg-green-600
-          hover:bg-green-700
-          text-white
-          px-6
-          py-2 text-sm
-          rounded-lg
-          font-semibold
-          transition
-        "
-      >
-        Crop Image
-      </button>
+        if (Array.isArray(input)) {
+            return input;
+        }
 
-    </div>
+        if (Array.isArray(input.assets)) {
+            return input.assets;
+        }
 
-  )}
+        if (input.uri) {
+            return [input];
+        }
 
-</div>
+        return [];
+    };
 
 
-  <div className="flex flex-row border-b pb-2 overflow-y-auto flex items-center justify-center w-[90%] max-w-3xl
-            scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin gap-3 mb-6">
+    // --------------------------------------------------
+    // IMAGE PICKER
+    // --------------------------------------------------
 
-    {images.map((image, index) => {
-      const isSelected = selectedIndex === index;
-      const isCropped = !!croppedImages[index];
+    const handleSelectImages = async (input) => {
 
-      return (
-        <div
-          key={index}
-          onClick={() => handleSelectImage(index)}
-          className={`
-            relative cursor-pointer rounded-xl
-            border-2 transition-all duration-200
-            ${
-              isSelected
-                ? "border-green-500 ring-2 ring-green-200"
-                : "border-gray-200 hover:border-green-400"
+        let selectedFiles = normalizeAssets(input);
+
+        // If no assets were passed, open the native picker.
+        if (!selectedFiles.length) {
+
+            const permission =
+                await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+            if (!permission.granted) {
+                showError("Please allow photo library access to select images.");
+                return;
             }
-          `}
-        >
-          <img
-            src={URL.createObjectURL(
-              croppedImages[index] || image
-            )}
-            alt={`Selected ${index + 1}`}
-            className="w-20 h-10 sm:h-16 object-cover"
-          />
 
-          {/* SELECTED INDICATOR */}
-          {isSelected && (
-            <div className="absolute inset-0 bg-green-500/10 flex items-start justify-end p-1">
-              <span className="bg-green-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm">
-                ✓
-              </span>
-            </div>
-          )}
+            const result =
+                await ImagePicker.launchImageLibraryAsync({
+                    mediaTypes: ["images"],
+                    allowsMultipleSelection: true,
+                    quality: 1,
+                    selectionLimit: 10,
+                });
 
-          {/* CROPPED INDICATOR */}
-          {isCropped && !isSelected && (
-            <div className="absolute bottom-1 left-1 bg-green-500 text-white text-xs px-2 py-1 rounded">
-              Cropped
-            </div>
-          )}
-        </div>
-      );
-    })}
+            if (result.canceled) return;
 
-  </div>
+            selectedFiles = result.assets || [];
+        }
+
+        if (!selectedFiles.length) {
+            showError("Please select at least one image.");
+            return;
+        }
+
+        const validImages = selectedFiles.filter(
+            (item) => item?.uri && item.type !== "video"
+        );
+
+        if (!validImages.length) {
+            showError("No valid images were selected.");
+            return;
+        }
+
+        const maxSize = 15 * 1024 * 1024;
+
+        const oversized = validImages.find(
+            (item) => item.fileSize && item.fileSize > maxSize
+        );
+
+        if (oversized) {
+            showError("Each image must not exceed 15MB.");
+            return;
+        }
+
+        if (video) {
+            showError("You can upload images OR a video, not both.");
+            return;
+        }
+
+        setImages(validImages);
+        setCroppedImages([]);
+
+        setCurrentIndex(0);
+        setSelectedIndex(null);
+
+        setSelected(null);
+        setShowCrop(true);
+    };
 
 
-  {/* CROP AREA */}
-  
+    // --------------------------------------------------
+    // VIDEO PICKER
+    // --------------------------------------------------
 
-  {/* SUBMIT */}
-  <div
-        className="
-          shrink-0
-          flex
-          justify-end
-          absolute bottom-3 right-6
-          pt-3
-          
-        "
-      >
+    const handleVideoUpload = async (input) => {
 
-        <button
-          type="button"
-           onClick={() =>{submitPost()}}
-          disabled={images.length === 0 || loading}
-          className="
-            bg-green-600
-            hover:bg-green-700
-            disabled:bg-gray-400
-            text-white
-            px-8
-            py-3
-            rounded-lg
-            font-semibold
-          "
-        >
-       
-       {loading ? <svg
-              className="animate-spin h-5 w-5 text-white mx-auto"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
+        let selectedVideo = normalizeAssets(input)[0];
+
+        if (!selectedVideo) {
+
+            const permission =
+                await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+            if (!permission.granted) {
+                showError("Please allow photo library access to select a video.");
+                return;
+            }
+
+            const result =
+                await ImagePicker.launchImageLibraryAsync({
+                    mediaTypes: ["videos"],
+                    allowsMultipleSelection: false,
+                    quality: 1,
+                });
+
+            if (result.canceled) return;
+
+            selectedVideo = result.assets?.[0];
+        }
+
+        if (!selectedVideo?.uri) return;
+
+        if (images.length > 0) {
+            showError("You can upload images OR a video, not both.");
+            return;
+        }
+
+        const maxSize = 50 * 1024 * 1024;
+
+        if (selectedVideo.fileSize && selectedVideo.fileSize > maxSize) {
+            showError("Video must not exceed 50MB.");
+            return;
+        }
+
+        setVideo({
+            uri: selectedVideo.uri,
+            fileName: selectedVideo.fileName || `video-${Date.now()}.mp4`,
+            mimeType: selectedVideo.mimeType || "video/mp4",
+            fileSize: selectedVideo.fileSize,
+        });
+
+        setVideoDuration(0);
+
+        setVideoTrim({
+            start: 0,
+            end: 0,
+        });
+
+        setTrimApplied(false);
+        setPlaying(false);
+
+        setShowTrimModal(true);
+        setSelected(null);
+    };
+
+
+    // --------------------------------------------------
+    // VIDEO PLAYER EVENTS
+    // --------------------------------------------------
+
+    useEffect(() => {
+
+        if (!video) return;
+
+        const statusSubscription = player.addListener(
+            "statusChange",
+            ({ status }) => {
+
+                if (status === "readyToPlay") {
+
+                    const duration = player.duration;
+
+                    if (duration && Number.isFinite(duration)) {
+
+                        setVideoDuration(duration);
+
+                        setVideoTrim({
+                            start: 0,
+                            end: duration,
+                        });
+
+                        setTrimApplied(false);
+                    }
+                }
+            }
+        );
+
+        const timeSubscription = player.addListener(
+            "timeUpdate",
+            ({ currentTime }) => {
+
+                const trim = videoTrimRef.current;
+
+                if (
+                    trim.end > trim.start &&
+                    currentTime >= trim.end
+                ) {
+                    player.currentTime = trim.start;
+                }
+            }
+        );
+
+        return () => {
+            statusSubscription.remove();
+            timeSubscription.remove();
+        };
+
+    }, [video?.uri, player]);
+
+
+    // --------------------------------------------------
+    // VIDEO TRIMMING
+    // --------------------------------------------------
+
+    const updateTrim = (field, value) => {
+
+        const parsedValue = Number(value);
+
+        if (!Number.isFinite(parsedValue)) return;
+
+        setVideoTrim((current) => {
+
+            let start = current.start;
+            let end = current.end;
+
+            if (field === "start") {
+                start = Math.max(
+                    0,
+                    Math.min(parsedValue, end - 0.5)
+                );
+            }
+
+            if (field === "end") {
+                end = Math.min(
+                    videoDuration,
+                    Math.max(parsedValue, start + 0.5)
+                );
+            }
+
+            const updated = { start, end };
+
+            videoTrimRef.current = updated;
+
+            return updated;
+        });
+
+        setTrimApplied(false);
+    };
+
+
+    const applyTrim = () => {
+
+        if (!video) {
+            showError("Please select a video first.");
+            return;
+        }
+
+        if (!videoDuration) {
+            showError("Video duration is not ready yet.");
+            return;
+        }
+
+        if (
+            videoTrim.start < 0 ||
+            videoTrim.end > videoDuration ||
+            videoTrim.end <= videoTrim.start ||
+            videoTrim.end - videoTrim.start < 0.5
+        ) {
+            showError("Please select a valid video range.");
+            return;
+        }
+
+        player.pause();
+        player.currentTime = videoTrim.start;
+
+        setPlaying(false);
+        setTrimApplied(true);
+
+        showSuccess("Video trim applied.");
+    };
+
+
+    const playVideo = () => {
+
+        if (!video) return;
+
+        if (
+            player.currentTime < videoTrim.start ||
+            player.currentTime >= videoTrim.end
+        ) {
+            player.currentTime = videoTrim.start;
+        }
+
+        player.play();
+        setPlaying(true);
+    };
+
+
+    const pauseVideo = () => {
+        player.pause();
+        setPlaying(false);
+    };
+
+
+    const removeVideo = () => {
+
+        player.pause();
+
+        setVideo(null);
+        setVideoDuration(0);
+
+        setVideoTrim({
+            start: 0,
+            end: 0,
+        });
+
+        setTrimApplied(false);
+        setPlaying(false);
+
+        setShowTrimModal(false);
+    };
+
+
+    // --------------------------------------------------
+    // IMAGE CROPPING
+    // --------------------------------------------------
+
+    const handleCropDone = (result) => {
+
+        if (!result?.uri || selectedIndex === null) return;
+
+        setCroppedImages((previous) => {
+
+            const updated = [...previous];
+
+            updated[selectedIndex] = result;
+
+            return updated;
+        });
+    };
+
+
+    const handleSelectImage = (index) => {
+        setSelectedIndex(index);
+    };
+
+
+    const getImageUri = (index) => {
+
+        return (
+            croppedImages[index]?.uri ||
+            images[index]?.uri ||
+            null
+        );
+    };
+
+
+    // --------------------------------------------------
+    // POST SUBMISSION
+    // --------------------------------------------------
+
+    const submitPost = async () => {
+
+        const finalImages = images.map(
+            (image, index) => croppedImages[index] || image
+        );
+
+        if (
+            !text.trim() &&
+            finalImages.length === 0 &&
+            !video
+        ) {
+            showError("Please add some text, an image, or a video.");
+            return;
+        }
+
+        if (finalImages.length > 0 && video) {
+            showError("You can upload images OR a video, not both.");
+            return;
+        }
+
+        if (video && trimApplied && !videoDuration) {
+            showError("Video duration is not ready yet.");
+            return;
+        }
+
+        const formData = new FormData();
+
+        formData.append("visibility", visibility);
+
+        if (text.trim()) {
+            formData.append("content", text.trim());
+        }
+
+        finalImages.forEach((image, index) => {
+
+            const file = getAsset({
+                ...image,
+                fileName: image.fileName || `image-${index + 1}.jpg`,
+                mimeType: image.mimeType || "image/jpeg",
+            });
+
+            if (file) {
+                formData.append("images[]", file);
+            }
+        });
+
+        if (video) {
+
+            const videoFile = getAsset({
+                ...video,
+                type: "video",
+            });
+
+            formData.append("video", videoFile);
+
+            if (trimApplied) {
+
+                formData.append(
+                    "trim_start",
+                    String(videoTrim.start)
+                );
+
+                formData.append(
+                    "trim_end",
+                    String(videoTrim.end)
+                );
+            }
+        }
+
+        setLoading(true);
+
+        try {
+
+            const res = await api.post(
+                "/api/posts",
+                formData,
+                {
+                    headers: {
+                        "Content-Type": "multipart/form-data",
+                    },
+                }
+            );
+
+            handlePostCreated?.(res.data?.post);
+
+            showSuccess("Uploaded successfully!");
+
+            // Reset form.
+            setText("");
+
+            setImages([]);
+            setCroppedImages([]);
+
+            setCurrentIndex(0);
+            setSelectedIndex(null);
+
+            removeVideo();
+
+            setShowCrop(false);
+            setSelected(null);
+
+        } catch (err) {
+
+            console.error("Post upload error:", err);
+
+            const message =
+                err.response?.data?.message ||
+                err.response?.data?.errors?.images?.[0] ||
+                err.response?.data?.errors?.video?.[0] ||
+                "Upload failed.";
+
+            showError(message);
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+
+    // --------------------------------------------------
+    // RENDER
+    // --------------------------------------------------
+
+    return (
+        <View className="flex-1 w-full">
+
+            <CreatePostModal
+                text={text}
+                setText={setText}
+                submitPost={submitPost}
+                loading={loading}
+                handleSelectImages={handleSelectImages}
+                imagePost={imagePost}
+                video={video}
+                images={images}
+                visibility={visibility}
+                setVisibility={setVisibility}
+                handleVideoUpload={handleVideoUpload}
+                selected={selected}
+                setSelected={setSelected}
+            />
+
+
+            {/* =========================================
+                IMAGE CROP MODAL
+            ========================================= */}
+
+            <Modal
+                visible={showCrop}
+                animationType="slide"
+                presentationStyle="fullScreen"
+                onRequestClose={() => setShowCrop(false)}
             >
-              <circle
-                className=""
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              ></circle>
-              <path
-                className=""
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-              ></path>
-            </svg> : <p className='inline-flex gap-2 items-center'> 
-            <Send /> Send Post
-            </p>}
-{/*  */}
 
-      </button>
+                <View className="flex-1 bg-white dark:bg-gray-950 px-3 pt-10">
 
-      </div>
-</div>
-  </div>
-)} 
+                    {/* HEADER */}
+                    <View className="flex-row items-center justify-between mb-4">
 
-{showTrimModal && video && (
-  <div
-    className="
-      fixed
-      inset-0
-      z-40
-      bg-black/70
-      flex
-      items-center
-      justify-center
-      p-4
-    "
-  >
+                        <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                            Edit Images
+                        </Text>
 
-    <div
-      className="
-        relative
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        w-full
-        max-w-2xl
-        max-h-[95vh]
-        overflow-y-auto
-        rounded-2xl
-        shadow-2xl
-        p-5
-        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-      "
-    >
+                        <TouchableOpacity
+                            onPress={() => setShowCrop(false)}
+                            className="w-10 h-10 rounded-full bg-gray-200 dark:bg-gray-800 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={24}
+                                color="#888888"
+                            />
+                        </TouchableOpacity>
 
-      {/* CLOSE */}
-
-      {/* TITLE */}
-
-      <div className="mb-4">
-
-        <h2 className="text-xl font-bold">
-          {trimApplied
-            ? "Video Trimmed"
-            : "Trim Video"}
-        </h2>
-
-        <p className="text-sm  mt-1">
-          Drag the handles to select
-          the part of the video you
-          want to upload.
-        </p>
-
-      </div>
+                    </View>
 
 
-      {/* VIDEO */}
+                    {/* MAIN IMAGE AREA */}
+                    <View className="flex-1 border border-green-500 rounded-xl p-3 mb-4">
 
-      <div
-        className="
-          w-full
-          flex
-          items-center
-          justify-center
-          bg-black
-          rounded-xl
-          overflow-hidden
-        "
-      >
+                        {selectedIndex !== null ? (
 
-        <video
-          ref={videoRef}
-          src={videoPreview}
-          controls
-          playsInline
-          className="
-            w-full
-            max-h-[45vh]
-            object-contain
-          "
-          onLoadedMetadata={
-            handleVideoLoadedMetadata
-          }
-          onTimeUpdate={
-            handleTimeUpdate
-          }
-          onPlay={
-            handlePlay
-          }
-        />
+                            <ImageCrop
+                                key={`crop-${selectedIndex}`}
+                                url={getImageUri(selectedIndex)}
+                                onCropDone={handleCropDone}
+                                selectedIndex={selectedIndex}
+                                setSelectedIndex={setSelectedIndex}
+                                croppedImages={croppedImages}
+                                setCurrentIndex={setCurrentIndex}
+                            />
 
-      </div>
+                        ) : (
 
+                            <View className="flex-1 items-center justify-center">
 
-      {/* TRIM SECTION */}
+                                {getImageUri(currentIndex) ? (
+                                    <Image
+                                        source={{
+                                            uri: getImageUri(currentIndex),
+                                        }}
+                                        resizeMode="contain"
+                                        className="w-full flex-1"
+                                    />
+                                ) : null}
 
-      {videoDuration > 0 && (
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setSelectedIndex(currentIndex);
+                                    }}
+                                    className="mt-4 bg-green-600 px-6 py-3 rounded-lg"
+                                >
 
-        <div className="mt-5">
+                                    <Text className="text-white font-semibold">
+                                        Crop Image
+                                    </Text>
 
-          {/* TRACK */}
+                                </TouchableOpacity>
 
-          <div
-            ref={trackRef}
-            className="
-              relative
-              w-full
-              h-10
-              bg-gray-800
-              rounded-xl
-              overflow-hidden
-              touch-none
-              select-none
-            "
-          >
+                            </View>
 
-            {/* SELECTED RANGE */}
+                        )}
 
-            <div
-              className="
-                absolute
-                top-0
-                h-full
-                bg-green-500/40
-                border-x-2
-                border-green-500
-              "
-              style={{
-                left:
-                  `${
-                    (
-                      videoTrim.start /
-                      videoDuration
-                    ) * 100
-                  }%`,
-
-                width:
-                  `${
-                    (
-                      (
-                        videoTrim.end -
-                        videoTrim.start
-                      ) /
-                      videoDuration
-                    ) * 100
-                  }%`,
-              }}
-            />
+                    </View>
 
 
-            {/* LEFT HANDLE */}
+                    {/* IMAGE THUMBNAILS */}
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        className="max-h-24 mb-4"
+                        contentContainerStyle={{
+                            alignItems: "center",
+                            gap: 10,
+                            paddingBottom: 8,
+                        }}
+                    >
 
-            <div
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setDragType("left");
-              }}
-              onTouchStart={(e) => {
-                e.preventDefault();
-                setDragType("left");
-              }}
-              className="
-                absolute
-                top-0
-                w-4
-                h-full
-                bg-white
-                rounded-md
-                shadow-lg
-                cursor-ew-resize
-                z-30
-              "
-              style={{
-                left:
-                  `${
-                    (
-                      videoTrim.start /
-                      videoDuration
-                    ) * 100
-                  }%`,
+                        {images.map((image, index) => {
 
-                transform:
-                  "translateX(-50%)",
-              }}
-            />
+                            const isSelected = selectedIndex === index;
+                            const isCropped = Boolean(croppedImages[index]);
 
+                            return (
 
-            {/* RIGHT HANDLE */}
+                                <TouchableOpacity
+                                    key={`image-${index}`}
+                                    onPress={() => handleSelectImage(index)}
+                                    className={`relative rounded-lg overflow-hidden border-2 ${
+                                        isSelected
+                                            ? "border-green-500"
+                                            : "border-gray-300"
+                                    }`}
+                                >
 
-            <div
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setDragType("right");
-              }}
-              onTouchStart={(e) => {
-                e.preventDefault();
-                setDragType("right");
-              }}
-              className="
-                absolute
-                top-0
-                w-4
-                h-full
-                bg-white
-                rounded-md
-                shadow-lg
-                cursor-ew-resize
-                z-30
-              "
-              style={{
-                left:
-                  `${
-                    (
-                      videoTrim.end /
-                      videoDuration
-                    ) * 100
-                  }%`,
+                                    <Image
+                                        source={{
+                                            uri: getImageUri(index),
+                                        }}
+                                        className="w-20 h-16"
+                                        resizeMode="cover"
+                                    />
 
-                transform:
-                  "translateX(-50%)",
-              }}
-            />
+                                    {isCropped && (
+                                        <View className="absolute bottom-0 left-0 right-0 bg-green-600 py-1">
+
+                                            <Text className="text-white text-center text-[9px] font-bold">
+                                                CROPPED
+                                            </Text>
+
+                                        </View>
+                                    )}
+
+                                    {isSelected && (
+                                        <View className="absolute top-1 right-1 bg-green-600 rounded-full w-5 h-5 items-center justify-center">
+
+                                            <Ionicons
+                                                name="checkmark"
+                                                size={13}
+                                                color="#FFFFFF"
+                                            />
+
+                                        </View>
+                                    )}
+
+                                </TouchableOpacity>
+                            );
+                        })}
+
+                    </ScrollView>
 
 
-            {/* MOVE SELECTED RANGE */}
+                    {/* SUBMIT */}
+                    <View className="pb-5">
 
-            <div
-              onMouseDown={(e) => {
-                e.preventDefault();
-                setDragType("move");
-              }}
-              onTouchStart={(e) => {
-                e.preventDefault();
-                setDragType("move");
-              }}
-              className="
-                absolute
-                top-0
-                h-full
-                cursor-grab
-                active:cursor-grabbing
-                z-20
-                touch-none
-              "
-              style={{
-                left:
-                  `${
-                    (
-                      videoTrim.start /
-                      videoDuration
-                    ) * 100
-                  }%`,
+                        <TouchableOpacity
+                            onPress={submitPost}
+                            disabled={images.length === 0 || loading}
+                            className={`rounded-xl py-4 items-center flex-row justify-center gap-2 ${
+                                loading || images.length === 0
+                                    ? "bg-gray-400"
+                                    : "bg-green-600"
+                            }`}
+                        >
 
-                width:
-                  `${
-                    (
-                      (
-                        videoTrim.end -
-                        videoTrim.start
-                      ) /
-                      videoDuration
-                    ) * 100
-                  }%`,
-              }}
-            />
+                            {loading ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                            ) : (
+                                <>
+                                    <Ionicons
+                                        name="send"
+                                        size={19}
+                                        color="#FFFFFF"
+                                    />
 
-          </div>
+                                    <Text className="text-white font-bold">
+                                        Send Post
+                                    </Text>
+                                </>
+                            )}
+
+                        </TouchableOpacity>
+
+                    </View>
+
+                </View>
+
+            </Modal>
 
 
-          {/* TIME */}
+            {/* =========================================
+                VIDEO TRIM MODAL
+            ========================================= */}
 
-          <div
-            className="
-              text-center
-              text-sm
-              font-semibold
-              mt-3
-            "
-          >
-
-            {isTrimmed
-              ? `${videoTrim.start.toFixed(1)}s — ${videoTrim.end.toFixed(1)}s`
-              : "Full video"}
-
-          </div>
-
-
-          {/* BUTTONS */}
-
-          <div
-            className="
-              flex
-              items-center
-              justify-between flex wrap
-              gap-3
-              mt-5
-            "
-          >
-
-            {/* REMOVE */}
-
-            <button
-              type="button"
-              onClick={removeVideo}
-              className="
-                sm:px-4 px-2 text-sm
-                sm:py-2 py-1
-                rounded-lg
-                bg-red-500
-                hover:bg-red-600
-                text-white
-                font-semibold
-              "
+            <Modal
+                visible={showTrimModal}
+                animationType="slide"
+                transparent
+                onRequestClose={() => setShowTrimModal(false)}
             >
-              Remove
-            </button>
+
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === "ios" ? "padding" : undefined}
+                    className="flex-1 bg-black/70 justify-center px-4"
+                >
+
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-5 max-h-[90%]">
+
+                        {/* HEADER */}
+                        <View className="flex-row items-center justify-between mb-4">
+
+                            <View className="flex-1">
+
+                                <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                                    {trimApplied ? "Video Trimmed" : "Trim Video"}
+                                </Text>
+
+                                <Text className="text-gray-500 text-sm mt-1">
+                                    Choose the start and end of your video.
+                                </Text>
+
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={() => setShowTrimModal(false)}
+                                className="p-2"
+                            >
+
+                                <Ionicons
+                                    name="close"
+                                    size={25}
+                                    color="#888888"
+                                />
+
+                            </TouchableOpacity>
+
+                        </View>
 
 
-            <div className="flex gap-3">
+                        {/* VIDEO PREVIEW */}
+                        <View className="w-full bg-black rounded-xl overflow-hidden">
 
-              {/* APPLY */}
+                            <VideoView
+                                player={player}
+                                style={{
+                                    width: "100%",
+                                    height: 220,
+                                }}
+                                contentFit="contain"
+                                nativeControls
+                                allowsFullscreen={false}
+                            />
 
-              <button
-                type="button"
-                onClick={applyTrim}
-                className={`
-                  sm:px-5 px-2 text-sm
-                  sm:py-2 py-1
-                  rounded-lg
-                  text-white
-                  font-semibold
-                  transition
-
-                  ${
-                    trimApplied
-                      ? "bg-green-700"
-                      : "bg-green-600 hover:bg-green-700"
-                  }
-                `}
-              >
-
-                {trimApplied
-                  ? "Trimmed ✓"
-                  : "Apply Trim"}
-
-              </button>
+                        </View>
 
 
-              {/* SUBMIT */}
+                        {/* PLAY / PAUSE */}
+                        <TouchableOpacity
+                            onPress={playing ? pauseVideo : playVideo}
+                            className="mt-3 bg-gray-800 rounded-lg py-3 flex-row items-center justify-center gap-2"
+                        >
 
-               <button
-          type="button"
-          onClick={() => {submitPost()}}
-          disabled={video.length === 0 || loading}
-          className="
-            bg-green-600
-            hover:bg-green-700
-            disabled:bg-gray-400
-            text-white
-            sm:px-8 px-2 text-sm
-            sm:py-3 py-1
-            rounded-lg
-            font-semibold
-          "
-        >
-       
-       {loading ? <svg
-              className="animate-spin h-5 w-5 text-white mx-auto"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className=""
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              ></circle>
-              <path
-                className=""
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-              ></path>
-            </svg> : <p className='inline-flex gap-2 items-center'> 
-            <Send /> Send Post
-            </p>}
+                            <Ionicons
+                                name={playing ? "pause" : "play"}
+                                size={20}
+                                color="#FFFFFF"
+                            />
+
+                            <Text className="text-white font-semibold">
+                                {playing ? "Pause Preview" : "Play Preview"}
+                            </Text>
+
+                        </TouchableOpacity>
 
 
-      </button>
+                        {/* DURATION */}
+                        <View className="mt-5">
 
-            </div>
+                            <Text className="text-gray-900 dark:text-white font-semibold mb-3">
+                                Video duration: {videoDuration.toFixed(1)} seconds
+                            </Text>
 
-          </div>
+                            {!videoDuration ? (
 
-        </div>
+                                <View className="py-4 items-center">
 
-      )}
+                                    <ActivityIndicator color="#16A34A" />
 
-    </div>
+                                    <Text className="text-gray-500 mt-2">
+                                        Loading video information...
+                                    </Text>
 
-  </div>
-)}
+                                </View>
 
- 
+                            ) : (
 
-        </div>
-  );
+                                <>
+                                    {/* START TIME */}
+                                    <Text className="text-gray-700 dark:text-gray-300 text-sm mb-2">
+                                        Start time (seconds)
+                                    </Text>
+
+                                    <TextInput
+                                        value={String(videoTrim.start)}
+                                        onChangeText={(value) => updateTrim("start", value)}
+                                        keyboardType="decimal-pad"
+                                        className="border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-3 text-gray-900 dark:text-white mb-4"
+                                    />
+
+
+                                    {/* END TIME */}
+                                    <Text className="text-gray-700 dark:text-gray-300 text-sm mb-2">
+                                        End time (seconds)
+                                    </Text>
+
+                                    <TextInput
+                                        value={String(videoTrim.end)}
+                                        onChangeText={(value) => updateTrim("end", value)}
+                                        keyboardType="decimal-pad"
+                                        className="border border-gray-300 dark:border-gray-700 rounded-lg px-3 py-3 text-gray-900 dark:text-white"
+                                    />
+
+                                    <Text className="text-center text-gray-500 text-sm mt-3">
+                                        Selected: {videoTrim.start.toFixed(1)}s — {videoTrim.end.toFixed(1)}s
+                                    </Text>
+
+                                    <Text className="text-center text-gray-500 text-xs mt-1">
+                                        Selected length: {Math.max(0, videoTrim.end - videoTrim.start).toFixed(1)} seconds
+                                    </Text>
+                                </>
+                            )}
+
+                        </View>
+
+
+                        {/* VIDEO ACTIONS */}
+                        <View className="flex-row items-center justify-between gap-2 mt-6">
+
+                            <TouchableOpacity
+                                onPress={removeVideo}
+                                className="bg-red-500 px-4 py-3 rounded-lg"
+                            >
+
+                                <Text className="text-white font-semibold">
+                                    Remove
+                                </Text>
+
+                            </TouchableOpacity>
+
+
+                            <TouchableOpacity
+                                onPress={applyTrim}
+                                disabled={!videoDuration}
+                                className={`px-4 py-3 rounded-lg ${
+                                    trimApplied
+                                        ? "bg-green-800"
+                                        : "bg-green-600"
+                                }`}
+                            >
+
+                                <Text className="text-white font-semibold">
+                                    {trimApplied ? "Trimmed ✓" : "Apply Trim"}
+                                </Text>
+
+                            </TouchableOpacity>
+
+                        </View>
+
+
+                        {/* SUBMIT POST */}
+                        <TouchableOpacity
+                            onPress={submitPost}
+                            disabled={!video || loading}
+                            className="mt-3 bg-green-600 rounded-lg py-4 items-center flex-row justify-center gap-2"
+                        >
+
+                            {loading ? (
+                                <ActivityIndicator color="#FFFFFF" />
+                            ) : (
+                                <>
+                                    <Ionicons
+                                        name="send"
+                                        size={18}
+                                        color="#FFFFFF"
+                                    />
+
+                                    <Text className="text-white font-bold">
+                                        Send Post
+                                    </Text>
+                                </>
+                            )}
+
+                        </TouchableOpacity>
+
+                    </View>
+
+                </KeyboardAvoidingView>
+
+            </Modal>
+
+        </View>
+    );
 }

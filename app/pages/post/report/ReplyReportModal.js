@@ -1,119 +1,265 @@
-import toast, { Toaster } from "react-hot-toast";
-import { useState } from "react";
-import api from "../../../Api/axios";
-import { useAuth } from "../../../layout/AuthProvider";
 
+import React, { useState } from "react";
+
+import {
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    ScrollView,
+    KeyboardAvoidingView,
+    Platform,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
+import api from "../../../Api/axios";
 
 export function ReplyReportModal({ onClose, reply }) {
 
-  const [reason, setReason] = useState("");
+    const [reason, setReason] = useState("");
     const [details, setDetails] = useState("");
     const [loading, setLoading] = useState(false);
-    const { user } = useAuth();
 
- const submitReport = async () => {
-  if (!reason) return;
+    const reasons = [
+        "Spam or misleading",
+        "Harassment or hate",
+        "Sexual content",
+        "Violence",
+        "Other",
+    ];
 
-  const reportedUserId = reply?.user?.id;
-  const targetId = reply?.id;
+    const submitReport = async () => {
 
-  if (!reportedUserId || !targetId) {
-    toast.error("Invalid report target");
-    return;
-  }
+        if (!reason) {
+            Alert.alert(
+                "Required",
+                "Please select a reason for reporting."
+            );
+            return;
+        }
 
-  setLoading(true);
-  try {
-    const res = await api.post("/api/comment/report", {
-      comment_id: targetId,          // ✅ real comment/reply id
-      reported_user_id: reportedUserId, // ✅ real user id
-      reason,
-      details,
-    });
+        const reportedUserId = reply?.user?.id;
+        const targetId = reply?.id;
 
-    toast.success(res.data.message || "Report submitted successfully");
-    onClose();
-  } catch (err) {
-    console.error(err);
-    toast.error(err.response?.data?.message || err.message);
-  } finally {
-    setLoading(false);
-  }
-};
+        if (!reportedUserId || !targetId) {
+            Alert.alert("Error", "Invalid report target.");
+            return;
+        }
 
+        setLoading(true);
 
-  const content = (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-[var(--bg-color)] text-[var(--text-color)] sm:w-96 w-72 rounded shadow p-4">
-        <h2 className="font-semibold mb-3">Report message</h2>
+        try {
 
-        {[
-          "Spam or misleading",
-          "Harassment or hate",
-          "Sexual content",
-          "Violence",
-          "Other",
-        ].map((r) => (
-          <label key={r} className="flex gap-2 mb-2">
-            <input
-              type="radio"
-              name="reason"
-              value={r}
-              onChange={() => setReason(r)}
-            />
-            {r}
-          </label>
-        ))}
+            const res = await api.post("/api/comment/report", {
+                comment_id: targetId,
+                reported_user_id: reportedUserId,
+                reason,
+                details,
+            });
 
-        <textarea
-          placeholder="Additional details (optional)"
-          className="w-full border text-black rounded p-2 mt-2
-           scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-          onChange={(e) => setDetails(e.target.value)}
-        />
+            Alert.alert(
+                "Report submitted",
+                res.data.message || "Report submitted successfully",
+                [
+                    {
+                        text: "OK",
+                        onPress: () => onClose?.(),
+                    },
+                ]
+            );
 
-        <div className="flex justify-end text-sm hover:text-gray-800 gap-2 mt-4">
-         <button onClick={onClose} className="text-white px-4 rounded py-2 bg-gray-800  ">
-            Cancel
-          </button>
-          <button
-            disabled={!reason}
-            onClick={submitReport}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded"
-          >
-            {loading ? (
-    <svg
-      className="animate-spin h-5 w-5 text-white mx-auto"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg>
-  ) : ( "Report")
-}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+        } catch (err) {
 
-  return(
-    <div>
-      <Toaster position="top-right" />
-      {content}
-    </div>
-  )
+            console.error("Reply report error:", err);
+
+            Alert.alert(
+                "Report failed",
+                err.response?.data?.message ||
+                err.message ||
+                "Something went wrong."
+            );
+
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    return (
+        <Modal
+            visible={true}
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            onRequestClose={onClose}
+        >
+
+            <KeyboardAvoidingView
+                className="flex-1"
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
+            >
+
+                <View className="flex-1 bg-black/50 justify-center items-center px-5">
+
+                    <View className="bg-white dark:bg-gray-900 w-full max-w-md rounded-2xl p-5">
+
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                            keyboardShouldPersistTaps="handled"
+                        >
+
+                            {/* HEADER */}
+                            <View className="flex-row items-center justify-between mb-5">
+
+                                <View className="flex-row items-center gap-2">
+
+                                    <Ionicons
+                                        name="flag"
+                                        size={23}
+                                        color="#EF4444"
+                                    />
+
+                                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                        Report reply
+                                    </Text>
+
+                                </View>
+
+                                <TouchableOpacity
+                                    onPress={onClose}
+                                    disabled={loading}
+                                    className="p-1"
+                                >
+                                    <Ionicons
+                                        name="close"
+                                        size={25}
+                                        color="#9CA3AF"
+                                    />
+                                </TouchableOpacity>
+
+                            </View>
+
+                            <Text className="text-sm text-gray-600 dark:text-gray-300 mb-4">
+                                Why are you reporting this reply?
+                            </Text>
+
+                            {/* REPORT REASONS */}
+                            <View className="gap-3">
+
+                                {reasons.map((item) => {
+
+                                    const selected = reason === item;
+
+                                    return (
+                                        <TouchableOpacity
+                                            key={item}
+                                            activeOpacity={0.7}
+                                            disabled={loading}
+                                            onPress={() => setReason(item)}
+                                            className="flex-row items-center py-2"
+                                        >
+
+                                            <View
+                                                className={`w-5 h-5 rounded-full border-2 items-center justify-center mr-3 ${
+                                                    selected
+                                                        ? "border-red-500"
+                                                        : "border-gray-400"
+                                                }`}
+                                            >
+
+                                                {selected && (
+                                                    <View className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                                                )}
+
+                                            </View>
+
+                                            <Text className="text-sm text-gray-800 dark:text-gray-200 flex-1">
+                                                {item}
+                                            </Text>
+
+                                        </TouchableOpacity>
+                                    );
+                                })}
+
+                            </View>
+
+                            {/* ADDITIONAL DETAILS */}
+                            <View className="mt-5">
+
+                                <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                                    Additional details
+                                    <Text className="font-normal text-gray-400">
+                                        {" "} (Optional)
+                                    </Text>
+                                </Text>
+
+                                <TextInput
+                                    value={details}
+                                    onChangeText={setDetails}
+                                    placeholder="Explain the issue..."
+                                    placeholderTextColor="#9CA3AF"
+                                    multiline
+                                    textAlignVertical="top"
+                                    editable={!loading}
+                                    maxLength={1000}
+                                    className="border border-gray-300 dark:border-gray-700 rounded-xl p-3 text-sm text-gray-900 dark:text-white bg-gray-50 dark:bg-gray-800 min-h-[110px]"
+                                />
+
+                                <Text className="text-right text-xs text-gray-400 mt-1">
+                                    {details.length}/1000
+                                </Text>
+
+                            </View>
+
+                            {/* ACTION BUTTONS */}
+                            <View className="flex-row justify-end gap-3 mt-6">
+
+                                <TouchableOpacity
+                                    onPress={onClose}
+                                    disabled={loading}
+                                    className="bg-gray-600 px-5 py-3 rounded-lg"
+                                >
+                                    <Text className="text-white font-semibold">
+                                        Cancel
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    onPress={submitReport}
+                                    disabled={!reason || loading}
+                                    className={`px-5 py-3 rounded-lg flex-row items-center justify-center ${
+                                        !reason || loading
+                                            ? "bg-red-300"
+                                            : "bg-red-500"
+                                    }`}
+                                >
+
+                                    {loading ? (
+                                        <ActivityIndicator
+                                            size="small"
+                                            color="#FFFFFF"
+                                        />
+                                    ) : (
+                                        <Text className="text-white font-semibold">
+                                            Report
+                                        </Text>
+                                    )}
+
+                                </TouchableOpacity>
+
+                            </View>
+
+                        </ScrollView>
+
+                    </View>
+
+                </View>
+
+            </KeyboardAvoidingView>
+
+        </Modal>
+    );
 }

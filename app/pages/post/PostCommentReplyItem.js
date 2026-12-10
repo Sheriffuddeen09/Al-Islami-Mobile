@@ -1,1368 +1,1065 @@
-import { useRef, useState, useEffect } from "react";
+
+import React, { useEffect, useRef, useState } from "react";
+import {
+    View,
+    Text,
+    TextInput,
+    Pressable,
+    ScrollView,
+    Modal,
+    ActivityIndicator,
+    Linking,
+    Alert,
+    KeyboardAvoidingView,
+    Platform,
+} from "react-native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import axios from "axios";
+
 import PostCommentImage from "./PostCommentImage";
 import PostCommentCopyText from "./PostCommentCopyText";
 import PostReplyListMap from "./PostReplyListMap";
 import { useAuth } from "../../layout/AuthProvider";
-import { useNavigate } from "react-router-dom";
 import { PostReplyInput } from "./PostReplyInput";
 import { CommentReportModal } from "./report/CommentReportModal";
-import Linkify from "linkify-react";
-import EmojiPicker from "emoji-picker-react";
 import PostCommentVideo from "./PostCommentVideo";
-
-import {
-  Pencil,
-  X,
-  Check,
-} from "lucide-react";
-import toast from "react-hot-toast";
 import api from "../../Api/axios";
-import axios from "axios";
 
-export default function PostCommentReplyItem ({image, handleReplyToComment, loading, loadingEmoji, 
-                      replyInputRef, handleDelete, handleUpdate, isEditing, postComments,
-                      isDeleting, toggleReaction, uniqueEmojisr, totalReaction, onEdit, closeReply, 
-                      onDelete, onReact, post, replyText, setReplyText, comment, onReplyAdded,
-                      replyTo, focusReplyInput, setReplyTo, replyImage, setReplyImage, emojiClick, setEmojiClick,
-                    onLoadReplies, onLoadMoreReplies, loadingReplies}){
+const REPLY_EMOJIS = ["❤️", "👍", "😂", "😮", "😢", "🔥"];
+
+const MORE_EMOJIS = [
+    "😍", "🥰", "😘", "😊", "😁", "🤣",
+    "😭", "🥹", "😎", "🤔", "👏", "🙌",
+    "🙏", "💯", "❤️", "💕", "💖", "🔥",
+    "🎉", "👍", "👎", "💔", "🤝", "✨",
+];
+
+function timeAgo(dateString) {
+    if (!dateString) return "";
+
+    const seconds = Math.floor(
+        (Date.now() - new Date(dateString).getTime()) / 1000
+    );
+
+    if (Number.isNaN(seconds)) return "";
+    if (seconds < 5) return "now";
+    if (seconds < 60) return `${seconds}s`;
+
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m`;
+
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h`;
+
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d`;
+
+    const weeks = Math.floor(days / 7);
+    if (weeks < 52) return `${weeks}w`;
+
+    return `${Math.floor(days / 365)}y`;
+}
+
+function LinkedText({ text }) {
+    if (!text) return null;
+
+    const parts = text.split(/(https?:\/\/[^\s]+)/g);
+
+    return (
+        <Text className="text-sm text-black leading-5">
+            {parts.map((part, index) => {
+                if (/^https?:\/\//i.test(part)) {
+                    return (
+                        <Text
+                            key={index}
+                            className="text-blue-600 underline"
+                            onPress={() => Linking.openURL(part).catch(() => {})}
+                        >
+                            {part}
+                        </Text>
+                    );
+                }
+
+                return <Text key={index}>{part}</Text>;
+            })}
+        </Text>
+    );
+}
+
+export default function PostCommentReplyItem({
+    image,
+    handleReplyToComment,
+    loading,
+    loadingEmoji,
+    replyInputRef,
+    handleDelete,
+    handleUpdate,
+    isEditing,
+    postComments,
+    isDeleting,
+    toggleReaction,
+    uniqueEmojisr = [],
+    totalReaction = 0,
+    onEdit,
+    closeReply,
+    onDelete,
+    onReact,
+    post,
+    replyText,
+    setReplyText,
+    comment,
+    onReplyAdded,
+    replyTo,
+    focusReplyInput,
+    setReplyTo,
+    replyImage,
+    setReplyImage,
+    emojiClick,
+    setEmojiClick,
+    onLoadReplies,
+    onLoadMoreReplies,
+    loadingReplies,
+    onOpenProfile,
+}) {
+    const auth = useAuth();
+    const authUser = auth?.authUser ?? auth?.currentUser ?? auth?.user ?? auth;
+    const currentUser = authUser?.user ?? authUser;
 
     const [editing, setEditing] = useState(false);
-    const [editText, setEditText] = useState(comment.body);
+    const [editText, setEditText] = useState(comment?.body || "");
     const [showReactions, setShowReactions] = useState(false);
-    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false); 
-    const REPLY_EMOJIS = ['❤️','👍','😂','😮','😢','🔥'];
-    const [isEditingComment, setIsEditingComment] = useState(false)
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+    const [isEditingComment, setIsEditingComment] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-    const authUser = useAuth()
-    const {user} = useAuth()
     const [openReport, setOpenReport] = useState(false);
-
-     const [showCommentMenu, setShowCommentMenu] = useState(false);
-      const [selectedComment, setSelectedComment] = useState(null);
+    const [showCommentMenu, setShowCommentMenu] = useState(false);
+    const [selectedComment, setSelectedComment] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [translatedComments, setTranslatedComments] = useState({});
     const [translatingComments, setTranslatingComments] = useState({});
     const [commentLanguages, setCommentLanguages] = useState({});
     const [translatableComments, setTranslatableComments] = useState({});
 
-   const handleReport = () =>{
-  setOpenReport(!openReport)
-}
-// loading
-  const commentPressTimer = useRef(null);
-const commentLongPressTriggered = useRef(false);
+    const commentPressTimer = useRef(null);
+    const commentLongPressTriggered = useRef(false);
 
-const handleCommentTouchStart = (comment) => {
-  clearTimeout(commentPressTimer.current);
+    const isOwner = currentUser?.id === comment?.user?.id;
+    const hasText = !!comment?.body;
 
-  commentLongPressTriggered.current = false;
+    useEffect(() => {
+        setEditText(comment?.body || "");
+    }, [comment?.body]);
 
-  commentPressTimer.current = setTimeout(() => {
-    commentLongPressTriggered.current = true;
+    useEffect(() => {
+        return () => {
+            if (commentPressTimer.current) {
+                clearTimeout(commentPressTimer.current);
+            }
+        };
+    }, []);
 
-    // Select the comment
-    setSelectedComment(comment);
+    const handleCommentLongPress = () => {
+        commentLongPressTriggered.current = true;
+        setSelectedComment(comment);
+        setShowCommentMenu(true);
+    };
 
-    // Open comment options
-    setShowCommentMenu(true);
+    const detectCommentLanguage = async (text = "") => {
+        try {
+            if (!text.trim()) return null;
 
-    console.log("COMMENT LONG PRESS:", comment.id);
-  }, 500);
-};
+            const response = await axios.post(
+                "https://python-translate.onrender.com/detect-language",
+                { text: text.trim() },
+                {
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                }
+            );
 
+            if (!response.data?.detected) return null;
 
-const handleCommentTouchEnd = () => {
-  clearTimeout(commentPressTimer.current);
-};
+            return response.data.language;
+        } catch (error) {
+            console.error(
+                "Language detection failed:",
+                error.response?.data || error.message
+            );
 
-const [isSubmitting, setIsSubmitting] = useState(false);
- 
-
-
-
-  
-const handleTranslateComment = async (commentId, text) => {
-    const translationKey = `comment-${commentId}`;
-
-    try {
-        if (!text?.trim()) {
-            toast.error("There is no text to translate.");
-            return;
+            return null;
         }
+    };
 
-        setTranslatingComments(prev => ({
-            ...prev,
-            [translationKey]: true,
-        }));
+    const canTranslateComment = async (sourceLanguage) => {
+        try {
+            const response = await axios.get(
+                "https://python-translate.onrender.com/can-translate",
+                {
+                    params: {
+                        source_language: sourceLanguage,
+                        target_language: "english",
+                    },
+                }
+            );
 
-        // 1. Detect the original language
-        const sourceLanguage = await detectCommentLanguage(text);
-
-        if (!sourceLanguage) {
-            throw new Error("Unable to detect the comment language.");
+            return response.data?.supported === true;
+        } catch (error) {
+            console.error("Translation support check failed:", error);
+            return false;
         }
+    };
 
-        // 2. Save detected language
-        setCommentLanguages(prev => ({
-            ...prev,
-            [translationKey]: sourceLanguage,
-        }));
+    useEffect(() => {
+        if (!postComments?.length) return;
 
-        // 3. Check whether the comment is already English
-        if (sourceLanguage.toLowerCase() === "en") {
-            setTranslatableComments(prev => ({
+        let cancelled = false;
+
+        const checkComments = async () => {
+            for (const item of postComments) {
+                if (!item?.body?.trim()) continue;
+
+                const key = `comment-${item.id}`;
+
+                if (commentLanguages[key] !== undefined) continue;
+
+                const language = await detectCommentLanguage(item.body);
+
+                if (cancelled) return;
+
+                setCommentLanguages((prev) => ({
+                    ...prev,
+                    [key]: language,
+                }));
+
+                if (
+                    !language ||
+                    language.toLowerCase() === "en" ||
+                    language.toLowerCase() === "english"
+                ) {
+                    setTranslatableComments((prev) => ({
+                        ...prev,
+                        [key]: false,
+                    }));
+
+                    continue;
+                }
+
+                const supported = await canTranslateComment(language);
+
+                if (cancelled) return;
+
+                setTranslatableComments((prev) => ({
+                    ...prev,
+                    [key]: supported,
+                }));
+            }
+        };
+
+        checkComments();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [postComments]);
+
+    const handleTranslateComment = async (commentId, text) => {
+        const translationKey = `comment-${commentId}`;
+
+        try {
+            if (!text?.trim()) {
+                Alert.alert("Translation", "There is no text to translate.");
+                return;
+            }
+
+            setTranslatingComments((prev) => ({
+                ...prev,
+                [translationKey]: true,
+            }));
+
+            const sourceLanguage = await detectCommentLanguage(text);
+
+            if (!sourceLanguage) {
+                throw new Error("Unable to detect the comment language.");
+            }
+
+            setCommentLanguages((prev) => ({
+                ...prev,
+                [translationKey]: sourceLanguage,
+            }));
+
+            if (sourceLanguage.toLowerCase() === "en") {
+                setTranslatableComments((prev) => ({
+                    ...prev,
+                    [translationKey]: false,
+                }));
+
+                Alert.alert("Translation", "This comment is already in English.");
+                return;
+            }
+
+            const supported = await canTranslateComment(sourceLanguage);
+
+            if (!supported) {
+                throw new Error(
+                    `Translation from ${sourceLanguage} to English is not currently supported.`
+                );
+            }
+
+            const response = await api.post("/api/translate", {
+                text: text.trim(),
+                source_language: sourceLanguage,
+                target_language: "english",
+            });
+
+            if (!response.data?.success) {
+                throw new Error(response.data?.message || "Translation failed.");
+            }
+
+            const translatedText =
+                response.data.translated_text ||
+                response.data.translation;
+
+            if (!translatedText) {
+                throw new Error("No translated text was returned.");
+            }
+
+            setTranslatedComments((prev) => ({
+                ...prev,
+                [translationKey]: translatedText,
+            }));
+
+            setTranslatableComments((prev) => ({
+                ...prev,
+                [translationKey]: true,
+            }));
+        } catch (error) {
+            console.error("Comment translation error:", error);
+
+            Alert.alert(
+                "Translation failed",
+                error.response?.data?.message ||
+                    error.response?.data?.detail ||
+                    error.message ||
+                    "Unable to translate comment."
+            );
+        } finally {
+            setTranslatingComments((prev) => ({
                 ...prev,
                 [translationKey]: false,
             }));
-
-            toast("This comment is already in English.");
-            return;
         }
+    };
 
-        // 4. Check whether the translation route is installed
-        const supported = await canTranslateComment(sourceLanguage);
+    const sendTextReply = async () => {
+        const text = replyText.trim();
 
-        if (!supported) {
-            throw new Error(
-                `Translation from ${sourceLanguage} to English is not currently supported.`
+        if (!text || isSubmitting) return;
+
+        const currentReplyTo = replyTo;
+
+        setIsSubmitting(true);
+        setReplyText("");
+        setReplyTo(null);
+
+        try {
+            await onReplyAdded(
+                comment.id,
+                text,
+                null,
+                null,
+                null,
+                currentReplyTo
             );
+        } catch (error) {
+            console.error("Failed to send reply:", error);
+            setReplyText(text);
+            setReplyTo(currentReplyTo);
+        } finally {
+            setIsSubmitting(false);
         }
+    };
 
-        // 5. Send translation request to Laravel
-        const response = await api.post("/api/translate", {
-            text: text.trim(),
-            source_language: sourceLanguage,
-            target_language: "english",
-        });
+    const sendImageReply = async (file) => {
+        if (!file || isSubmitting) return;
 
-        if (!response.data?.success) {
-            throw new Error(
-                response.data?.message || "Translation failed."
+        const text = replyText;
+        const currentReplyTo = replyTo;
+
+        setIsSubmitting(true);
+        setReplyText("");
+        setReplyTo(null);
+
+        try {
+            await onReplyAdded(
+                comment.id,
+                text,
+                file,
+                null,
+                null,
+                currentReplyTo
             );
+        } catch (error) {
+            console.error("Failed to send image reply:", error);
+            setReplyText(text);
+            setReplyTo(currentReplyTo);
+        } finally {
+            setIsSubmitting(false);
         }
+    };
 
-        // 6. Get translated text from Python response
-        const translatedText =
-            response.data.translated_text ||
-            response.data.translation;
+    const sendVideoReply = async (file) => {
+        if (!file || isSubmitting) return;
 
-        if (!translatedText) {
-            throw new Error("No translated text was returned.");
+        const text = replyText;
+        const currentReplyTo = replyTo;
+
+        setIsSubmitting(true);
+        setReplyText("");
+        setReplyTo(null);
+
+        try {
+            await onReplyAdded(
+                comment.id,
+                text,
+                null,
+                null,
+                file,
+                currentReplyTo
+            );
+        } catch (error) {
+            console.error("Failed to send video reply:", error);
+            setReplyText(text);
+            setReplyTo(currentReplyTo);
+        } finally {
+            setIsSubmitting(false);
         }
+    };
 
-        // 7. Save translated comment
-        setTranslatedComments(prev => ({
-            ...prev,
-            [translationKey]: translatedText,
-        }));
+    const sendEmojiReply = async (emoji) => {
+        if (isSubmitting) return;
 
-        setTranslatableComments(prev => ({
-            ...prev,
-            [translationKey]: true,
-        }));
+        const text = replyText + emoji;
+        const currentReplyTo = replyTo;
 
-    } catch (error) {
-        console.error("Comment translation error:", error);
+        setIsSubmitting(true);
+        setReplyText("");
+        setReplyTo(null);
+        setEmojiClick(false);
 
-        toast.error(
-            error.response?.data?.message ||
-            error.response?.data?.detail ||
-            error.message ||
-            "Unable to translate comment."
-        );
+        try {
+            await onReplyAdded(
+                comment.id,
+                text,
+                null,
+                emoji,
+                null,
+                currentReplyTo
+            );
+        } catch (error) {
+            console.error("Failed to send emoji reply:", error);
+            setReplyText(text);
+            setReplyTo(currentReplyTo);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
 
-    } finally {
-        setTranslatingComments(prev => ({
-            ...prev,
-            [translationKey]: false,
-        }));
-    }
-};
+    const handleReport = () => {
+        setOpenReport((prev) => !prev);
+    };
 
+    const handleDeleteComment = async () => {
+        try {
+            await handleDelete?.();
+            setShowDeleteConfirm(false);
+        } catch (error) {
+            console.error("Failed to delete comment:", error);
+        }
+    };
 
+    const openProfile = () => {
+        if (onOpenProfile && comment?.user?.id) {
+            onOpenProfile(comment.user.id);
+        }
+    };
 
+    const translationKey = `comment-${comment?.id}`;
+    const translatedText = translatedComments[translationKey];
+    const isTranslating = translatingComments[translationKey];
+    const sourceLanguage = commentLanguages[translationKey];
+    const canTranslate = translatableComments[translationKey] === true;
 
-const detectCommentLanguage = async (text = "") => {
-  try {
-    if (!text.trim()) return null;
+    return (
+        <Modal
+            visible
+            animationType="slide"
+            transparent
+            onRequestClose={closeReply}
+        >
+            <KeyboardAvoidingView
+                className="flex-1 bg-black/70 justify-center px-2"
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
+            >
+                <View className="flex-1 max-h-[95%] mt-8 mb-4 bg-white dark:bg-gray-900 rounded-2xl overflow-hidden">
+                    {/* Header */}
+                    <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-200 dark:border-gray-700">
+                        <View className="flex-1">
+                            <Text className="text-base font-bold text-gray-900 dark:text-white text-center">
+                                {post?.user?.name || "User"}'s Post
+                            </Text>
+                        </View>
 
-    const response = await axios.post(
-      "https://python-translate.onrender.com/detect-language",
-      { text: text.trim() },
-      {
-        headers: {
-          "Content-Type": "application/json",
-        },
-      }
+                        <Pressable
+                            onPress={closeReply}
+                            className="ml-3 p-2 rounded-full bg-gray-100 dark:bg-gray-800"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={22}
+                                color="#64748b"
+                            />
+                        </Pressable>
+                    </View>
+
+                    {/* Scrollable comments and replies */}
+                    <ScrollView
+                        className="flex-1"
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
+                    >
+                        <View className="px-4 pt-3">
+                            <Text className="text-sm font-bold text-gray-900 dark:text-white mb-3">
+                                Replies {comment?.replies?.length || 0}
+                            </Text>
+
+                            {/* Original comment */}
+                            <View className="flex-row items-start">
+                                <Pressable
+                                    onPress={openProfile}
+                                    className="w-9 h-9 rounded-full bg-blue-800 items-center justify-center mr-2"
+                                >
+                                    <Text className="text-white text-lg font-bold">
+                                        {comment?.user?.first_name?.charAt(0)?.toUpperCase() || "A"}
+                                    </Text>
+                                </Pressable>
+
+                                <Pressable
+                                    onLongPress={handleCommentLongPress}
+                                    delayLongPress={500}
+                                    className="flex-1 bg-blue-100 rounded-xl p-3"
+                                >
+                                    <View className="flex-row items-center justify-between mb-1">
+                                        <Pressable onPress={openProfile} className="flex-1">
+                                            <Text className="font-bold text-black">
+                                                {comment?.user?.first_name} {comment?.user?.last_name}
+                                            </Text>
+                                        </Pressable>
+
+                                        <Pressable
+                                            onPress={() => {
+                                                setSelectedComment(comment);
+                                                setShowCommentMenu(true);
+                                            }}
+                                            className="p-1"
+                                        >
+                                            <Ionicons
+                                                name="ellipsis-vertical"
+                                                size={19}
+                                                color="#111827"
+                                            />
+                                        </Pressable>
+                                    </View>
+
+                                    {!!comment?.body && (
+                                        <View>
+                                            <LinkedText
+                                                text={translatedText || comment.body}
+                                            />
+
+                                            {!translatedText &&
+                                                canTranslate &&
+                                                sourceLanguage &&
+                                                sourceLanguage !== "en" &&
+                                                sourceLanguage !== "english" && (
+                                                    <Pressable
+                                                        onPress={() =>
+                                                            handleTranslateComment(
+                                                                comment.id,
+                                                                comment.body
+                                                            )
+                                                        }
+                                                        disabled={isTranslating}
+                                                        className="mt-2"
+                                                    >
+                                                        <Text className="text-xs font-semibold text-blue-700">
+                                                            {isTranslating
+                                                                ? "Translating..."
+                                                                : "Translate"}
+                                                        </Text>
+                                                    </Pressable>
+                                                )}
+
+                                            {translatedText && (
+                                                <Pressable
+                                                    onPress={() => {
+                                                        setTranslatedComments((prev) => {
+                                                            const updated = { ...prev };
+                                                            delete updated[translationKey];
+                                                            return updated;
+                                                        });
+                                                    }}
+                                                    className="mt-2"
+                                                >
+                                                    <Text className="text-xs font-semibold text-blue-700">
+                                                        Show original
+                                                    </Text>
+                                                </Pressable>
+                                            )}
+                                        </View>
+                                    )}
+
+                                    {comment?.image && (
+                                        <PostCommentImage image={comment.image} />
+                                    )}
+
+                                    {comment?.video && (
+                                        <View className="mt-2">
+                                            <PostCommentVideo video={comment.video} />
+                                        </View>
+                                    )}
+
+                                    {/* Time and reactions */}
+                                    <View className="flex-row items-center flex-wrap mt-3">
+                                        <Text className="text-xs text-gray-600 mr-3">
+                                            {timeAgo(comment?.created_at)}
+                                        </Text>
+
+                                        {uniqueEmojisr.map((emoji) => (
+                                            <Text key={emoji} className="text-sm">
+                                                {emoji}
+                                            </Text>
+                                        ))}
+
+                                        <Pressable
+                                            onPress={() => setShowEmojiPicker(true)}
+                                            className="flex-row items-center ml-2"
+                                        >
+                                            <Text className="text-xs text-gray-700 font-semibold">
+                                                Like
+                                            </Text>
+
+                                            {totalReaction > 0 && (
+                                                <Text className="text-xs text-gray-700 font-semibold ml-1">
+                                                    {totalReaction}
+                                                </Text>
+                                            )}
+                                        </Pressable>
+
+                                        <Pressable
+                                            onPress={() => setShowEmojiPicker(true)}
+                                            className="ml-2 p-1"
+                                        >
+                                            <Ionicons
+                                                name="add-circle-outline"
+                                                size={20}
+                                                color="#2563eb"
+                                            />
+                                        </Pressable>
+                                    </View>
+
+                                    {/* Quick reactions */}
+                                    <View className="flex-row items-center flex-wrap mt-2">
+                                        {REPLY_EMOJIS.map((emoji) => (
+                                            <Pressable
+                                                key={emoji}
+                                                onPress={() => toggleReaction(emoji)}
+                                                disabled={loadingEmoji !== null}
+                                                className="mr-3 py-1"
+                                            >
+                                                {loadingEmoji === emoji ? (
+                                                    <ActivityIndicator size="small" color="#2563eb" />
+                                                ) : (
+                                                    <Text className="text-xl">{emoji}</Text>
+                                                )}
+                                            </Pressable>
+                                        ))}
+                                    </View>
+                                </Pressable>
+                            </View>
+
+                            {/* Replies */}
+                            {(comment?.replies || []).map((reply) => (
+                                <PostReplyListMap
+                                    key={reply.id}
+                                    reply={reply}
+                                    comment={comment}
+                                    postComments={postComments}
+                                    editing={editing}
+                                    setEditing={setEditing}
+                                    setShowDeleteConfirm={setShowDeleteConfirm}
+                                    setShowReactions={setShowReactions}
+                                    timeAgo={timeAgo}
+                                    showReactions={showReactions}
+                                    editText={editText}
+                                    setEditText={setEditText}
+                                    onEdit={onEdit}
+                                    onDelete={onDelete}
+                                    isDeleting={isDeleting}
+                                    isEditing={isEditing}
+                                    showDeleteConfirm={showDeleteConfirm}
+                                    onReact={onReact}
+                                    authUser={authUser ?? null}
+                                    totalReaction={totalReaction}
+                                    toggleReaction={toggleReaction}
+                                    uniqueEmojisr={uniqueEmojisr}
+                                    replyTo={replyTo}
+                                    setReplyTo={setReplyTo}
+                                    setReplyText={setReplyText}
+                                    handleReplyToComment={handleReplyToComment}
+                                    focusReplyInput={focusReplyInput}
+                                    setEmojiClick={setEmojiClick}
+                                    setReplyImage={setReplyImage}
+                                    emojiClick={emojiClick}
+                                    replyImage={replyImage}
+                                    onLoadReplies={onLoadReplies}
+                                    onLoadMoreReplies={onLoadMoreReplies}
+                                    loadingReplies={loadingReplies}
+                                />
+                            ))}
+
+                            {/* Load more */}
+                            {comment?.replies_has_more && (
+                                <Pressable
+                                    onPress={() => onLoadMoreReplies?.(comment.id)}
+                                    disabled={loadingReplies?.[comment.id]}
+                                    className="items-center py-3"
+                                >
+                                    {loadingReplies?.[comment.id] ? (
+                                        <View className="flex-row items-center">
+                                            <ActivityIndicator size="small" color="#3b82f6" />
+                                            <Text className="text-xs text-blue-500 ml-2">
+                                                Loading more replies...
+                                            </Text>
+                                        </View>
+                                    ) : (
+                                        <Text className="text-xs font-semibold text-blue-500">
+                                            Load more replies (
+                                            {(comment.replies_count || 0) -
+                                                (comment.replies?.length || 0)}{" "}
+                                            remaining)
+                                        </Text>
+                                    )}
+                                </Pressable>
+                            )}
+                        </View>
+                    </ScrollView>
+
+                    {/* Reply composer */}
+                    <View className="border-t border-gray-200 dark:border-gray-700">
+                        <PostReplyInput
+                            image={image}
+                            isSubmitting={isSubmitting}
+                            sendImageReply={sendImageReply}
+                            replyInputRef={replyInputRef}
+                            sendTextReply={sendTextReply}
+                            setEmojiClick={setEmojiClick}
+                            sendEmojiReply={sendEmojiReply}
+                            setReplyTo={setReplyTo}
+                            REPLY_EMOJIS={REPLY_EMOJIS}
+                            emojiClick={emojiClick}
+                            replyText={replyText}
+                            setReplyText={setReplyText}
+                            replyTo={replyTo}
+                            sendVideoReply={sendVideoReply}
+                        />
+                    </View>
+                </View>
+            </KeyboardAvoidingView>
+
+            {/* Emoji picker */}
+            <Modal
+                visible={showEmojiPicker}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowEmojiPicker(false)}
+            >
+                <Pressable
+                    onPress={() => setShowEmojiPicker(false)}
+                    className="flex-1 bg-black/50 justify-end"
+                >
+                    <Pressable
+                        onPress={() => {}}
+                        className="bg-white dark:bg-gray-900 rounded-t-2xl p-5"
+                    >
+                        <View className="flex-row justify-between items-center mb-4">
+                            <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                Choose a reaction
+                            </Text>
+
+                            <Pressable onPress={() => setShowEmojiPicker(false)}>
+                                <Ionicons name="close" size={24} color="#64748b" />
+                            </Pressable>
+                        </View>
+
+                        <View className="flex-row flex-wrap justify-center">
+                            {MORE_EMOJIS.map((emoji, index) => (
+                                <Pressable
+                                    key={`${emoji}-${index}`}
+                                    onPress={() => {
+                                        toggleReaction(emoji);
+                                        setShowEmojiPicker(false);
+                                    }}
+                                    className="w-12 h-12 items-center justify-center"
+                                >
+                                    <Text className="text-2xl">{emoji}</Text>
+                                </Pressable>
+                            ))}
+                        </View>
+                    </Pressable>
+                </Pressable>
+            </Modal>
+
+            {/* Comment options */}
+            <Modal
+                visible={showCommentMenu && !!selectedComment}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowCommentMenu(false)}
+            >
+                <Pressable
+                    onPress={() => setShowCommentMenu(false)}
+                    className="flex-1 bg-black/50 justify-center px-6"
+                >
+                    <Pressable
+                        onPress={() => {}}
+                        className="bg-white dark:bg-gray-900 rounded-2xl p-4"
+                    >
+                        <View className="flex-row items-center justify-between mb-3">
+                            <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                Comment Options
+                            </Text>
+
+                            <Pressable onPress={() => setShowCommentMenu(false)}>
+                                <Ionicons name="close" size={22} color="#64748b" />
+                            </Pressable>
+                        </View>
+
+                        {isOwner && hasText && (
+                            <Pressable
+                                onPress={() => {
+                                    setEditText(comment?.body || "");
+                                    setIsEditingComment(true);
+                                    setShowCommentMenu(false);
+                                }}
+                                className="flex-row items-center p-3"
+                            >
+                                <Ionicons name="create-outline" size={21} color="#2563eb" />
+                                <Text className="ml-3 text-gray-900 dark:text-white">
+                                    Edit Comment
+                                </Text>
+                            </Pressable>
+                        )}
+
+                        {isOwner && (
+                            <Pressable
+                                onPress={() => {
+                                    setShowCommentMenu(false);
+                                    setShowDeleteConfirm(true);
+                                }}
+                                className="flex-row items-center p-3"
+                            >
+                                <Ionicons name="trash-outline" size={21} color="#dc2626" />
+                                <Text className="ml-3 text-red-600">
+                                    Delete Comment
+                                </Text>
+                            </Pressable>
+                        )}
+
+                        <View className="p-3">
+                            <PostCommentCopyText comment={selectedComment} />
+                        </View>
+
+                        {!isOwner && (
+                            <>
+                                <Pressable
+                                    onPress={() => {
+                                        setShowCommentMenu(false);
+                                        setOpenReport(true);
+                                    }}
+                                    className="flex-row items-center p-3"
+                                >
+                                    <Ionicons name="flag-outline" size={21} color="#64748b" />
+                                    <Text className="ml-3 text-gray-900 dark:text-white">
+                                        Report
+                                    </Text>
+                                </Pressable>
+
+                                <Pressable
+                                    onPress={() => {
+                                        setShowCommentMenu(false);
+                                        handleReplyToComment?.(selectedComment);
+                                    }}
+                                    className="flex-row items-center p-3"
+                                >
+                                    <Ionicons name="return-up-forward-outline" size={21} color="#64748b" />
+                                    <Text className="ml-3 text-gray-900 dark:text-white">
+                                        Reply To
+                                    </Text>
+                                </Pressable>
+                            </>
+                        )}
+                    </Pressable>
+                </Pressable>
+            </Modal>
+
+            {/* Edit comment */}
+            <Modal
+                visible={isEditingComment}
+                transparent
+                animationType="slide"
+                onRequestClose={() => {
+                    setIsEditingComment(false);
+                    setEditText(comment?.body || "");
+                }}
+            >
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === "ios" ? "padding" : undefined}
+                    className="flex-1 bg-black/60 justify-center px-4"
+                >
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-5">
+                        <View className="flex-row items-center justify-between mb-4">
+                            <View className="flex-row items-center">
+                                <View className="w-10 h-10 rounded-xl bg-blue-100 items-center justify-center">
+                                    <Ionicons name="create-outline" size={22} color="#2563eb" />
+                                </View>
+
+                                <View className="ml-3">
+                                    <Text className="text-base font-bold text-gray-900 dark:text-white">
+                                        Edit Comment
+                                    </Text>
+                                    <Text className="text-xs text-gray-500">
+                                        Make changes to your comment
+                                    </Text>
+                                </View>
+                            </View>
+
+                            <Pressable
+                                onPress={() => {
+                                    setIsEditingComment(false);
+                                    setEditText(comment?.body || "");
+                                }}
+                            >
+                                <Ionicons name="close" size={24} color="#64748b" />
+                            </Pressable>
+                        </View>
+
+                        <Text className="text-xs font-semibold text-gray-500 mb-2">
+                            Your comment
+                        </Text>
+
+                        <TextInput
+                            value={editText}
+                            onChangeText={setEditText}
+                            multiline
+                            maxLength={700}
+                            textAlignVertical="top"
+                            placeholder="Edit your comment"
+                            placeholderTextColor="#9ca3af"
+                            className="min-h-32 border border-gray-300 dark:border-gray-700 rounded-xl p-3 text-sm text-gray-900 dark:text-white"
+                        />
+
+                        <Text className="text-right text-xs text-gray-400 mt-2">
+                            {editText.length}/700 characters
+                        </Text>
+
+                        <View className="flex-row justify-end items-center mt-5">
+                            <Pressable
+                                onPress={() => {
+                                    setIsEditingComment(false);
+                                    setEditText(comment?.body || "");
+                                }}
+                                className="p-3 mr-2 rounded-xl bg-gray-100 dark:bg-gray-800"
+                            >
+                                <Text className="text-gray-700 dark:text-gray-200">
+                                    Cancel
+                                </Text>
+                            </Pressable>
+
+                            <Pressable
+                                disabled={!editText.trim()}
+                                onPress={async () => {
+                                    await handleUpdate?.(comment?.id, editText);
+                                    setIsEditingComment(false);
+                                }}
+                                className={`flex-row items-center p-3 rounded-xl ${
+                                    editText.trim()
+                                        ? "bg-blue-600"
+                                        : "bg-blue-300"
+                                }`}
+                            >
+                                <Ionicons name="checkmark" size={19} color="#fff" />
+                                <Text className="text-white font-semibold ml-1">
+                                    Save
+                                </Text>
+                            </Pressable>
+                        </View>
+                    </View>
+                </KeyboardAvoidingView>
+            </Modal>
+
+            {/* Delete confirmation */}
+            <Modal
+                visible={showDeleteConfirm}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowDeleteConfirm(false)}
+            >
+                <View className="flex-1 bg-black/50 justify-center items-center px-6">
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-6 w-full">
+                        <Text className="text-center font-semibold text-gray-900 dark:text-white text-base">
+                            Are you sure you want to delete this comment?
+                        </Text>
+
+                        <View className="flex-row justify-center mt-5">
+                            <Pressable
+                                onPress={() => setShowDeleteConfirm(false)}
+                                className="bg-gray-400 rounded-lg p-3 mr-3"
+                            >
+                                <Ionicons name="close" size={21} color="#fff" />
+                            </Pressable>
+
+                            <Pressable
+                                onPress={handleDeleteComment}
+                                disabled={loading || isDeleting}
+                                className="bg-red-600 rounded-lg p-3"
+                            >
+                                {loading || isDeleting ? (
+                                    <ActivityIndicator color="#fff" />
+                                ) : (
+                                    <Ionicons name="trash-outline" size={21} color="#fff" />
+                                )}
+                            </Pressable>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* Report */}
+            <Modal
+                visible={openReport}
+                transparent
+                animationType="fade"
+                onRequestClose={handleReport}
+            >
+                <View className="flex-1 bg-black/50 justify-center px-4">
+                    <CommentReportModal
+                        comment={selectedComment || comment}
+                        onClose={handleReport}
+                    />
+                </View>
+            </Modal>
+        </Modal>
     );
-
-    if (!response.data?.detected) {
-      return null;
-    }
-
-    return response.data.language;
-  } catch (error) {
-    console.error(
-      "Language detection failed:",
-      error.response?.data || error.message
-    );
-
-    return null;
-  }
-};
-
-
-const canTranslateComment = async (sourceLanguage) => {
-  try {
-    const response = await axios.get(
-      "https://python-translate.onrender.com/can-translate",
-      {
-        params: {
-          source_language: sourceLanguage,
-          target_language: "english",
-        },
-      }
-    );
-
-    return response.data?.supported === true;
-  } catch (error) {
-    console.error("Translation support check failed:", error);
-    return false;
-  }
-};
-
-
-useEffect(() => {
-  if (!postComments?.length) return;
-
-  let cancelled = false;
-
-  const checkComments = async () => {
-    for (const comment of postComments) {
-      if (!comment?.body?.trim()) continue;
-
-      const key = `comment-${comment.id}`;
-
-      if (commentLanguages[key] !== undefined) continue;
-
-      const language = await detectCommentLanguage(comment.body);
-
-      if (cancelled) return;
-
-      setCommentLanguages(prev => ({
-        ...prev,
-        [key]: language,
-      }));
-
-      if (
-        !language ||
-        language === "en" ||
-        language === "english"
-      ) {
-        setTranslatableComments(prev => ({
-          ...prev,
-          [key]: false,
-        }));
-
-        continue;
-      }
-
-      const supported = await canTranslateComment(language);
-
-      if (cancelled) return;
-
-      setTranslatableComments(prev => ({
-        ...prev,
-        [key]: supported,
-      }));
-    }
-  };
-
-  checkComments();
-
-  return () => {
-    cancelled = true;
-  };
-}, [postComments]);
-
-
-const sendTextReply = async () => {
-    const text = replyText.trim();
-
-    if (!text || isSubmitting) return;
-
-    // Save current reply data before clearing the input
-    const currentReplyTo = replyTo;
-
-    setIsSubmitting(true);
-
-    // Clear input immediately
-    setReplyText("");
-    setReplyTo(null);
-
-    try {
-        await onReplyAdded(
-            comment.id,
-            text,
-            null,
-            null,
-            null,
-            currentReplyTo
-        );
-    } catch (error) {
-        console.error("Failed to send reply:", error);
-
-        // Restore text if sending fails
-        setReplyText(text);
-        setReplyTo(currentReplyTo);
-    } finally {
-        setIsSubmitting(false);
-    }
-};
-
-const sendImageReply = async (file) => {
-    if (!file || isSubmitting) return;
-
-    const text = replyText;
-    const currentReplyTo = replyTo;
-
-    setIsSubmitting(true);
-
-    setReplyText("");
-    setReplyTo(null);
-
-    try {
-        await onReplyAdded(
-            comment.id,
-            text,
-            file,
-            null,
-            null,
-            currentReplyTo
-        );
-    } catch (error) {
-        console.error("Failed to send image reply:", error);
-
-        setReplyText(text);
-        setReplyTo(currentReplyTo);
-    } finally {
-        setIsSubmitting(false);
-    }
-};
-
-
-const sendVideoReply = async (file) => {
-    if (!file || isSubmitting) return;
-
-    const text = replyText;
-    const currentReplyTo = replyTo;
-
-    setIsSubmitting(true);
-
-    setReplyText("");
-    setReplyTo(null);
-
-    try {
-        await onReplyAdded(
-            comment.id,
-            text,
-            null,
-            null,
-            file,
-            currentReplyTo
-        );
-    } catch (error) {
-        console.error("Failed to send video reply:", error);
-
-        setReplyText(text);
-        setReplyTo(currentReplyTo);
-    } finally {
-        setIsSubmitting(false);
-    }
-};
-
-
-const sendEmojiReply = async (emoji) => {
-    if (isSubmitting) return;
-
-    const text = replyText + emoji;
-    const currentReplyTo = replyTo;
-
-    setIsSubmitting(true);
-
-    setReplyText("");
-    setReplyTo(null);
-    setEmojiClick(false);
-
-    try {
-        await onReplyAdded(
-            comment.id,
-            text,
-            null,
-            emoji,
-            null,
-            currentReplyTo
-        );
-    } catch (error) {
-        console.error("Failed to send emoji reply:", error);
-
-        setReplyText(text);
-        setReplyTo(currentReplyTo);
-    } finally {
-        setIsSubmitting(false);
-    }
-};
-
-
-//length
-
-
-    function timeAgo(dateString) {
-  const seconds = Math.floor((Date.now() - new Date(dateString)) / 1000);
-
-  if (seconds < 5) return "now";
-  if (seconds < 60) return `${seconds}s`;
-
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d`;
-
-  const weeks = Math.floor(days / 7);
-  if (weeks < 52) return `${weeks}w`;
-
-  const years = Math.floor(days / 365);
-  return `${years}y`;
 }
-
-const isOwner = authUser?.user?.id === comment.user?.id;
-const hasText = !!comment.body;
-
-const navigate = useNavigate()
-
-const contentDelete = (
-  <div>
-    {showDeleteConfirm && (
-   <div className={`fixed inset-0 bg-black/30 z-50 flex items-center justify-center z-50 `}>
-              <div className="bg-[var(----bg-color)] text-[var(----text-color)]  p-6 font-semibold text-center rounded w-80 flex flex-col gap-3">
-                <span>Are you sure you want to delete this comment?</span>
-                <div className="flex gap-3 justify-center">
-                  <button onClick={handleDelete} className="px-3 py-1 bg-red-600 text-white rounded">
-                    {loading ? <svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25 text-white"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg> : <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0" />
-</svg>
-}
-                  </button>
-                  <button onClick={() => setShowDeleteConfirm(false)} className="px-3 py-1 bg-gray-400 text-white rounded"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-</svg>
-</button>
-                </div>
-              </div>
-            </div>
-            )}
-  </div>
-    )
-const contentEdit = (
-  <div> 
-{isEditingComment && (
-  <div
-    className="
-      fixed inset-0 z-[9999]
-      flex items-center justify-center
-      p-4
-      bg-black/60
-      backdrop-blur-sm
-    "
-    onClick={() => {
-      setIsEditingComment(false);
-      setEditText(comment?.body || "");
-    }}
-  >
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="
-        relative
-        w-full
-        max-w-md
-        overflow-hidden
-        rounded-2xl
-        border border-white/10
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        shadow-[0_25px_80px_rgba(0,0,0,0.45)]
-      "
-    >
-      {/* ================= HEADER ================= */}
-      <div
-        className="
-          flex items-center justify-between
-          px-5 py-4
-          border-b border-white/10
-        "
-      >
-        <div className="flex items-center gap-3">
-          {/* Edit Icon */}
-          <div
-            className="
-              flex items-center justify-center
-              w-10 h-10
-              rounded-xl
-              bg-blue-500/10
-              text-blue-500
-            "
-          >
-            <Pencil size={19} />
-          </div>
-
-          {/* Title */}
-          <div>
-            <h3 className="text-base sm:text-lg font-semibold">
-              Edit Comment
-            </h3>
-
-            <p className="text-xs opacity-50 mt-0.5">
-              Make changes to your comment
-            </p>
-          </div>
-        </div>
-
-        {/* Header Close */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsEditingComment(false);
-            setEditText(comment?.body || "");
-          }}
-          className="
-            flex items-center justify-center
-            w-9 h-9
-            rounded-full
-            opacity-60
-            hover:opacity-100
-            hover:bg-white/10
-            transition
-          "
-        >
-          <X size={19} />
-        </button>
-      </div>
-
-      {/* ================= BODY ================= */}
-      <div className="p-5">
-        <label className="block text-xs font-medium opacity-60 mb-2">
-          Your comment
-        </label>
-
-        {/* Textarea */}
-        <div
-          className="
-            relative
-            rounded-xl
-            border border-white/10
-            bg-black/5
-            focus-within:border-blue-500/60
-            focus-within:ring-2
-            focus-within:ring-blue-500/10
-            transition
-          "
-        >
-          <textarea
-            autoFocus
-            value={editText}
-            onChange={(e) => setEditText(e.target.value)}
-            rows={5}
-            maxLength={700}
-            placeholder="Edit your comment"
-            className="
-              w-full
-              resize-none
-              bg-transparent
-              px-4 py-3
-              text-sm
-              outline-none
-              placeholder:opacity-40
-              scrollbar-thin
-              scrollbar-thumb-white/20
-              scrollbar-track-transparent
-            "
-          />
-
-          {/* Character Count */}
-          <div className="flex justify-end px-4 pb-2">
-            <span className="text-[10px] opacity-40">
-              {editText.length}/700 characters
-            </span>
-          </div>
-        </div>
-
-        <p className="mt-2 text-[11px] opacity-40">
-          Edit your comment and save your changes.
-        </p>
-      </div>
-
-      {/* ================= FOOTER ================= */}
-      <div
-        className="
-          flex items-center justify-end
-          gap-2
-          px-5 py-4
-          border-t border-white/10
-          bg-black/5
-        "
-      >
-        {/* Cancel */}
-        <button
-          type="button"
-          onClick={() => {
-            setIsEditingComment(false);
-            setEditText(comment?.body || "");
-          }}
-          className="
-            flex items-center justify-center
-            w-10 h-10
-            rounded-xl
-            bg-white/5
-            border border-white/10
-            text-[var(--text-color)]
-            opacity-70
-            hover:opacity-100
-            hover:bg-white/10
-            transition
-          "
-          title="Cancel"
-        >
-          <X size={18} />
-        </button>
-
-        {/* Save */}
-        <button
-          type="button"
-          onClick={() => {
-            handleUpdate(comment?.id, editText);
-            setIsEditingComment(false);
-            setEditText(comment?.body || "");
-          }}
-          disabled={!editText.trim()}
-          className="
-            flex items-center justify-center
-            gap-2
-            min-w-[105px]
-            h-10
-            px-4
-            rounded-xl
-            bg-blue-500
-            hover:bg-blue-600
-            active:scale-[0.98]
-            text-white
-            text-sm
-            font-medium
-            shadow-lg
-            shadow-blue-500/20
-            transition-all
-            disabled:opacity-40
-            disabled:cursor-not-allowed
-          "
-          title="Save changes"
-        >
-          <Check size={18} />
-          <span>Save</span>
-        </button>
-      </div>
-    </div>
-  </div>
-)}
-
-  </div>
-)
-    return(
-    
-        <div className="fixed px-2 inset-0 bg-black/70 flex sm:py-5 items-center justify-center z-50">
-      <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-xl w-full md:h-[570px]  sm:my-4 flex flex-col py-3 max-w-xl border shadow-lg">
-{/* bg-gray-100 */}
-    <div>
-    <div className="flex justify-around sm:justify-between items-center px-4 py-3 border-b">
-          <h2 className="text-lg font-semibold text-center sm:mx-auto">
-            {post.user.name}'s Post
-          </h2>
-          <button
-            onClick={closeReply}
-            className="w-8 h-8 sm:block hidden rounded-full flex items-center justify-center"
-          >
-            ✕
-          </button>
-          <button
-            onClick={closeReply}
-            className="block text-xs sm:hidden rounded-full font-bold whitespace-nowrap"
-          >
-            View Post
-          </button>
-        </div>
-<div className="overflow-y-auto overflow-x-hidden scroll-bar h-[340px]
-    scrollbar-thin scrollbar-thumb-transparent scrollbar-track-transparent">
-         <p className="text-black  px-5 inline-flex text-sm font-bold my-2 items-center gap-2 ">
-          Reply {comment?.replies?.length}</p>
-  <div className="px-4 py-2">
-    <div className="inline-flex gap-2 items-start">
-      <button onClick={() => navigate(`/profile/${user.id}`)} className="text-white w-8 h-8 flex flex-col justify-center items-center text-2xl font-bold  rounded-full bg-blue-800 "> 
-        {comment?.user?.first_name?.charAt(0)?.toUpperCase() || "A"}</button>
-    <div className="bg-blue-100 w-fit
-    max-w-64
-    sm:max-w-64 flex-1 relative group 
-     px-4 py-2 rounded "
-     
-      onTouchStart={(e) => {
-        e.stopPropagation();
-
-        if (
-          e.target.closest("button") ||
-          e.target.closest("a") ||
-          e.target.closest("input") ||
-          e.target.closest("textarea")
-        ) {
-          return;
-        }
-
-        handleCommentTouchStart(comment);
-      }}
-
-      onTouchMove={() => {
-        if (!commentLongPressTriggered.current) {
-          clearTimeout(commentPressTimer.current);
-        }
-      }}
-
-      onTouchEnd={(e) => {
-        e.stopPropagation();
-        handleCommentTouchEnd();
-      }}
-
-      onTouchCancel={() => {
-        handleCommentTouchEnd();
-      }}>
-
-           
-          <div className="
-          flex flex-1 justify-between items-center
-      ">
-          <button onClick={() => navigate(`/profile/${user.id}`)} className="text-black mr-6 font-bold">
-            {comment?.user.first_name} {comment?.user.last_name}</button>
-             
-    <button
-      type="button"
-      onTouchStart={(e) => {
-          e.stopPropagation();
-          clearTimeout(commentPressTimer.current);
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-
-          setSelectedComment(comment);
-          setShowCommentMenu(true);
-        }}
-      className="text-black p-1 lg:block hidden
-      opacity-0 invisible group-hover:opacity-100 
-      group-hover:visible transition-all duration-150
-      "
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-        strokeWidth="1.5"
-        stroke="currentColor"
-        className="w-5 h-5"
-      >
-        <path
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M12 6.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 12.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 18.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z"
-        />
-      </svg>
-    </button>
-
-    </div>
-
-
-    {comment?.body && (() => {
-      const translationKey = `comment-${comment.id}`;
-
-      const translatedText =
-        translatedComments?.[translationKey];
-
-      const isTranslating =
-        translatingComments?.[translationKey];
-
-      const sourceLanguage =
-        commentLanguages?.[translationKey];
-
-      const canTranslate =
-        translatableComments?.[translationKey] === true;
-
-      return (
-        <div>
-          <p
-            className="
-              text-sm
-              text-black
-              max-w-full
-              whitespace-normal
-              break-words
-              overflow-wrap-anywhere
-            "
-          >
-            <Linkify
-              options={{
-                target: "_blank",
-                rel: "noopener noreferrer",
-                className: "text-blue-600 underline break-all",
-              }}
-            >
-              {translatedText || comment.body}
-            </Linkify>
-          </p>
-
-          {/* TRANSLATE: only if Python confirms support */}
-          {!translatedText &&
-            canTranslate &&
-            sourceLanguage &&
-            sourceLanguage !== "en" &&
-            sourceLanguage !== "english" && (
-              <button
-                type="button"
-                onClick={() =>
-                  handleTranslateComment(
-                    comment.id,
-                    comment.body
-                  )
-                }
-                disabled={isTranslating}
-                className="
-                  mt-1
-                  text-xs
-                  font-medium
-                  text-blue-600
-                  cursor-pointer
-                  disabled:opacity-50
-                  disabled:cursor-not-allowed
-                "
-              >
-                {isTranslating ? "Translating..." : "Translate"}
-              </button>
-            )}
-
-          {/* SHOW ORIGINAL */}
-          {translatedText && (
-            <button
-              type="button"
-              onClick={() => {
-                setTranslatedComments(prev => {
-                  const updated = { ...prev };
-                  delete updated[translationKey];
-                  return updated;
-                });
-              }}
-              className="
-                mt-1
-                text-xs
-                font-medium
-                text-blue-600
-                hover:underline
-              "
-            >
-              Show original
-            </button>
-          )}
-        </div>
-      );
-    })()}
- 
-     {/* Comment in Reply */}
-            
-
-     {comment?.image && <PostCommentImage image={comment?.image} />}
-
-      {comment.video && (
-        <div className="mt-2 max-w-full">
-          <PostCommentVideo video={comment.video} />
-        </div>
-      )}
-        
-<div className="inline-flex text-black gap-3 items-center cursor-pointer">
-  <span className="text-xs">{timeAgo(comment.created_at)}</span>
-
-  {/* Reaction hover group */}
-  <div className="relative group/react inline-block">
-    {uniqueEmojisr.length > 0 &&
-      uniqueEmojisr.map(e => (
-        <span className="text-sm" key={e}>{e}</span>
-      ))
-    }
-
-    <span className="text-sm  ">Like</span>
-
-    {totalReaction > 0 && (
-      <span className="ml-2   text-sm font-semibold">{totalReaction}</span>
-    )}
-
-    {/* Hover reactions: ONLY when hovering this area */}
-    <div
-  className="
-    absolute bottom-2 left-0 mb-2
-    flex gap-2 p-2
-    bg-white border rounded shadow
-    opacity-0 invisible
-    group-hover/react:visible group-hover/react:opacity-100
-    transform group-hover/react:-translate-y-2
-    transition-all duration-200 z-50
-  "
->
-  {['❤️', '👍', '😂', '😮', '😢', '🔥'].map(e => (
-    <button
-      type="button"
-      key={e}
-      onClick={() => toggleReaction(e)}
-      className="text-lg hover:scale-110 transition flex items-center justify-center"
-      disabled={loadingEmoji !== null}
-    >
-      {loadingEmoji === e ? (
-        <svg
-          className="animate-spin h-5 w-5 text-blue-600"
-          viewBox="0 0 24 24"
-          fill="none"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          />
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-          />
-        </svg>
-      ) : (
-        e
-      )}
-    </button>
-  ))}
-
-  {/* Plus / More Emoji */}
-  <div className="relative">
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        setShowEmojiPicker(prev => !prev);
-      }}
-      className="
-        w-7 h-7
-        rounded-full
-        bg-gray-100
-        text-gray-600
-        text-lg
-        flex items-center justify-center
-        hover:bg-gray-200
-        hover:scale-110
-        transition
-      "
-    >
-      +
-    </button>
-
-    {/* Emoji Picker */}
-    {showEmojiPicker && (
-      <div
-        className="absolute bottom-full right-0 mb-2 z-[9999]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <EmojiPicker
-          onEmojiClick={(emojiData) => {
-            toggleReaction(emojiData.emoji);
-            setShowEmojiPicker(false);
-          }}
-        />
-      </div>
-    )}
-  </div>
-</div>
-  </div>
-</div>
-
-    </div>
-    </div>
-     
-</div>
-
-{contentDelete}
-{contentEdit}
-
- <div className={`w-full h-full  fixed inset-0 bg-black/30 z-50 ${openReport ? 'block' : 'hidden'}`}>
-    <CommentReportModal comment={comment} onClose={handleReport} />
-</div>
-
-{showCommentMenu && selectedComment && (
-  <div
-    className="
-      fixed
-      inset-0
-      bg-black/50
-      flex
-      items-center
-      justify-center
-      z-[9999]
-      p-4
-    "
-    onClick={() => setShowCommentMenu(false)}
-  >
-    <div
-      className="
-        bg-white text-black
-        rounded-xl
-        shadow-xl
-        w-full
-        max-w-xs
-        p-4
-      "
-      onClick={(e) => e.stopPropagation()}
-    >
-
-      {/* HEADER */}
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="font-semibold text-lg">
-          Comment Options
-        </h3>
-
-        <button
-          type="button"
-          onClick={() => setShowCommentMenu(false)}
-          className="
-            
-            
-            p-1
-            rounded-full
-            
-          "
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="w-5 h-5"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M6 18 18 6M6 6l12 12"
-            />
-          </svg>
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-1">
-
-        {/* EDIT */}
-        {isOwner && hasText && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsEditingComment(true);
-              setShowCommentMenu(false);
-            }}
-            className="
-              w-full
-              text-left
-              text-sm
-              hover:border border-blue-500
-              rounded-lg
-              p-3
-              flex
-              items-center
-              gap-3
-            "
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-5 h-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Z"
-              />
-            </svg>
-
-            Edit Comment
-          </button>
-        )}
-
-        {/* DELETE */}
-        {isOwner && (
-          <button
-            type="button"
-            onClick={() => {
-              setShowCommentMenu(false);
-              setShowDeleteConfirm(true);
-            }}
-            className="
-              w-full
-              text-left
-              text-sm
-              hover:border border-blue-500
-              rounded-lg
-              p-3
-              flex
-              items-center
-              gap-3
-            "
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-5 h-5 text-red-500"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
-              />
-            </svg>
-
-            Delete Comment
-          </button>
-        )}
-
-        {/* COPY */}
-        <div
-          onClick={() => setShowCommentMenu(false)}
-          className="
-            w-full
-            hover:border border-blue-500
-            rounded-lg
-            p-3
-          "
-        >
-          <PostCommentCopyText
-            comment={selectedComment}
-          />
-        </div>
-
-        {/* REPORT */}
-        {!isOwner && (
-          <button
-            type="button"
-            onClick={() => {
-              setShowCommentMenu(false);
-              handleReport(selectedComment);
-            }}
-            className="
-              w-full
-              text-left
-              text-sm
-              hover:border border-blue-500
-              rounded-lg
-              p-3
-              flex
-              items-center
-              gap-3
-            "
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-5 h-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z"
-              />
-            </svg>
-
-            Report
-          </button>
-        )}
-
-        {/* REPLY TO */}
-        {!isOwner && (
-          <button
-            type="button"
-            onClick={() => {
-              setShowCommentMenu(false);
-              handleReplyToComment(selectedComment);
-            }}
-            className="
-              w-full
-              text-left
-              text-sm
-              hover:border border-blue-500
-              rounded-lg
-              p-3
-              flex
-              items-center
-              gap-3
-            "
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-5 h-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m15 15 6-6m0 0-6-6m6 6H9a6 6 0 0 0 0 12h3"
-              />
-            </svg>
-
-            Reply To
-          </button>
-        )}
-
-      </div>
-    </div>
-  </div>
-)}
-
-
-
- {/* Replies */}
-
-    {(comment.replies || []).map(reply => (
-      <PostReplyListMap
-        key={reply.id}
-        reply={reply}
-        comment={comment}
-
-        postComments={postComments}
-        editing={editing}
-        setEditing={setEditing}
-
-        setShowDeleteConfirm={setShowDeleteConfirm}
-        setShowReactions={setShowReactions}
-
-        timeAgo={timeAgo}
-        showReactions={showReactions}
-
-        editText={editText}
-        setEditText={setEditText}
-
-        onEdit={onEdit}
-        onDelete={onDelete}
-
-        isDeleting={isDeleting}
-        isEditing={isEditing}
-        showDeleteConfirm={showDeleteConfirm}
-
-        onReact={onReact}
-
-        authUser={authUser ?? null}
-
-        totalReaction={totalReaction}
-        toggleReaction={toggleReaction}
-        uniqueEmojisr={uniqueEmojisr}
-
-        replyTo={replyTo}
-        setReplyTo={setReplyTo}
-
-        setReplyText={setReplyText}
-
-        handleReplyToComment={handleReplyToComment}
-
-        focusReplyInput={focusReplyInput}
-
-        setEmojiClick={setEmojiClick}
-
-        setReplyImage={setReplyImage}
-
-        emojiClick={emojiClick}
-        replyImage={replyImage}
-
-        onLoadReplies={onLoadReplies}
-        onLoadMoreReplies={onLoadMoreReplies}
-        loadingReplies={loadingReplies}
-      />
-    ))}
-
-    {/* Load more only when more than 5 replies exist */}
-    {comment.replies_has_more && (
-      <button
-        type="button"
-        onClick={() => onLoadMoreReplies(comment.id)}
-        disabled={loadingReplies?.[comment.id]}
-        className="text-xs mx-auto flex justify-center items-center font-semibold text-blue-500 mt-2"
-      >
-        {loadingReplies?.[comment.id] ? (
-          <span className="inline-flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
-            Loading more replies...
-          </span>
-        ) : (
-          `Load more replies (${comment.replies_count - comment.replies.length} remaining)`
-        )}
-      </button>
-    )}
-
-     
-</div>
-
-
-</div>
-          {/* Reply input */}
-
-       <PostReplyInput image={image} isSubmitting={isSubmitting} sendImageReply={sendImageReply} replyInputRef={replyInputRef}
-          sendTextReply={sendTextReply} setEmojiClick={setEmojiClick} sendEmojiReply={sendEmojiReply} setReplyTo={setReplyTo}
-          REPLY_EMOJIS={REPLY_EMOJIS} emojiClick={emojiClick} replyText={replyText} setReplyText={setReplyText} replyTo={replyTo} 
-          sendVideoReply={sendVideoReply} />
-           </div>
-           
-        </div>
-
-    )
-
-
-    
-}
-

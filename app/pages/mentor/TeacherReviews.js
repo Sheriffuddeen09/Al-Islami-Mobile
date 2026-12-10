@@ -1,252 +1,264 @@
-import { useEffect, useState } from "react";
-import { Star } from "lucide-react";
+
+import React, { useEffect, useState, useCallback } from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    ActivityIndicator,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
 import { useAuth } from "../../layout/AuthProvider";
 
-export default function TeacherReviews({  reviewPending }) {
+export default function TeacherReviews({ reviewPending }) {
+    const { user } = useAuth();
 
-    const {user} = useAuth()
     const [loading, setLoading] = useState(false);
     const [reviews, setReviews] = useState([]);
     const [teacher, setTeacher] = useState(null);
     const [averageRating, setAverageRating] = useState(0);
     const [reviewCount, setReviewCount] = useState(0);
 
-   
+    const teacherId = user?.id;
 
-    const teacherId = user?.id
-
-
-    const fetchReviews = async () => {
+    const fetchReviews = useCallback(async () => {
+        if (!teacherId) return;
 
         try {
-
             setLoading(true);
 
-            const res = await api.get(`/api/teacher/reviews/${teacherId}`, {
-                teacher_id: teacherId,
-            });
+            const res = await api.get(
+                `/api/teacher/reviews/${teacherId}`,
+                {
+                    params: {
+                        teacher_id: teacherId,
+                    },
+                }
+            );
 
             setTeacher(res.data.teacher);
             setReviews(res.data.reviews || []);
-            setAverageRating(res.data.average_rating);
-            setReviewCount(res.data.review_count);
+            setAverageRating(
+                Number(res.data.average_rating) || 0
+            );
+            setReviewCount(
+                Number(res.data.review_count) || 0
+            );
 
         } catch (err) {
-
-            console.log(err);
-
+            console.log(
+                "Failed to fetch teacher reviews:",
+                err
+            );
         } finally {
-
             setLoading(false);
-
         }
-
-    };
-
-     useEffect(() => {
-
-        fetchReviews();
-
     }, [teacherId]);
 
-    if (loading) {
+    useEffect(() => {
+        fetchReviews();
+    }, [fetchReviews]);
 
-        return (
-
-            <div
-            className="
-            grid
-            grid-cols-1
-            gap-2 lg:ml-72"
-        >
-
-            {[...Array(4)].map((_,i)=>(
-
-                <div
-                    key={i}
-                    className="
-                    bg-white
-                    rounded-2xl
-                    border
-                    p-5
-                    animate-pulse"
-                >
-
-                    <div className="flex flex-col flex-1 gap-1">
-
-                            <div className="h-6 w-full rounded bg-gray-300"/>
-
-                            <div className="h-4 w-1/2 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-2/3 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-full mt-1 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-4/5 mt-1 rounded bg-gray-200"/>
-
-                  </div>
-
-                </div>
-
-            ))}
-
-        </div>
-
+    // Render stars
+    const renderStars = (rating, size = 20) => {
+        const roundedRating = Math.max(
+            0,
+            Math.min(5, Math.round(Number(rating) || 0))
         );
 
+        return (
+            <View className="flex-row items-center">
+                {[1, 2, 3, 4, 5].map(star => (
+                    <Ionicons
+                        key={star}
+                        name={
+                            star <= roundedRating
+                                ? "star"
+                                : "star-outline"
+                        }
+                        size={size}
+                        color={
+                            star <= roundedRating
+                                ? "#FACC15"
+                                : "#D1D5DB"
+                        }
+                    />
+                ))}
+            </View>
+        );
+    };
+
+    // Loading skeleton
+    if (loading) {
+        return (
+            <ScrollView
+                className="flex-1 bg-gray-50"
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 30,
+                }}
+            >
+                {[...Array(4)].map((_, index) => (
+                    <View
+                        key={index}
+                        className="bg-white rounded-2xl border border-gray-200 p-5 mb-3"
+                    >
+                        <View className="gap-3">
+                            <View className="h-6 w-full rounded bg-gray-300" />
+
+                            <View className="h-4 w-1/2 rounded bg-gray-200" />
+
+                            <View className="h-4 w-2/3 rounded bg-gray-200" />
+
+                            <View className="h-4 w-full rounded bg-gray-200" />
+
+                            <View className="h-4 w-4/5 rounded bg-gray-200" />
+                        </View>
+                    </View>
+                ))}
+            </ScrollView>
+        );
     }
 
     return (
+        <ScrollView
+            className="flex-1 bg-gray-50"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+                padding: 12,
+                paddingBottom: 40,
+            }}
+        >
 
-        <div className="max-w-5xl mx-auto lg:ml-72 text-black">
+            {/* REVIEW SUMMARY */}
+            <View className="bg-white rounded-2xl shadow-lg p-6">
 
-            <div className="bg-white rounded-2xl shadow-lg p-8">
+                <Text className="text-2xl font-bold text-gray-900">
+                    Student Reviews ({reviewPending ?? 0})
+                </Text>
 
-                <h1 className="text-3xl font-bold">
+                <Text className="mt-2 text-gray-600 text-base">
+                    {teacher?.name || user?.name || "Teacher"}
+                </Text>
 
-                    Student Reviews ({reviewPending})
+                {/* AVERAGE RATING */}
+                <View className="flex-row flex-wrap items-center gap-3 mt-5">
 
-                </h1>
+                    {renderStars(averageRating, 24)}
 
-                <p className="mt-2">
+                    <Text className="font-bold text-xl text-gray-900">
+                        {averageRating.toFixed(1)}
+                    </Text>
 
-                    {teacher?.name}
-
-                </p>
-
-                <div className="flex items-center gap-3 mt-5">
-
-                    <div className="flex text-yellow-500 text-2xl">
-
-                        {"★".repeat(Math.round(averageRating))}
-                        <span className="text-gray-300">
-
-                            {"★".repeat(5 - Math.round(averageRating))}
-
-                        </span>
-
-                    </div>
-
-                    <span className="font-bold text-xl">
-
-                        {averageRating}
-
-                    </span>
-
-                    <span className="">
-
+                    <Text className="text-gray-600">
                         ({reviewCount} Reviews)
+                    </Text>
 
-                    </span>
+                </View>
 
-                </div>
+            </View>
 
-            </div>
-
-            <div className="space-y-5 mt-8">
+            {/* REVIEWS */}
+            <View className="mt-7">
 
                 {reviews.length === 0 ? (
 
-                    <div className="bg-white rounded-2xl shadow p-12 text-center">
+                    // EMPTY STATE
+                    <View className="bg-white rounded-2xl shadow p-10 items-center">
 
-                        <div className="text-6xl">
+                        <Ionicons
+                            name="star"
+                            size={65}
+                            color="#FACC15"
+                        />
 
-                            ⭐
-
-                        </div>
-
-                        <h2 className="font-bold text-2xl mt-5">
-
+                        <Text className="font-bold text-2xl mt-5 text-gray-900">
                             No Reviews Yet
+                        </Text>
 
-                        </h2>
-
-                        <p className="mt-2">
-
+                        <Text className="mt-2 text-gray-600 text-center">
                             Students haven't reviewed you yet.
+                        </Text>
 
-                        </p>
-
-                    </div>
+                    </View>
 
                 ) : (
 
-                    reviews.map(review => (
+                    reviews.map(review => {
 
-                        <div
-                            key={review.id}
-                            className="bg-white rounded-2xl shadow p-6 hover:shadow-xl transition"
-                        >
+                        const fullName = [
+                            review.first_name,
+                            review.last_name,
+                        ]
+                            .filter(Boolean)
+                            .join(" ");
 
-                            <div className="flex items-start">
+                        const avatar =
+                            review.avatar ||
+                            review.first_name?.charAt(0)?.toUpperCase() ||
+                            "?";
 
-                                <div className="w-14 h-14 rounded-full bg-blue-600 text-white font-bold text-xl flex items-center justify-center">
+                        return (
+                            <View
+                                key={review.id}
+                                className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-5"
+                            >
 
-                                    {review.avatar}
+                                {/* STUDENT INFORMATION */}
+                                <View className="flex-row items-start">
 
-                                </div>
+                                    {/* AVATAR */}
+                                    <View className="w-14 h-14 rounded-full bg-blue-600 items-center justify-center">
 
-                                <div className="ml-4 flex-1">
+                                        <Text className="text-white font-bold text-xl">
+                                            {avatar}
+                                        </Text>
 
-                                    <div className="flex justify-between">
+                                    </View>
 
-                                        <div>
+                                    {/* REVIEW HEADER */}
+                                    <View className="flex-1 ml-4">
 
-                                            <h3 className="font-bold text-lg">
+                                        <View className="flex-row justify-between items-start">
 
-                                                {review.first_name} {review.last_name}
+                                            <View className="flex-1 mr-2">
 
-                                            </h3>
+                                                <Text className="font-bold text-lg text-gray-900">
+                                                    {fullName || "Anonymous Student"}
+                                                </Text>
 
-                                            <div className="flex text-yellow-500 mt-1">
+                                                <View className="mt-2">
+                                                    {renderStars(review.rating, 18)}
+                                                </View>
 
-                                                {[1,2,3,4,5].map(star => (
+                                            </View>
 
-                                                    <Star
-                                                        key={star}
-                                                        size={18}
-                                                        fill={
-                                                            star <= review.rating
-                                                                ? "#FACC15"
-                                                                : "transparent"
-                                                        }
-                                                    />
+                                            <Text className="text-xs text-gray-500 text-right">
+                                                {review.created_at || ""}
+                                            </Text>
 
-                                                ))}
+                                        </View>
 
-                                            </div>
+                                    </View>
 
-                                        </div>
+                                </View>
 
-                                        <span className="text-sm text-gray-500">
+                                {/* REVIEW MESSAGE */}
+                                <Text className="mt-5 text-gray-700 leading-7 text-sm">
+                                    {review.review || "No written review."}
+                                </Text>
 
-                                            {review.created_at}
-
-                                        </span>
-
-                                    </div>
-
-                                    <p className="mt-5 text-gray-700 leading-7">
-
-                                        {review.review}
-
-                                    </p>
-
-                                </div>
-
-                            </div>
-
-                        </div>
-
-                    ))
+                            </View>
+                        );
+                    })
 
                 )}
 
-            </div>
+            </View>
 
-        </div>
-
+        </ScrollView>
     );
-
 }

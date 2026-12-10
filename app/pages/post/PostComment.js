@@ -1,4 +1,13 @@
-import { useState, useEffect, useRef } from "react";
+
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
 import PostCommentItem from "./PostCommentItem";
 import { useAuth } from "../../layout/AuthProvider";
@@ -13,326 +22,412 @@ export default function PostComment({
   setCommentsByPost,
   commentsMetaByPost,
   setCommentsMetaByPost,
-  commentLoading, setCommentLoading
+  commentLoading,
+  setCommentLoading,
 }) {
-  const [isEditing, setIsEditing] = useState(false)
-    const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  const [loadingReplies, setLoadingReplies] = useState({});
+  const [isDeleting, setIsDeleting] = useState(false);
 
-    const {authUser} = useAuth()
-    const {user} = useAuth()
-    const commentRequestRef = useRef(false);
-    const moreCommentsRequestRef = useRef(false);
-    const commentsContainerRef = useRef(null);
-    const loadMoreTriggerRef = useRef(null);
+  const { authUser, user } = useAuth();
 
+  const commentRequestRef = useRef(false);
+  const moreCommentsRequestRef = useRef(false);
+  const scrollViewRef = useRef(null);
 
-    const findCommentNode = (items, id) => {
-  for (const item of items) {
-    if (item.id === id) return item;
+  // --------------------------------------------------
+  // Find a comment anywhere in the nested comment tree
+  // --------------------------------------------------
 
-    const found = findCommentNode(item.replies || [], id);
+  const findCommentNode = useCallback((items, id) => {
+    for (const item of items || []) {
+      if (item.id === id) return item;
 
-    if (found) return found;
-  }
+      const found = findCommentNode(item.replies || [], id);
 
-  return null;
-};
-
-const updateCommentNode = (items, id, updater) => {
-  return items.map(item => {
-    if (item.id === id) {
-      return updater(item);
+      if (found) return found;
     }
 
-    if (item.replies?.length) {
-      return {
+    return null;
+  }, []);
+
+  // --------------------------------------------------
+  // Update a comment anywhere in the nested tree
+  // --------------------------------------------------
+
+  const updateCommentNode = useCallback((items, id, updater) => {
+    return (items || []).map((item) => {
+      if (item.id === id) {
+        return updater(item);
+      }
+
+      if (item.replies?.length) {
+        return {
+          ...item,
+          replies: updateCommentNode(
+            item.replies,
+            id,
+            updater
+          ),
+        };
+      }
+
+      return item;
+    });
+  }, []);
+
+  // --------------------------------------------------
+  // Update visible comments and cache together
+  // --------------------------------------------------
+
+  const updateCommentsAndCache = useCallback((updater) => {
+    setPostComments((prev) => {
+      const updated = updater(prev);
+
+      setCommentsByPost((cache) => ({
+        ...cache,
+        [postId]: updated,
+      }));
+
+      return updated;
+    });
+  }, [postId, setPostComments, setCommentsByPost]);
+
+  // --------------------------------------------------
+  // Load replies
+  // --------------------------------------------------
+
+  const loadReplies = async (commentId) => {
+    const target = findCommentNode(postComments, commentId);
+
+    if (
+      !target ||
+      target.replies_loaded ||
+      target.replies_loading
+    ) {
+      return;
+    }
+
+    updateCommentsAndCache((prev) =>
+      updateCommentNode(prev, commentId, (item) => ({
         ...item,
-        replies: updateCommentNode(
-          item.replies,
-          id,
-          updater
-        ),
-      };
+        replies_loading: true,
+      }))
+    );
+
+    try {
+      const res = await api.get(
+        `/api/posts/${postId}/comments?parent_id=${commentId}&page=1`
+      );
+
+      const data = res.data;
+
+      updateCommentsAndCache((prev) =>
+        updateCommentNode(prev, commentId, (item) => ({
+          ...item,
+          replies: data.replies || [],
+          replies_loaded: true,
+          replies_loading: false,
+          replies_current_page: data.current_page,
+          replies_last_page: data.last_page,
+          replies_has_more: data.has_more,
+          replies_count: data.total,
+        }))
+      );
+    } catch (err) {
+      console.error("Failed to load replies:", err);
+
+      updateCommentsAndCache((prev) =>
+        updateCommentNode(prev, commentId, (item) => ({
+          ...item,
+          replies_loading: false,
+        }))
+      );
+    }
+  };
+
+  // --------------------------------------------------
+  // Load more replies
+  // --------------------------------------------------
+
+  const loadMoreReplies = async (commentId) => {
+    const target = findCommentNode(postComments, commentId);
+
+    if (
+      !target ||
+      !target.replies_has_more ||
+      loadingReplies?.[commentId]
+    ) {
+      return;
     }
 
-    return item;
-  });
-};
-
-// Update both the visible comments and the post cache.
-const updateCommentsAndCache = (updater) => {
-  setPostComments(prev => {
-    const updated = updater(prev);
-
-    setCommentsByPost(cache => ({
-      ...cache,
-      [postId]: updated,
+    setLoadingReplies((prev) => ({
+      ...prev,
+      [commentId]: true,
     }));
 
-    return updated;
-  });
-};
+    try {
+      const nextPage =
+        (target.replies_current_page || 1) + 1;
 
-const [loadingReplies, setLoadingReplies] = useState({});
+      const res = await api.get(
+        `/api/posts/${postId}/comments?parent_id=${commentId}&page=${nextPage}`
+      );
 
-const loadReplies = async (commentId) => {
-  const target = findCommentNode(postComments, commentId);
+      const data = res.data;
 
-  if (
-    !target ||
-    target.replies_loaded ||
-    target.replies_loading
-  ) {
-    return;
-  }
+      updateCommentsAndCache((prev) =>
+        updateCommentNode(prev, commentId, (item) => {
+          const existingIds = new Set(
+            (item.replies || []).map((reply) => reply.id)
+          );
 
-  updateCommentsAndCache(prev =>
-    updateCommentNode(prev, commentId, item => ({
-      ...item,
-      replies_loading: true,
-    }))
-  );
+          const newReplies = (data.replies || []).filter(
+            (reply) => !existingIds.has(reply.id)
+          );
 
-  try {
-    const res = await api.get(
-      `/api/posts/${postId}/comments?parent_id=${commentId}&page=1`
-    );
+          return {
+            ...item,
+            replies: [
+              ...(item.replies || []),
+              ...newReplies,
+            ],
+            replies_current_page: data.current_page,
+            replies_has_more: data.has_more,
+            replies_loaded: true,
+          };
+        })
+      );
+    } catch (err) {
+      console.error("Failed to load more replies:", err);
+    } finally {
+      setLoadingReplies((prev) => ({
+        ...prev,
+        [commentId]: false,
+      }));
+    }
+  };
 
-    const data = res.data;
+  // --------------------------------------------------
+  // Fetch initial comments
+  // --------------------------------------------------
 
-    updateCommentsAndCache(prev =>
-      updateCommentNode(prev, commentId, item => ({
-        ...item,
-        replies: data.replies || [],
-        replies_loaded: true,
-        replies_loading: false,
-        replies_current_page: data.current_page,
-        replies_last_page: data.last_page,
-        replies_has_more: data.has_more,
-        replies_count: data.total,
-      }))
-    );
+  const fetchComments = async () => {
+    if (!postId || commentRequestRef.current) return;
 
-  } catch (err) {
-    console.error("Failed to load replies:", err);
+    // Reuse previously loaded comments.
+    if (
+      Object.prototype.hasOwnProperty.call(
+        commentsByPost || {},
+        postId
+      )
+    ) {
+      setPostComments(commentsByPost[postId]);
+      return;
+    }
 
-    updateCommentsAndCache(prev =>
-      updateCommentNode(prev, commentId, item => ({
-        ...item,
-        replies_loading: false,
-      }))
-    );
-  }
-};
+    commentRequestRef.current = true;
+    setCommentLoading(true);
 
+    try {
+      const res = await api.get(
+        `/api/posts/${postId}/comments?page=1`
+      );
 
-const loadMoreReplies = async (commentId) => {
-  const target = findCommentNode(postComments, commentId);
+      const comments = (res.data.comments || []).map(
+        (comment) => ({
+          ...comment,
+          replies: comment.replies || [],
+          replies_loaded: true,
+          replies_current_page: 1,
+          replies_has_more:
+            comment.replies_count >
+            (comment.replies?.length || 0),
+          replies_loading: false,
+        })
+      );
 
-  if (
-    !target ||
-    !target.replies_has_more ||
-    loadingReplies?.[commentId]
-  ) {
-    return;
-  }
+      setPostComments(comments);
 
-  setLoadingReplies(prev => ({
-    ...prev,
-    [commentId]: true,
-  }));
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [postId]: comments,
+      }));
 
-  try {
-    const nextPage = (target.replies_current_page || 1) + 1;
+      setCommentsMetaByPost((prev) => ({
+        ...prev,
+        [postId]: {
+          currentPage: res.data.current_page,
+          lastPage: res.data.last_page,
+          hasMore: res.data.has_more,
+          total: res.data.total,
+        },
+      }));
+    } catch (err) {
+      console.error("Failed to fetch comments:", err);
+    } finally {
+      commentRequestRef.current = false;
+      setCommentLoading(false);
+    }
+  };
 
-    const res = await api.get(
-      `/api/posts/${postId}/comments?parent_id=${commentId}&page=${nextPage}`
-    );
+  useEffect(() => {
+    fetchComments();
+  }, [postId]);
 
-    const data = res.data;
+  // --------------------------------------------------
+  // Load more top-level comments
+  // --------------------------------------------------
 
-    updateCommentsAndCache(prev =>
-      updateCommentNode(prev, commentId, item => {
+  const loadMoreComments = async () => {
+    const meta = commentsMetaByPost?.[postId];
+
+    if (
+      !meta?.hasMore ||
+      loadingMoreComments ||
+      moreCommentsRequestRef.current
+    ) {
+      return;
+    }
+
+    moreCommentsRequestRef.current = true;
+    setLoadingMoreComments(true);
+
+    try {
+      const nextPage = meta.currentPage + 1;
+
+      const res = await api.get(
+        `/api/posts/${postId}/comments?page=${nextPage}`
+      );
+
+      const newComments = res.data.comments || [];
+
+      setPostComments((prev) => {
         const existingIds = new Set(
-          (item.replies || []).map(reply => reply.id)
+          prev.map((comment) => comment.id)
         );
 
-        const newReplies = (data.replies || []).filter(
-          reply => !existingIds.has(reply.id)
+        return [
+          ...prev,
+          ...newComments.filter(
+            (comment) => !existingIds.has(comment.id)
+          ),
+        ];
+      });
+
+      setCommentsByPost((prev) => {
+        const existing = prev[postId] || [];
+
+        const existingIds = new Set(
+          existing.map((comment) => comment.id)
         );
 
         return {
-          ...item,
-
-          replies: [
-            ...(item.replies || []),
-            ...newReplies,
+          ...prev,
+          [postId]: [
+            ...existing,
+            ...newComments.filter(
+              (comment) => !existingIds.has(comment.id)
+            ),
           ],
-
-          replies_current_page: data.current_page,
-          replies_has_more: data.has_more,
-          replies_loaded: true,
         };
-      })
-    );
+      });
 
-  } catch (err) {
-    console.error("Failed to load more replies:", err);
-  } finally {
-    setLoadingReplies(prev => ({
-      ...prev,
-      [commentId]: false,
-    }));
-  }
-};
-
-    const fetchComments = async () => {
-      if (!postId || commentRequestRef.current) return;
-
-      // Reuse previously loaded comments.
-      if (Object.prototype.hasOwnProperty.call(
-        commentsByPost || {},
-        postId
-      )) {
-        setPostComments(commentsByPost[postId]);
-        return;
-      }
-
-      commentRequestRef.current = true;
-      setCommentLoading(true);
-
-      try {
-        const res = await api.get(
-              `/api/posts/${postId}/comments?page=1`
-            );
-
-            const comments = (res.data.comments || []).map(comment => ({
-            ...comment,
-
-            replies: comment.replies || [],
-
-            replies_loaded: true,
-
-            replies_current_page: 1,
-
-            replies_has_more:
-              comment.replies_count > (comment.replies?.length || 0),
-
-            replies_loading: false,
-          }));
-
-            setPostComments(comments);
-
-            setCommentsByPost(prev => ({
-              ...prev,
-              [postId]: comments,
-            }));
-
-            setCommentsMetaByPost(prev => ({
-              ...prev,
-              [postId]: {
-                currentPage: res.data.current_page,
-                lastPage: res.data.last_page,
-                hasMore: res.data.has_more,
-                total: res.data.total,
-              },
-            }));
-      } catch (err) {
-        console.error("Failed to fetch comments:", err);
-      } finally {
-        commentRequestRef.current = false;
-        setCommentLoading(false);
-      }
-    };
-
-    useEffect(() => {
-      fetchComments();
-    }, [postId]);
-
-
-    const loadMoreComments = async () => {
-  const meta = commentsMetaByPost?.[postId];
-
-  if (
-    !meta?.hasMore ||
-    loadingMoreComments ||
-    moreCommentsRequestRef.current
-  ) {
-    return;
-  }
-
-  moreCommentsRequestRef.current = true;
-  setLoadingMoreComments(true);
-
-  try {
-    const nextPage = meta.currentPage + 1;
-
-    const res = await api.get(
-      `/api/posts/${postId}/comments?page=${nextPage}`
-    );
-
-    const newComments = res.data.comments || [];
-
-    setPostComments(prev => {
-      const existingIds = new Set(prev.map(c => c.id));
-
-      return [
+      setCommentsMetaByPost((prev) => ({
         ...prev,
-        ...newComments.filter(c => !existingIds.has(c.id)),
-      ];
-    });
-
-    setCommentsByPost(prev => {
-      const existing = prev[postId] || [];
-      const existingIds = new Set(existing.map(c => c.id));
-
-      return {
-        ...prev,
-        [postId]: [
-          ...existing,
-          ...newComments.filter(c => !existingIds.has(c.id)),
-        ],
-      };
-    });
-
-    setCommentsMetaByPost(prev => ({
-      ...prev,
-      [postId]: {
-        currentPage: res.data.current_page,
-        lastPage: res.data.last_page,
-        hasMore: res.data.has_more,
-      },
-    }));
-
-  } catch (err) {
-    console.error("Failed to load more comments:", err);
-  } finally {
-    moreCommentsRequestRef.current = false;
-    setLoadingMoreComments(false);
-  }
-};
-
-   const updateCommentTree = (postComments, updatedComment) => {
-  return postComments.map(c => {
-    if (c.id === updatedComment.id) return { ...c, ...updatedComment };
-    if (c.replies?.length) {
-      return { ...c, replies: updateCommentTree(c.replies, updatedComment) };
-    }
-    return c;
-  });
-};
-
-  const handleDelete = async (postId) => {
-    try {
-      await api.delete(`/api/posts/${postId}/comment`);
-      setPostComments(prev => prev.filter(c => c.id !== postId));
+        [postId]: {
+          currentPage: res.data.current_page,
+          lastPage: res.data.last_page,
+          hasMore: res.data.has_more,
+          total: res.data.total,
+        },
+      }));
     } catch (err) {
-      console.error(err);
+      console.error("Failed to load more comments:", err);
+    } finally {
+      moreCommentsRequestRef.current = false;
+      setLoadingMoreComments(false);
     }
   };
-  
-  
-  
+
+  // --------------------------------------------------
+  // Native ScrollView pagination
+  // --------------------------------------------------
+
+  const handleScroll = ({ nativeEvent }) => {
+    const {
+      layoutMeasurement,
+      contentOffset,
+      contentSize,
+    } = nativeEvent;
+
+    const distanceFromBottom =
+      contentSize.height -
+      (layoutMeasurement.height + contentOffset.y);
+
+    // Load the next page when the user is near the bottom.
+    if (distanceFromBottom < 120) {
+      loadMoreComments();
+    }
+  };
+
+  // --------------------------------------------------
+  // Update comment tree
+  // --------------------------------------------------
+
+  const updateCommentTree = (items, updatedComment) => {
+    return (items || []).map((comment) => {
+      if (comment.id === updatedComment.id) {
+        return {
+          ...comment,
+          ...updatedComment,
+        };
+      }
+
+      if (comment.replies?.length) {
+        return {
+          ...comment,
+          replies: updateCommentTree(
+            comment.replies,
+            updatedComment
+          ),
+        };
+      }
+
+      return comment;
+    });
+  };
+
+  // --------------------------------------------------
+  // Delete top-level comment
+  // --------------------------------------------------
+
+  const handleDelete = async (commentId) => {
+    try {
+      await api.delete(
+        `/api/posts/${commentId}/comment`
+      );
+
+      setPostComments((prev) =>
+        prev.filter((comment) => comment.id !== commentId)
+      );
+
+      setCommentsByPost((prev) => ({
+        ...prev,
+        [postId]: (prev[postId] || []).filter(
+          (comment) => comment.id !== commentId
+        ),
+      }));
+    } catch (err) {
+      console.error("Failed to delete comment:", err);
+    }
+  };
+
+  // --------------------------------------------------
+  // Add reply
+  // --------------------------------------------------
+
   const handleReplyAdded = async (
     parentId,
     text = null,
@@ -340,349 +435,338 @@ const loadMoreReplies = async (commentId) => {
     emoji = null,
     video = null,
     replyTo = null
-) => {
+  ) => {
     const replyBody = text?.trim() || emoji || "";
 
-    const tempId = `temp-reply-${Date.now()}-${Math.random()}`;
+    const tempId = `temp-reply-${Date.now()}`;
 
-    // Local previews for uploaded media
-    const imagePreview = image instanceof File
-        ? URL.createObjectURL(image)
-        : null;
+    const currentUser = authUser ?? user;
 
-    const videoPreview = video instanceof File
-        ? URL.createObjectURL(video)
-        : null;
+    // React Native media objects use uri rather than File.
+    const imagePreview =
+      image?.uri || null;
 
-    // Get the currently logged-in user
-    const currentUser = authUser ?? user
+    const videoPreview =
+      video?.uri || null;
 
-      const optimisticReply = {
-          id: tempId,
-          body: replyBody,
-          parent_id: parentId,
-          post_id: postId,
+    const optimisticReply = {
+      id: tempId,
+      body: replyBody,
+      parent_id: parentId,
+      post_id: postId,
+      user_id: currentUser?.id,
 
-          user_id: currentUser?.id,
+      user: {
+        id: currentUser?.id,
+        first_name: currentUser?.first_name || "",
+        last_name: currentUser?.last_name || "",
+        image: currentUser?.image || null,
+      },
 
-          user: {
-              id: currentUser?.id,
-              first_name: currentUser?.first_name || "",
-              last_name: currentUser?.last_name || "",
-              image: currentUser?.image || null,
-          },
+      reactions: [],
+      replies: [],
+      created_at: new Date().toISOString(),
 
-          reactions: [],
-          replies: [],
-          created_at: new Date().toISOString(),
+      is_pending: true,
+      is_optimistic: true,
 
-          is_pending: true,
-          is_optimistic: true,
+      image_preview: imagePreview,
+      video_preview: videoPreview,
+    };
 
-          image_preview: imagePreview,
-          video_preview: videoPreview,
-      };
-    // Immediately insert the reply into the UI
-    setPostComments(prev =>
-        prev.map(comment =>
-            comment.id === parentId
-                ? {
-                    ...comment,
-
-                    replies: [
-                        optimisticReply,
-                        ...(comment.replies || []),
-                    ],
-
-                    // Update latest reply immediately
-                    latest_reply: optimisticReply,
-
-                    // Increment reply count immediately
-                    replies_count: (comment.replies_count || 0) + 1,
-                }
-                : comment
-        )
+    // Insert the optimistic reply immediately.
+    updateCommentsAndCache((prev) =>
+      prev.map((comment) =>
+        comment.id === parentId
+          ? {
+              ...comment,
+              replies: [
+                optimisticReply,
+                ...(comment.replies || []),
+              ],
+              latest_reply: optimisticReply,
+              replies_count:
+                (comment.replies_count || 0) + 1,
+            }
+          : comment
+      )
     );
 
     try {
-        const formData = new FormData();
+      const formData = new FormData();
 
-        formData.append("parent_id", parentId);
+      formData.append("parent_id", String(parentId));
 
-        if (replyBody) {
-            formData.append("body", replyBody);
-        }
-
-        if (image instanceof File) {
-            formData.append("image", image);
-        }
-
-        if (video instanceof File) {
-            formData.append("video", video);
-        }
-
-        // If replying to another reply
-        if (replyTo) {
-            formData.append(
-                "reply_to",
-                typeof replyTo === "object"
-                    ? replyTo.id
-                    : replyTo
-            );
-        }
-
-        const res = await api.post(
-            `/api/posts/${postId}/comments`,
-            formData
-        );
-
-        const savedReply = {
-            ...res.data.comment,
-
-            // Laravel response contains the real user
-            user: res.data.comment.user || currentUser,
-
-            reactions: res.data.comment.reactions || [],
-            replies: [],
-
-            is_pending: false,
-            is_optimistic: false,
-        };
-
-        // Replace temporary reply with actual saved reply
-        setPostComments(prev =>
-            prev.map(comment =>
-                comment.id === parentId
-                    ? {
-                        ...comment,
-
-                        replies: (comment.replies || []).map(reply =>
-                            reply.id === tempId
-                                ? savedReply
-                                : reply
-                        ),
-
-                        // Replace optimistic latest reply
-                        latest_reply:
-                            comment.latest_reply?.id === tempId
-                                ? savedReply
-                                : comment.latest_reply,
-                    }
-                    : comment
-            )
-        );
-
-        return savedReply;
-
-    } catch (error) {
-
-        // Remove failed optimistic reply
-        setPostComments(prev =>
-            prev.map(comment =>
-                comment.id === parentId
-                    ? {
-                        ...comment,
-
-                        replies: (comment.replies || []).filter(
-                            reply => reply.id !== tempId
-                        ),
-
-                        replies_count: Math.max(
-                            0,
-                            (comment.replies_count || 1) - 1
-                        ),
-
-                        // Restore previous latest reply
-                        latest_reply:
-                            comment.replies?.find(
-                                reply => reply.id !== tempId
-                            ) || null,
-                    }
-                    : comment
-            )
-        );
-
-        throw error;
-
-    } finally {
-
-        // Release local preview resources
-        if (imagePreview) {
-            URL.revokeObjectURL(imagePreview);
-        }
-
-        if (videoPreview) {
-            URL.revokeObjectURL(videoPreview);
-        }
-    }
-};
-
-
-const [isDeleting, setIsDeleting] = useState(false);
-
-const handleDeleteReply = async (replyId) => {
-  try {
-    setIsDeleting(true); // start loading
-    await api.delete(`/api/posts/${replyId}/comment`);
-    setPostComments(prev =>
-      prev.map(c => ({
-        ...c,
-        replies: c.replies?.filter(r => r.id !== replyId)
-      }))
-    );
-  } catch (err) {
-    console.error("Failed to delete reply:", err);
-  } finally {
-    setIsDeleting(false); // stop loading
-  }
-};
-
-const handleEditReply = async (replyId, text) => {
-  try {
-    const res = await api.put(`/api/posts/${replyId}/comment`, {
-      body: text,
-    });
-    setPostComments(prev =>
-      prev.map(comment => ({
-        ...comment,
-        replies: comment.replies?.map(reply =>
-          reply.id === replyId
-            ? { ...reply, body: res.data.comment.body, updated_at: res.data.comment.updated_at }
-            : reply
-        ),
-      }))
-    );
-
-    return true;
-  } catch (err) {
-    console.error("Failed to edit reply:", err);
-    throw err;
-  }
-};
-
-
-useEffect(() => {
-  const container = commentsContainerRef.current;
-  const trigger = loadMoreTriggerRef.current;
-
-  if (!container || !trigger) return;
-
-  const observer = new IntersectionObserver(
-    (entries) => {
-      if (entries[0].isIntersecting) {
-        loadMoreComments();
+      if (replyBody) {
+        formData.append("body", replyBody);
       }
-    },
-    {
-      root: container,
-      rootMargin: "0px 0px 100px 0px",
-      threshold: 0,
+
+      if (image?.uri) {
+        formData.append("image", {
+          uri: image.uri,
+          name: image.fileName || `reply-image-${Date.now()}.jpg`,
+          type: image.mimeType || "image/jpeg",
+        });
+      }
+
+      if (video?.uri) {
+        formData.append("video", {
+          uri: video.uri,
+          name: video.fileName || `reply-video-${Date.now()}.mp4`,
+          type: video.mimeType || "video/mp4",
+        });
+      }
+
+      if (replyTo) {
+        formData.append(
+          "reply_to",
+          String(
+            typeof replyTo === "object"
+              ? replyTo.id
+              : replyTo
+          )
+        );
+      }
+
+      const res = await api.post(
+        `/api/posts/${postId}/comments`,
+        formData,
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+          },
+        }
+      );
+
+      const savedReply = {
+        ...res.data.comment,
+        user: res.data.comment.user || currentUser,
+        reactions: res.data.comment.reactions || [],
+        replies: [],
+        is_pending: false,
+        is_optimistic: false,
+      };
+
+      updateCommentsAndCache((prev) =>
+        prev.map((comment) =>
+          comment.id === parentId
+            ? {
+                ...comment,
+                replies: (comment.replies || []).map(
+                  (reply) =>
+                    reply.id === tempId
+                      ? savedReply
+                      : reply
+                ),
+                latest_reply:
+                  comment.latest_reply?.id === tempId
+                    ? savedReply
+                    : comment.latest_reply,
+              }
+            : comment
+        )
+      );
+
+      return savedReply;
+    } catch (error) {
+      updateCommentsAndCache((prev) =>
+        prev.map((comment) =>
+          comment.id === parentId
+            ? {
+                ...comment,
+                replies: (comment.replies || []).filter(
+                  (reply) => reply.id !== tempId
+                ),
+                replies_count: Math.max(
+                  0,
+                  (comment.replies_count || 1) - 1
+                ),
+                latest_reply:
+                  comment.replies?.find(
+                    (reply) => reply.id !== tempId
+                  ) || null,
+              }
+            : comment
+        )
+      );
+
+      throw error;
     }
-  );
+  };
 
-  observer.observe(trigger);
+  // --------------------------------------------------
+  // Delete reply
+  // --------------------------------------------------
 
-  return () => observer.disconnect();
-}, [
-  postId,
-  postComments,
-  commentsMetaByPost,
-  loadingMoreComments,
-]);
+  const handleDeleteReply = async (replyId) => {
+    try {
+      setIsDeleting(true);
 
+      await api.delete(
+        `/api/posts/${replyId}/comment`
+      );
 
-if (commentLoading) {
-  return (
-    <div className="flex items-center justify-center h-16">
-      <div className="animate-spin rounded-full h-6 w-6 border-t-4 border-blue-500 border-solid" />
-    </div>
-  );
-}
+      updateCommentsAndCache((prev) =>
+        prev.map((comment) => ({
+          ...comment,
+          replies: (comment.replies || []).filter(
+            (reply) => reply.id !== replyId
+          ),
+        }))
+      );
+    } catch (err) {
+      console.error("Failed to delete reply:", err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
-return (
-  <div className="flex flex-col bg-[var(--bg-color)] text-[var(--text-color)] w-full">
-    {!postComments || postComments.length === 0 ? (
-      <div className="flex flex-col items-center justify-center h-20 text-center">
-        <div className="w-9 h-9 rounded-full bg-gray-100 flex items-center justify-center mb-1">
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="w-5 h-5 text-gray-400"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"
-            />
-          </svg>
-        </div>
+  // --------------------------------------------------
+  // Edit reply
+  // --------------------------------------------------
 
-        <p className="text-xs font-semibold">
+  const handleEditReply = async (replyId, text) => {
+    try {
+      const res = await api.put(
+        `/api/posts/${replyId}/comment`,
+        {
+          body: text,
+        }
+      );
+
+      const updatedReply = {
+        id: replyId,
+        body: res.data.comment.body,
+        updated_at: res.data.comment.updated_at,
+      };
+
+      updateCommentsAndCache((prev) =>
+        prev.map((comment) => ({
+          ...comment,
+          replies: (comment.replies || []).map(
+            (reply) =>
+              reply.id === replyId
+                ? {
+                    ...reply,
+                    ...updatedReply,
+                  }
+                : reply
+          ),
+        }))
+      );
+
+      return true;
+    } catch (err) {
+      console.error("Failed to edit reply:", err);
+      throw err;
+    }
+  };
+
+  // --------------------------------------------------
+  // Loading state
+  // --------------------------------------------------
+
+  if (commentLoading) {
+    return (
+      <View className="h-16 w-full items-center justify-center">
+        <ActivityIndicator
+          size="small"
+          color="#3B82F6"
+        />
+      </View>
+    );
+  }
+
+  // --------------------------------------------------
+  // Empty comments
+  // --------------------------------------------------
+
+  if (!postComments || postComments.length === 0) {
+    return (
+      <View className="w-full items-center justify-center py-5">
+        <View className="mb-2 h-10 w-10 items-center justify-center rounded-full bg-gray-100">
+          <Ionicons
+            name="chatbubble-outline"
+            size={21}
+            color="#9CA3AF"
+          />
+        </View>
+
+        <Text className="text-xs font-semibold text-gray-700">
           No comments yet
-        </p>
+        </Text>
 
-        <p className="text-[10px]">
+        <Text className="mt-1 text-[10px] text-gray-500">
           Be the first to comment.
-        </p>
-      </div>
-    ) : (
-     <div
-  ref={commentsContainerRef}
-  className="max-h-64 overflow-y-auto
-  scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin px-4 py-2 space-y-4"
->
-  {postComments.map((c) => (
-    <PostCommentItem
-      key={c.id}
-      image={image}
-      post={post}
-      comment={c}
-      
-      onReplyAdded={handleReplyAdded}
-      onDelete={handleDelete}
-      updateCommentTree={updateCommentTree}
+        </Text>
+      </View>
+    );
+  }
 
-      postComments={postComments}
-      setPostComments={setPostComments}
+  // --------------------------------------------------
+  // Comments list
+  // --------------------------------------------------
 
-      handleDeleteReply={handleDeleteReply}
-      handleEditReply={handleEditReply}
+  return (
+    <View className="w-full flex-1 bg-white dark:bg-gray-950">
+      <ScrollView
+        ref={scrollViewRef}
+        nestedScrollEnabled
+        showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={300}
+        className="max-h-64 px-4 py-2"
+      >
+        {postComments.map((comment) => (
+          <View
+            key={comment.id}
+            className="mb-4"
+          >
+            <PostCommentItem
+              image={image}
+              post={post}
+              comment={comment}
 
-      isDeleting={isDeleting}
-      isEdit={isEditing}
-      setIsEdit={setIsEditing}
-      setIsDeleting={setIsDeleting}
+              onReplyAdded={handleReplyAdded}
+              onDelete={handleDelete}
+              updateCommentTree={updateCommentTree}
 
-      onLoadReplies={loadReplies}
-      onLoadMoreReplies={loadMoreReplies}
-      loadingReplies={loadingReplies}
-    />
-  ))}
+              postComments={postComments}
+              setPostComments={setPostComments}
 
-  {commentsMetaByPost?.[postId]?.hasMore && (
-    <div
-      ref={loadMoreTriggerRef}
-      className="flex justify-center items-center py-3"
-    >
-      {loadingMoreComments && (
-        <div className="flex items-center gap-2 text-xs text-blue-500">
-          <span className="w-5 h-5 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
-        </div>
-      )}
-    </div>
-  )}
+              handleDeleteReply={handleDeleteReply}
+              handleEditReply={handleEditReply}
 
-  {!commentsMetaByPost?.[postId]?.hasMore &&
-    postComments.length > 0 && (
-      <p className="text-center text-xs text-gray-400 py-3">
-        You've reached the end of the comments.
-      </p>
-    )}
-</div>
-    )}
-  </div>
-);
+              isDeleting={isDeleting}
+              isEdit={isEditing}
+              setIsEdit={setIsEditing}
+              setIsDeleting={setIsDeleting}
+
+              onLoadReplies={loadReplies}
+              onLoadMoreReplies={loadMoreReplies}
+              loadingReplies={loadingReplies}
+            />
+          </View>
+        ))}
+
+        {commentsMetaByPost?.[postId]?.hasMore && (
+          <View className="items-center justify-center py-3">
+            {loadingMoreComments && (
+              <ActivityIndicator
+                size="small"
+                color="#3B82F6"
+              />
+            )}
+          </View>
+        )}
+
+        {!commentsMetaByPost?.[postId]?.hasMore &&
+          postComments.length > 0 && (
+            <Text className="py-3 text-center text-xs text-gray-400">
+              You've reached the end of the comments.
+            </Text>
+          )}
+      </ScrollView>
+    </View>
+  );
 }

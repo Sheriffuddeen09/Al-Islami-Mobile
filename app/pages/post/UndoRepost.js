@@ -1,70 +1,120 @@
-import { useState } from "react";
+
+import React, { useState } from "react";
+
+import {
+  View,
+  Text,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import { useAuth } from "../../layout/AuthProvider";
 
-export default function UndoRepost ({post, setPosts}) {
+export default function UndoRepost({ post, setPosts }) {
+  const [openUndo, setOpenUndo] = useState(false);
+  const [loadingUndo, setLoadingUndo] = useState(false);
 
-    const [openUndo, setOpenUndo] = useState(false)
-    const [loadingUndo, setLoadingUndo] = useState(false)
+  const handleUndo = async () => {
+    if (loadingUndo || !post?.original_post_id) return;
 
+    setLoadingUndo(true);
 
-    const handleUndo = async () => {
-    
-        setLoadingUndo(true)
-        try {
-            await api.delete(`/api/posts/${post.original_post_id}/undo-repost`);
-            
-            // remove post from UI
-            setOpenUndo(false)
-            setPosts(prev => prev.filter(p => p.id !== post.id));
-        } catch (err) {
-            console.error(err);
-        }
-        finally{
-            setLoadingUndo(false)
-        }
-    };
+    try {
+      await api.delete(
+        `/api/posts/${post.original_post_id}/undo-repost`
+      );
 
-    return(
-        <div className="relative inline-block text-left">
-      <button
-        onClick={() => setOpenUndo(!openUndo)}
-        className="px-1 py-1 text-black rounded-full hover:text-gray-700 hover:bg-gray-100 transition"
+      // Close menu.
+      setOpenUndo(false);
+
+      // Remove repost from feed.
+      setPosts((previousPosts) =>
+        previousPosts.filter((item) => item.id !== post.id)
+      );
+    } catch (error) {
+      console.error("Undo repost error:", error);
+
+      Alert.alert(
+        "Unable to undo repost",
+        error.response?.data?.message ||
+          "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoadingUndo(false);
+    }
+  };
+
+  const confirmUndo = () => {
+    Alert.alert(
+      "Undo repost",
+      "Are you sure you want to remove this repost?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Undo Repost",
+          style: "destructive",
+          onPress: handleUndo,
+        },
+      ]
+    );
+  };
+
+  return (
+    <View className="relative">
+      {/* MENU BUTTON */}
+      <Pressable
+        onPress={() => setOpenUndo((previous) => !previous)}
+        disabled={loadingUndo}
+        className="p-2 rounded-full items-center justify-center"
       >
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-8 rotate-90">
-    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 12.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 18.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z" />
-  </svg>
+        <Ionicons
+          name="ellipsis-vertical"
+          size={25}
+          color="#6b7280"
+        />
+      </Pressable>
 
-      </button>
-
+      {/* UNDO REPOST MENU */}
       {openUndo && (
-        <div className="absolute top-6 right-0 mt-2 w-40 whitespace-nowrap bg-white border rounded shadow-lg z-50">
-            <ul className="flex flex-col items-center justify-center py-3">
-          
-            <li>
-            <button onClick={handleUndo}
-                disabled={loadingUndo}
-        className={`flex items-center text-black  font-semibold gap-1 mx-4 transition
-          ${loadingUndo ? "opacity-50 cursor-not-allowed" : "hover:text-gray-800"}
-        `}
-      >
-        
-          
-        
+        <>
+          {/* BACKDROP */}
+          <Pressable
+            className="absolute inset-0 z-40"
+            onPress={() => setOpenUndo(false)}
+          />
 
-        {loadingUndo ? 
-        <div className="inline-flex items-center gap-2">
-            <div className="w-4 h-4 border-2  border-gray-400 border-t-transparent rounded-full animate-spin"></div>
-            Undo Repost
-        </div>
-         : "Undo Repost"}
-            </button>
-        
-            </li>
-            </ul> 
-            </div>
+          <View className="absolute top-9 right-0 w-40 bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg shadow-lg z-50 overflow-hidden">
+            <Pressable
+              onPress={confirmUndo}
+              disabled={loadingUndo}
+              className="flex-row items-center justify-center gap-2 py-3 px-3"
+            >
+              {loadingUndo ? (
+                <ActivityIndicator
+                  size="small"
+                  color="#6b7280"
+                />
+              ) : (
+                <Ionicons
+                  name="arrow-undo-outline"
+                  size={18}
+                  color="#374151"
+                />
+              )}
+
+              <Text className="text-sm font-semibold text-gray-800 dark:text-white">
+                Undo Repost
+              </Text>
+            </Pressable>
+          </View>
+        </>
       )}
-
-        </div>
-    )
+    </View>
+  );
 }

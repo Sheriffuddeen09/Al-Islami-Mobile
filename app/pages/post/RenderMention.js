@@ -1,27 +1,30 @@
-import { Link } from "react-router-dom";
 
-export function RenderMention(text = "") {
+import React from "react";
+import { Text, Pressable } from "react-native";
+
+export function RenderMention(text = "", onOpenProfile) {
   const regex = /@([\w\s]+)/g;
-  const parts = text.split(regex);
+  const parts = String(text).split(regex);
 
   return parts.map((part, index) => {
-    // matched username
     if (index % 2 === 1) {
       const username = part.trim();
 
       return (
-        <Link
+        <Text
           key={index}
-          to={`/profile/${username}`}
-          className="text-blue-600 font-semibold hover:underline"
+          onPress={() => onOpenProfile?.(username)}
+          className="text-blue-600 font-semibold"
         >
           @{username}
-        </Link>
+        </Text>
       );
     }
 
-    return <span key={index}>{part}</span>;
+    return (
+      <Text key={index}>
+        {part}
+      </Text>
+    );
   });
 }
-
-

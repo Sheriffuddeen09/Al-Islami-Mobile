@@ -1,18 +1,90 @@
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  ScrollView,
+  FlatList,
+  Modal,
+  ActivityIndicator,
+  PanResponder,
+  Linking,
+  Share,
+  Platform,
+  KeyboardAvoidingView,
+} from "react-native";
+
+import { useVideoPlayer, VideoView } from "expo-video";
+import Slider from "@react-native-community/slider";
+import { Ionicons, FontAwesome, MaterialCommunityIcons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import PostComment from "./PostComment"; 
+import PostComment from "./PostComment";
 import { useAuth } from "../../layout/AuthProvider";
 import { PostCommentInput } from "./PostCommentInput";
-import { useSwipeable } from "react-swipeable";
 import PostOptionsId from "./PostOptionId";
-import { FaFacebook, FaWhatsapp, FaTwitter, FaTelegram } from "react-icons/fa";
-import { MessageCircle, X, Check, Send } from "lucide-react";
-import toast from "react-hot-toast";
 
+const REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🔥"];
+
+const getInitial = (name) =>
+  name?.trim()?.charAt(0)?.toUpperCase() || "?";
+
+const getColor = (value) => {
+  const colors = [
+    "bg-red-500", "bg-blue-500", "bg-green-500",
+    "bg-purple-500", "bg-pink-500", "bg-yellow-500",
+    "bg-orange-500", "bg-indigo-500", "bg-teal-500",
+    "bg-cyan-500", "bg-emerald-500", "bg-lime-500",
+    "bg-amber-500", "bg-rose-500", "bg-fuchsia-500",
+    "bg-violet-500", "bg-sky-500", "bg-slate-500",
+  ];
+
+  if (!value) return "bg-gray-500";
+
+  let hash = 0;
+  String(value).split("").forEach((char) => {
+    hash = char.charCodeAt(0) + ((hash << 5) - hash);
+  });
+
+  return colors[Math.abs(hash) % colors.length];
+};
+
+const formatTime = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+
+  const total = Math.floor(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+};
+
+const getMediaUrl = (url) => {
+  if (!url) return null;
+  if (url.startsWith("http")) return url;
+
+  const base = (api.defaults.baseURL || "").replace(/\/api\/?$/, "");
+  return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
+};
 
 export default function PostReelPageId({
-  image, commentsByPost, setCommentsByPost, video, setVideo,
+  route,
+  navigation,
+  postId,
+  onGoBack,
+  onOpenProfile,
+
+  image,
+  commentsByPost,
+  setCommentsByPost,
+  video,
+  setVideo,
   postComments,
   setPostComments,
   showUsersPopup,
@@ -24,12 +96,25 @@ export default function PostReelPageId({
   newComment,
   setNewComment,
   setImage,
-  chats,
+  chats = [],
 }) {
-  const { id } = useParams();
-  const navigate = useNavigate();
+  const id = postId ?? route?.params?.id;
 
-  const videoRef = useRef(null);
+  const goBack = useCallback(() => {
+    if (onGoBack) return onGoBack();
+    if (navigation?.canGoBack?.()) return navigation.goBack();
+    navigation?.navigate?.("Home");
+  }, [navigation, onGoBack]);
+
+  const openProfile = useCallback(
+    (userId) => {
+      if (!userId) return;
+      onOpenProfile?.(userId);
+    },
+    [onOpenProfile]
+  );
+
+  const { user: currentUser } = useAuth();
 
   const [videos, setVideos] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -40,27 +125,64 @@ export default function PostReelPageId({
 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
-
   const [isSeeking, setIsSeeking] = useState(false);
 
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
-
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showSpeed, setShowSpeed] = useState(false);
 
   const [showOverlay, setShowOverlay] = useState(true);
-
-  const timeoutRef = useRef(null);
-  const controlsTimeoutRef = useRef(null);
+  const [showMore, setShowMore] = useState(false);
+  const [showReactions, setShowReactions] = useState(false);
+  const [showCommentPop, setShowCommentPop] = useState(false);
 
   const [hasNextVideo, setHasNextVideo] = useState(true);
   const [showResetPopup, setShowResetPopup] = useState(false);
   const [resettingVideos, setResettingVideos] = useState(false);
 
   const [notifyNext, setNotifyNext] = useState(false);
-  const [cancelTimer, setCancelTimer] = useState(null);
   const [nextCountdown, setNextCountdown] = useState(5);
+
+  const [counts, setCounts] = useState({});
+  const [myReaction, setMyReaction] = useState(null);
+  const [usersPreview, setUsersPreview] = useState([]);
+  const [reactionLoading, setReactionLoading] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [shares, setShares] = useState(false);
+  const [messageOpenShare, setMessageOpenShare] = useState(false);
+  const [selectedChats, setSelectedChats] = useState([]);
+  const [sending, setSending] = useState(false);
+
+  const [showMoreReactions, setShowMoreReactions] = useState(false);
+
+  const player = useVideoPlayer(null, (instance) => {
+    instance.loop = false;
+    instance.volume = 1;
+    instance.muted = false;
+    instance.playbackRate = 1;
+  });
+
+  const currentPost = videos[currentIndex];
+
+  const currentVideo = currentPost?.media?.find(
+    (media) => media.type === "video"
+  );
+
+  const currentImage = currentPost?.media?.find(
+    (media) => media.type === "image"
+  );
+
+  const isAdvertisement = currentPost?.is_advertisement === true;
+
+  const videoUrl = currentVideo?.url
+    ? getMediaUrl(currentVideo.url)
+    : null;
+
+  const imageUrl = currentImage?.url
+    ? getMediaUrl(currentImage.url)
+    : null;
 
   const navigationLockRef = useRef(false);
   const initialVideoIdRef = useRef(Number(id));
@@ -69,733 +191,362 @@ export default function PostReelPageId({
   const advertisementShownRef = useRef(false);
   const normalVideosCountRef = useRef(0);
   const lastNormalVideoIdRef = useRef(Number(id));
+  const viewedRef = useRef(null);
+  const viewPromiseRef = useRef(null);
 
-  const [counts, setCounts] = useState({});
-  const [myReaction, setMyReaction] = useState(null);
-  const [usersPreview, setUsersPreview] = useState([]);
-
-  const [loading, setLoading] = useState(false);
-
-  const { user: currentUser } = useAuth();
-
-  const [showMore, setShowMore] = useState(false);
-
-  const [showReactions, setShowReactions] = useState(false);
-  const [showCommentPop, setShowCommentPop] = useState(false);
+  const overlayTimerRef = useRef(null);
+  const mountedRef = useRef(true);
 
   const [notify, setNotify] = useState({
     message: "",
     type: "",
   });
 
-  const [reactionLoading, setReactionLoading] = useState(false);
-
-  const [selectedChats, setSelectedChats] = useState([]);
-  const [sending, setSending] = useState(false);
-
-  const forwardHistoryRef = useRef([]);
-
-
-  const [messageOpenShare, setMessageOpenShare] = useState(false);
-  const [shares, setShares] = useState(false);
-
-  const viewedRef = useRef(null);
-  const viewPromiseRef = useRef(null);
-
-  const currentPost = videos[currentIndex];
-
-  const currentMedia = currentPost?.media?.find(
-    (m) => m.type === "video"
+  const total = Object.values(counts || {}).reduce(
+    (sum, value) => sum + Number(value || 0),
+    0
   );
 
-
-    const isAdvertisement =
-      currentPost?.is_advertisement === true;
-
-  const currentImage = currentPost?.media?.find(
-      (m) => m.type === "image"
+  const me = usersPreview.find(
+    (user) => user.id === currentUser?.id
   );
 
-  const currentVideo = currentPost?.media?.find(
-      (m) => m.type === "video"
-  );
+  const othersCount = usersPreview.filter(
+    (user) => user.id !== currentUser?.id
+  ).length;
 
- 
-  
-  const overlayTimerRef = useRef(null);
+  const text = currentPost?.content || "";
+  const hasLongText = text.length > 200;
+  const shortText = hasLongText ? `${text.substring(0, 200)}...` : text;
 
-    const showVideoControls = () => {
-      setShowOverlay(true);
+  const showVideoControls = useCallback(() => {
+    setShowOverlay(true);
 
-      if (overlayTimerRef.current) {
-        clearTimeout(overlayTimerRef.current);
-      }
-
-      if (!isPlaying || videoLoading) {
-        return;
-      }
-
-      overlayTimerRef.current = setTimeout(() => {
-        setShowOverlay(false);
-      }, 1500);
-    };
-
-    const hideVideoControls = () => {
-      if (overlayTimerRef.current) {
-        clearTimeout(overlayTimerRef.current);
-        overlayTimerRef.current = null;
-      }
-
-      setShowOverlay(false);
-    };
-
-    useEffect(() => {
-      return () => {
-        if (overlayTimerRef.current) {
-          clearTimeout(overlayTimerRef.current);
-        }
-      };
-    }, []);
-
-    useEffect(() => {
-        if (videoLoading) {
-          hideVideoControls();
-          return;
-        }
-
-        if (!isPlaying) {
-          showVideoControls();
-          return;
-      }
-
-  showVideoControls();
-}, [isPlaying, videoLoading]);
-
-
-const formatPostTime = (date) => {
-  if (!date) return "";
-
-  const created = new Date(date);
-  const now = new Date();
-
-  const diffMs = now - created;
-  const diffSeconds = Math.floor(diffMs / 1000);
-
-  if (diffSeconds < 60) {
-    return `${diffSeconds} sec${diffSeconds === 1 ? "" : "s"}`;
-  }
-
-  const diffMinutes = Math.floor(diffSeconds / 60);
-
-  if (diffMinutes < 60) {
-    return `${diffMinutes} min${diffMinutes === 1 ? "" : "s"}`;
-  }
-
-  const diffHours = Math.floor(diffMinutes / 60);
-
-  if (diffHours < 24) {
-    return `${diffHours} hour${diffHours === 1 ? "" : "s"}`;
-  }
-
-  const diffDays = Math.floor(diffHours / 24);
-
-  return `${diffDays} day${diffDays === 1 ? "" : "s"}`;
-};
-
-
-  const formatTime = (seconds) => {
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      return "0:00";
+    if (overlayTimerRef.current) {
+      clearTimeout(overlayTimerRef.current);
     }
 
-    const totalSeconds = Math.floor(seconds);
+    if (!isPlaying || videoLoading) return;
 
-    const minutes = Math.floor(totalSeconds / 60);
+    overlayTimerRef.current = setTimeout(() => {
+      setShowOverlay(false);
+    }, 2500);
+  }, [isPlaying, videoLoading]);
 
-    const secs = totalSeconds % 60;
+  const hideVideoControls = useCallback(() => {
+    if (overlayTimerRef.current) {
+      clearTimeout(overlayTimerRef.current);
+      overlayTimerRef.current = null;
+    }
 
-    return `${minutes}:${secs.toString().padStart(2, "0")}`;
-  };
+    setShowOverlay(false);
+  }, []);
 
-  
   useEffect(() => {
+    mountedRef.current = true;
+
     return () => {
-      if (controlsTimeoutRef.current) {
-        clearTimeout(controlsTimeoutRef.current);
+      mountedRef.current = false;
+
+      if (overlayTimerRef.current) {
+        clearTimeout(overlayTimerRef.current);
       }
 
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-
-      if (cancelTimer) {
-        clearTimeout(cancelTimer);
-      }
+      try {
+        player.pause();
+      } catch (error) {}
     };
-  }, [cancelTimer]);
+  }, [player]);
 
-  
   useEffect(() => {
-  let mounted = true;
+    if (videoLoading) {
+      hideVideoControls();
+      return;
+    }
 
-  autoNextUsedRef.current = false;
-  autoNextCancelledRef.current = false;
-  initialVideoIdRef.current = Number(id);
+    showVideoControls();
+  }, [isPlaying, videoLoading, hideVideoControls, showVideoControls]);
 
-  const fetchVideos = async () => {
-    setLoadingVideos(true);
+  // Load reels.
+  useEffect(() => {
+    let active = true;
 
-    try {
-        const res = await api.get("/api/reels-get-reel");
+    autoNextUsedRef.current = false;
+    autoNextCancelledRef.current = false;
+    initialVideoIdRef.current = Number(id);
 
-        const data = Array.isArray(res.data?.reels)
-            ? res.data.reels
-            : [];
- 
+    const fetchVideos = async () => {
+      setLoadingVideos(true);
+
+      try {
+        const response = await api.get("/api/reels-get-reel");
+
+        const data = Array.isArray(response.data?.reels)
+          ? response.data.reels
+          : [];
+
         const allVideoPosts = data.filter(
-            (post) =>
-                (
-                    post?.post_type === "reel" ||
-                    post?.is_advertisement === true
-                ) &&
-                Array.isArray(post?.media) &&
-                post.media.some(
-                    (media) =>
-                        media?.type === "video" ||
-                        media?.type === "image"
-                )
+          (post) =>
+            (post?.post_type === "reel" ||
+              post?.is_advertisement === true) &&
+            Array.isArray(post?.media) &&
+            post.media.some(
+              (media) =>
+                media?.type === "video" ||
+                media?.type === "image"
+            )
         );
 
         const requestedId = Number(id);
- 
-        const requestedVideo = allVideoPosts.find(
-            (post) =>
-                Number(post.id) === requestedId
-        );
-        const unviewedVideos = allVideoPosts.filter(
-            (post) =>
-                post?.viewed === false &&
-                Number(post.id) !== requestedId
-        );
- 
-        const videoPosts = requestedVideo
-            ? [
-                requestedVideo,
-                ...unviewedVideos,
-            ]
-            : unviewedVideos;
 
-        if (!mounted) {
-            return;
-        }
- 
+        const requestedVideo = allVideoPosts.find(
+          (post) => Number(post.id) === requestedId
+        );
+
+        const unviewedVideos = allVideoPosts.filter(
+          (post) =>
+            post?.viewed === false &&
+            Number(post.id) !== requestedId
+        );
+
+        const videoPosts = requestedVideo
+          ? [requestedVideo, ...unviewedVideos]
+          : unviewedVideos;
+
+        if (!active) return;
+
         setVideos(videoPosts);
- 
         setCurrentIndex(0);
 
         lastNormalVideoIdRef.current =
           requestedVideo?.id ??
           videoPosts.find(
-              (post) => post?.is_advertisement !== true
+            (post) => post?.is_advertisement !== true
           )?.id ??
           Number(id);
- 
+
         advertisementShownRef.current = false;
         normalVideosCountRef.current = videoPosts.length > 0 ? 1 : 0;
 
- 
-
-// nextNormalIndex
- 
-        setHasNextVideo(
-            videoPosts.length > 0
-        );
- 
+        setHasNextVideo(videoPosts.length > 0);
         setShowResetPopup(false);
+      } catch (error) {
+        console.error("FETCH VIDEO ERROR:", error.response?.data || error);
 
-    } catch (error) {
+        if (active) {
+          setNotify({
+            message:
+              error.response?.data?.message ||
+              "Unable to load videos.",
+            type: "error",
+          });
 
-        console.error(
-            "FETCH VIDEO ERROR:",
-            error.response?.data || error
-        );
-
-        if (mounted) {
-            setNotify({
-                message:
-                    error.response?.data?.message ||
-                    "Unable to load videos.",
-                type: "error",
-            });
-
-            setVideos([]);
-            setCurrentIndex(0);
-
-            setHasNextVideo(false);
+          setVideos([]);
+          setCurrentIndex(0);
+          setHasNextVideo(false);
         }
-
-    } finally {
-
-        if (mounted) {
-            setLoadingVideos(false);
-        }
-    }
-};
-
-fetchVideos();
-
-return () => {
-    mounted = false;
-};
-  
-}, []);
-
-
-  useEffect(() => {
-    const next =
-        videos[currentIndex + 1];
- 
-    if (next?.is_advertisement) {
-        return;
-    }
-
-    const nextVideo =
-        next?.media?.find(
-            (m) => m.type === "video"
-        );
-
-    if (!nextVideo?.url) {
-        return;
-    }
-
-    const preload =
-        document.createElement("video");
-
-    preload.src = nextVideo.url;
-    preload.preload = "auto";
-
-    preload.load();
-
-    return () => {
-        preload.src = "";
-    };
-}, [currentIndex, videos]);
-
-
-
-  useEffect(() => {
-    setCurrentTime(0);
-    setDuration(0);
-    setVideoLoading(false);
-    setIsPlaying(false);
-    setShowMore(false);
-    setShowOverlay(true);
-    setShowSpeed(false);
-
-    viewedRef.current = null;
-    viewPromiseRef.current = null;
- 
-
-    if (
-        currentPost?.is_advertisement &&
-        currentImage?.url
-    ) {
-        return;
-    }
-
-    const video = videoRef.current;
-
-    if (!video) {
-        return;
-    }
-
-    video.pause();
-    video.currentTime = 0;
-
-    if (currentMedia?.url) {
-        video.load();
-    }
-}, [
-    currentPost?.id,
-    currentMedia?.url,
-    currentImage?.url,
-]);
-
-
-  useEffect(() => {
-    const video = videoRef.current;
-
-    if (!video) return;
-
-    const onPlay = () => {
-      setIsPlaying(true);
-      setVideoLoading(false);
-    };
-
-    const onPause = () => {
-      setIsPlaying(false);
-      setShowOverlay(true);
-    };
-
-    const onWaiting = () => {
-      setVideoLoading(true);
-    };
-
-    const onLoadStart = () => {
-      setVideoLoading(true);
-    };
-
-    const onLoadedMetadata = () => {
-      setDuration(video.duration || 0);
-
-      video.volume = volume;
-      video.muted = isMuted;
-      video.playbackRate = playbackRate;
-    };
-
-    const onLoadedData = () => {
-      setVideoLoading(false);
-      setDuration(video.duration || 0);
-
-      video.volume = volume;
-      video.muted = isMuted;
-      video.playbackRate = playbackRate;
-
-
-      video
-        .play()
-        .then(() => {
-          setIsPlaying(true);
-          setVideoLoading(false);
-        })
-        .catch((error) => {
-          console.log("AUTOPLAY BLOCKED:", error);
-
-         
-          video.muted = true;
-
-          setIsMuted(true);
-
-          video
-            .play()
-            .then(() => {
-              setIsPlaying(true);
-              setVideoLoading(false);
-            })
-            .catch(() => {
-              setIsPlaying(false);
-              setVideoLoading(false);
-            });
-        });
-    };
-
-    const onCanPlay = () => {
-      setVideoLoading(false);
-
-      setDuration(video.duration || 0);
-    };
-
-    const onPlaying = () => {
-      setVideoLoading(false);
-      setIsPlaying(true);
-    };
-
-    const onTimeUpdate = () => {
-      if (!isSeeking) {
-        setCurrentTime(video.currentTime);
+      } finally {
+        if (active) setLoadingVideos(false);
       }
     };
 
-    const onVolumeChange = () => {
-      setIsMuted(video.muted);
-      setVolume(video.volume);
+    fetchVideos();
+
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  // Load the selected video into the Expo player.
+  useEffect(() => {
+    let active = true;
+
+    const loadSelectedVideo = async () => {
+      setCurrentTime(0);
+      setDuration(0);
+      setIsPlaying(false);
+      setShowMore(false);
+      setShowOverlay(true);
+      setShowSpeed(false);
+      setVideoLoading(!!videoUrl);
+
+      viewedRef.current = null;
+      viewPromiseRef.current = null;
+
+      try {
+        player.pause();
+
+        if (videoUrl) {
+          player.replace({ uri: videoUrl });
+          player.currentTime = 0;
+          player.volume = volume;
+          player.muted = isMuted;
+          player.playbackRate = playbackRate;
+        } else {
+          player.replace(null);
+          setVideoLoading(false);
+        }
+      } catch (error) {
+        console.log("VIDEO LOAD ERROR:", error);
+        if (active) setVideoLoading(false);
+      }
     };
 
-    const onRateChange = () => {
-      setPlaybackRate(video.playbackRate);
+    loadSelectedVideo();
+
+    return () => {
+      active = false;
     };
+  }, [videoUrl, currentPost?.id]);
 
-    const onEnded = () => {
-      handleVideoEnd();
-    };
+  // Player events.
+  useEffect(() => {
+    const subscriptions = [];
 
-    video.addEventListener("play", onPlay);
-    video.addEventListener("pause", onPause);
-
-    video.addEventListener("waiting", onWaiting);
-    video.addEventListener("loadstart", onLoadStart);
-
-    video.addEventListener(
-      "loadedmetadata",
-      onLoadedMetadata
+    subscriptions.push(
+      player.addListener("playingChange", (event) => {
+        setIsPlaying(!!event.isPlaying);
+        if (event.isPlaying) setVideoLoading(false);
+      })
     );
 
-    video.addEventListener(
-      "loadeddata",
-      onLoadedData
+    subscriptions.push(
+      player.addListener("statusChange", (event) => {
+        if (event.status === "readyToPlay") {
+          setVideoLoading(false);
+          setDuration(player.duration || 0);
+        }
+
+        if (event.status === "loading") {
+          setVideoLoading(true);
+        }
+
+        if (event.error) {
+          console.log("VIDEO PLAYER ERROR:", event.error);
+          setVideoLoading(false);
+        }
+      })
     );
 
-    video.addEventListener(
-      "canplay",
-      onCanPlay
+    subscriptions.push(
+      player.addListener("timeUpdate", (event) => {
+        if (!isSeeking) {
+          setCurrentTime(event.currentTime || 0);
+        }
+      })
     );
 
-    video.addEventListener(
-      "playing",
-      onPlaying
-    );
-
-    video.addEventListener(
-      "timeupdate",
-      onTimeUpdate
-    );
-
-    video.addEventListener(
-      "volumechange",
-      onVolumeChange
-    );
-
-    video.addEventListener(
-      "ratechange",
-      onRateChange
-    );
-
-    video.addEventListener(
-      "ended",
-      onEnded
+    subscriptions.push(
+      player.addListener("playToEnd", () => {
+        handleVideoEnd();
+      })
     );
 
     return () => {
-      video.removeEventListener("play", onPlay);
-      video.removeEventListener("pause", onPause);
-
-      video.removeEventListener(
-        "waiting",
-        onWaiting
-      );
-
-      video.removeEventListener(
-        "loadstart",
-        onLoadStart
-      );
-
-      video.removeEventListener(
-        "loadedmetadata",
-        onLoadedMetadata
-      );
-
-      video.removeEventListener(
-        "loadeddata",
-        onLoadedData
-      );
-
-      video.removeEventListener(
-        "canplay",
-        onCanPlay
-      );
-
-      video.removeEventListener(
-        "playing",
-        onPlaying
-      );
-
-      video.removeEventListener(
-        "timeupdate",
-        onTimeUpdate
-      );
-
-      video.removeEventListener(
-        "volumechange",
-        onVolumeChange
-      );
-
-      video.removeEventListener(
-        "ratechange",
-        onRateChange
-      );
-
-      video.removeEventListener(
-        "ended",
-        onEnded
-      );
+      subscriptions.forEach((subscription) => subscription.remove());
     };
-  }, [
-    currentIndex,
-    currentMedia?.url,
-    isSeeking,
-    volume,
-    isMuted,
-    playbackRate,
-  ]);
+  }, [player, isSeeking, currentPost?.id]);
 
+  useEffect(() => {
+    if (duration <= 0 && player.duration > 0) {
+      setDuration(player.duration);
+    }
+  }, [player, currentTime, duration]);
 
   const markVideoViewed = async () => {
     const currentId = currentPost?.id;
 
-    if (!currentId) return;
-
-    if (currentPost?.is_advertisement === true) {
-        return;
-    }
+    if (!currentId || isAdvertisement) return;
 
     if (viewedRef.current === currentId) {
-        return (
-            viewPromiseRef.current ||
-            Promise.resolve()
-        );
+      return viewPromiseRef.current || Promise.resolve();
     }
 
     viewedRef.current = currentId;
 
     viewPromiseRef.current = api
-        .post(`/api/reel/${currentId}/view`)
-        .then(() => {
-            // VERY IMPORTANT:
-            // Keep React state synchronized with Laravel.
-            setVideos((prev) =>
-                prev.map((post) =>
-                    Number(post.id) === Number(currentId)
-                        ? {
-                              ...post,
-                              viewed: true,
-                          }
-                        : post
-                )
-            );
-        })
-        .catch((error) => {
-            console.error(
-                "VIDEO VIEW ERROR:",
-                error.response?.data || error
-            );
+      .post(`/api/reel/${currentId}/view`)
+      .then(() => {
+        setVideos((previous) =>
+          previous.map((post) =>
+            Number(post.id) === Number(currentId)
+              ? { ...post, viewed: true }
+              : post
+          )
+        );
+      })
+      .catch((error) => {
+        console.error("VIDEO VIEW ERROR:", error.response?.data || error);
 
-            if (viewedRef.current === currentId) {
-                viewedRef.current = null;
-            }
-        })
-        .finally(() => {
-            viewPromiseRef.current = null;
-        });
+        if (viewedRef.current === currentId) {
+          viewedRef.current = null;
+        }
+      })
+      .finally(() => {
+        viewPromiseRef.current = null;
+      });
 
     return viewPromiseRef.current;
-};
+  };
 
+  const handleVideoPlay = async () => {
+    if (!currentPost?.id || isAdvertisement) return;
 
-  const togglePlay = async (e) => {
-    e?.stopPropagation();
+    await markVideoViewed();
+    setIsPlaying(true);
+  };
 
-    const video = videoRef.current;
-
-    if (!video) return;
+  const togglePlay = async () => {
+    if (!videoUrl || isAdvertisement) return;
 
     showVideoControls();
 
     try {
-      if (video.paused) {
-        setVideoLoading(true);
-
-        await video.play();
-
-        setIsPlaying(true);
+      if (player.playing) {
+        player.pause();
       } else {
-        video.pause();
-
-        setIsPlaying(false);
+        setVideoLoading(true);
+        player.play();
+        await handleVideoPlay();
       }
     } catch (error) {
-      console.error(
-        "PLAY ERROR:",
-        error
-      );
+      console.error("PLAY ERROR:", error);
+      setVideoLoading(false);
     }
   };
 
-  const toggleMute = (e) => {
-    e?.stopPropagation();
+  const toggleMute = () => {
+    const nextMuted = !isMuted;
 
-    const video = videoRef.current;
-
-    if (!video) return;
-
-    video.muted = !video.muted;
-
-    setIsMuted(video.muted);
-
+    player.muted = nextMuted;
+    setIsMuted(nextMuted);
     showVideoControls();
   };
 
-  const handleVolumeChange = (e) => {
-    e?.stopPropagation();
+  const handleVolumeChange = (value) => {
+    const nextVolume = Number(value);
 
-    const value = Number(
-      e.target.value
-    );
+    player.volume = nextVolume;
 
-    const video = videoRef.current;
-
-    if (!video) return;
-
-    video.volume = value;
-
-    if (
-      value > 0 &&
-      video.muted
-    ) {
-      video.muted = false;
+    if (nextVolume > 0 && player.muted) {
+      player.muted = false;
       setIsMuted(false);
     }
 
-    if (value === 0) {
-      video.muted = true;
+    if (nextVolume === 0) {
+      player.muted = true;
       setIsMuted(true);
     }
 
-    setVolume(value);
-
+    setVolume(nextVolume);
     showVideoControls();
   };
 
- 
-  const handleSpeedChange = (e) => {
-    e?.stopPropagation();
+  const handleSpeedChange = (value) => {
+    const nextSpeed = Number(value);
 
-    const value = Number(
-      e.target.value
-    );
-
-    const video = videoRef.current;
-
-    if (!video) return;
-
-    video.playbackRate = value;
-
-    setPlaybackRate(value);
-
-    showVideoControls();
-  };
-
-  const goFullScreen = async (e) => {
-    e?.stopPropagation();
-
-    const video = videoRef.current;
-
-    if (!video) return;
-
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (
-        video.requestFullscreen
-      ) {
-        await video.requestFullscreen();
-      }
-    } catch (error) {
-      console.error(
-        "FULLSCREEN ERROR:",
-        error
-      );
-    }
-
+    player.playbackRate = nextSpeed;
+    setPlaybackRate(nextSpeed);
     showVideoControls();
   };
 
@@ -804,1253 +555,619 @@ return () => {
     showVideoControls();
   };
 
-  const handleSeekChange = (e) => {
-    const value = Number(
-      e.target.value
-    );
-
-    setCurrentTime(value);
-
+  const handleSeekChange = (value) => {
+    setCurrentTime(Number(value));
     showVideoControls();
   };
 
-  const handleSeekEnd = (e) => {
-    const value = Number(
-      e.target.value
-    );
+  const handleSeekEnd = (value) => {
+    const nextTime = Number(value);
 
-    if (videoRef.current) {
-      videoRef.current.currentTime =
-        value;
-    }
-
-    setCurrentTime(value);
-
+    player.currentTime = nextTime;
+    setCurrentTime(nextTime);
     setIsSeeking(false);
-
     showVideoControls();
   };
 
-// videosSinceAdRef
-  
-  const fetchNextVideo = async () => {
- 
-    if (currentPost?.is_advertisement === true) {
-
-        console.log(
-            "CURRENT ITEM IS ADVERTISEMENT"
-        );
-
-        const nextNormalIndex = videos.findIndex(
-            (post, index) =>
-                index > currentIndex &&
-                post?.is_advertisement !== true &&
-                post?.post_type === "reel" &&
-                post?.viewed === false &&
-                Array.isArray(post?.media) &&
-                post.media.some(
-                    (media) =>
-                        media?.type === "video" &&
-                        media?.url
-                )
-        );
-
-        if (nextNormalIndex !== -1) {
-
-            const nextPost =
-                videos[nextNormalIndex];
-
-            lastNormalVideoIdRef.current =
-                nextPost.id;
-
-            setHasNextVideo(true);
-            setShowResetPopup(false);
-
-            setCurrentIndex(
-                nextNormalIndex
-            );
-
-            return;
-        }
- 
-        try {
-
-            const response =
-                await api.get(
-                    `/api/post/${lastNormalVideoIdRef.current}/next-video`,
-                    {
-                        params: {
-                            show_advertisement: false,
-                        },
-                    }
-                );
-
-            const nextVideo =
-                response.data?.video ??
-                response.data?.post;
-
-            if (
-                nextVideo &&
-                nextVideo.is_advertisement !== true &&
-                nextVideo.post_type === "reel"
-            ) {
-
-                const newIndex =
-                    videos.length;
-
-                setVideos((prev) => [
-                    ...prev,
-                    {
-                        ...nextVideo,
-                        viewed: false,
-                    },
-                ]);
-
-                lastNormalVideoIdRef.current =
-                    nextVideo.id;
-
-                normalVideosCountRef.current += 1;
-
-                setHasNextVideo(true);
-                setShowResetPopup(false);
-
-                setCurrentIndex(newIndex);
-
-                return;
-            }
-
-            setHasNextVideo(false);
-            setNotifyNext(false);
-            setShowResetPopup(true);
-
-            return;
-
-        } catch (error) {
-
-            console.error(
-                "NEXT AFTER AD ERROR:",
-                error.response?.data || error
-            );
-
-            return;
-        }
-    }
- 
-    console.log(
-        "CURRENT ITEM IS NORMAL VIDEO"
-    );
-
-    const nextNormalIndex =
-        videos.findIndex(
-            (post, index) =>
-                index > currentIndex &&
-                post?.is_advertisement !== true &&
-                post?.post_type === "reel" &&
-                post?.viewed === false &&
-                Array.isArray(post?.media) &&
-                post.media.some(
-                    (media) =>
-                        media?.type === "video" &&
-                        media?.url
-                )
-        );
- 
-    if (nextNormalIndex !== -1) {
-
-        const nextPost =
-            videos[nextNormalIndex];
-
-        console.log(
-            "MOVING TO LOCAL VIDEO:",
-            nextPost.id
-        );
-
-        lastNormalVideoIdRef.current =
-            nextPost.id;
-
-        normalVideosCountRef.current += 1;
-
-        setHasNextVideo(true);
-        setShowResetPopup(false);
-
-        setCurrentIndex(
-            nextNormalIndex
-        );
-
-        return;
-    }
- 
-    try {
- 
-
-        const shouldShowAdvertisement =
-            normalVideosCountRef.current >= 5 &&
-            advertisementShownRef.current === false;
-
-        console.log(
-            "NORMAL VIDEOS COUNT:",
-            normalVideosCountRef.current
-        );
-
-        console.log(
-            "ADVERTISEMENT ALREADY SHOWN:",
-            advertisementShownRef.current
-        );
-
-        console.log(
-            "SHOULD SHOW ADVERTISEMENT:",
-            shouldShowAdvertisement
-        );
-
-
-        const response =
-            await api.get(
-                `/api/post/${lastNormalVideoIdRef.current}/next-video`,
-                {
-                    params: {
-                        show_advertisement:
-                            shouldShowAdvertisement,
-                    },
-                }
-            );
-
-
-        console.log(
-            "NEXT VIDEO RESPONSE:",
-            response.data
-        );
-
-
-        const nextVideo =
-            response.data?.video ??
-            response.data?.post;
- 
-        if (
-            nextVideo?.is_advertisement === true
-        ) {
-
-            console.log(
-                "ADVERTISEMENT RECEIVED - ONE TIME ONLY"
-            );
- 
-
-            advertisementShownRef.current = true;
-
-            setVideos((prev) => [
-                ...prev,
-                nextVideo,
-            ]);
-
-            setHasNextVideo(true);
-            setShowResetPopup(false);
-
-            setCurrentIndex(
-                videos.length
-            );
-
-            return;
-        }
- 
-        if (
-            nextVideo &&
-            nextVideo.is_advertisement !== true &&
-            nextVideo.post_type === "reel"
-        ) {
-
-            console.log(
-                "NEW NORMAL VIDEO:",
-                nextVideo.id
-            );
-
-            const newIndex =
-                videos.length;
-
-            setVideos((prev) => [
-                ...prev,
-                {
-                    ...nextVideo,
-                    viewed: false,
-                },
-            ]);
-
-            lastNormalVideoIdRef.current =
-                nextVideo.id;
-
-            normalVideosCountRef.current += 1;
-
-            setHasNextVideo(true);
-            setShowResetPopup(false);
-
-            setCurrentIndex(
-                newIndex
-            );
-
-            return;
-        }
-
- 
-        console.log(
-            "ALL VIDEOS VIEWED - SHOW RESET"
-        );
-
-        setHasNextVideo(false);
-        setNotifyNext(false);
-        setShowResetPopup(true);
-
-    } catch (error) {
-
-        console.error(
-            "NEXT VIDEO ERROR:",
-            error.response?.data || error
-        );
-    }
-};
-
-
-
-const handleNext = async () => {
-    console.log("NEXT CLICKED");
-
-    if (navigationLockRef.current) {
-        console.log("NEXT BLOCKED: navigation locked");
-        return;
-    }
-
-    if (!currentPost?.id) {
-        console.log("NEXT BLOCKED: no current post");
-        return;
-    }
-
-    navigationLockRef.current = true;
-
-    try {
-        setNotifyNext(false);
-
-        if (cancelTimer) {
-            clearTimeout(cancelTimer);
-            setCancelTimer(null);
-        }
-
-        console.log("CURRENT POST:", currentPost);
-        console.log("CURRENT INDEX:", currentIndex);
-
-        await fetchNextVideo();
-
-    } catch (error) {
-        console.error("HANDLE NEXT ERROR:", error);
-    } finally {
-        navigationLockRef.current = false;
-    }
-};
-
-  const handlePrev = () => {
-    if (navigationLockRef.current) {
-        return;
-    }
-
-    if (currentIndex <= 0) {
-        return;
-    }
-
-    navigationLockRef.current = true;
-
-    try {
-        setNotifyNext(false);
-        setShowResetPopup(false);
-        setHasNextVideo(true);
-
-        const previousIndex = currentIndex - 1;
-
-        const previousPost = videos[previousIndex];
-
-        // Save the video we are moving away from.
-        if (
-            currentPost &&
-            currentPost.is_advertisement !== true
-        ) {
-            forwardHistoryRef.current.push({
-                index: currentIndex,
-                id: currentPost.id,
-            });
-        }
-
-        if (
-            previousPost &&
-            previousPost.is_advertisement !== true
-        ) {
-            lastNormalVideoIdRef.current =
-                previousPost.id;
-        }
-
-        setCurrentIndex(previousIndex);
-
-    } finally {
-        navigationLockRef.current = false;
-    }
-};
-
-
-useEffect(() => {
-    setCurrentTime(0);
-    setDuration(0);
-    setVideoLoading(false);
-    setIsPlaying(false);
-    setShowMore(false);
-    setShowOverlay(true);
-    setShowSpeed(false);
-
-    viewedRef.current = null;
-    viewPromiseRef.current = null;
- 
-    if (currentPost?.is_advertisement) {
-        return;
-    }
-
-    const video = videoRef.current;
-
-    if (!video) {
-        return;
-    }
-
-    video.pause();
-
-    try {
-        video.currentTime = 0;
-    } catch (e) {}
-
-    if (currentMedia?.url) {
-        video.load();
-    }
-
-}, [
-    currentPost?.id,
-    currentPost?.is_advertisement,
-    currentMedia?.url,
-    currentImage?.url,
-]);
-
-    const handleVideoEnd = async () => {
-    if (!currentPost?.id) {
-        return;
-    }
- 
-
-    if (
-        currentPost?.is_advertisement === true
-    ) {
-        setIsPlaying(false);
-
-        return;
+  const handleVideoEnd = () => {
+    if (!currentPost?.id) return;
+
+    if (isAdvertisement) {
+      setIsPlaying(false);
+      return;
     }
 
     setIsPlaying(false);
 
     const isInitialVideo =
-        Number(currentPost.id) ===
-        Number(initialVideoIdRef.current);
+      Number(currentPost.id) === Number(initialVideoIdRef.current);
 
     if (
-        isInitialVideo &&
-        !autoNextUsedRef.current &&
-        !autoNextCancelledRef.current
+      isInitialVideo &&
+      !autoNextUsedRef.current &&
+      !autoNextCancelledRef.current
     ) {
-        autoNextUsedRef.current = true;
-
-        setNextCountdown(5);
-        setNotifyNext(true);
-
-        return;
+      autoNextUsedRef.current = true;
+      setNextCountdown(5);
+      setNotifyNext(true);
+      return;
     }
 
     setNotifyNext(false);
-};
-    
-      
-      useEffect(() => {
-          if (!notifyNext) {
-            return;
-          }
+  };
 
-          if (nextCountdown <= 0) {
-            setNotifyNext(false);
+  // Fetch next reel or advertisement.
+  const fetchNextVideo = async () => {
+    if (!currentPost?.id) return;
 
-            if (
-              !autoNextCancelledRef.current &&
-              !navigationLockRef.current
-            ) {
-              handleNext();
-            }
+    if (isAdvertisement) {
+      const nextNormalIndex = videos.findIndex(
+        (post, index) =>
+          index > currentIndex &&
+          post?.is_advertisement !== true &&
+          post?.post_type === "reel" &&
+          post?.viewed === false &&
+          Array.isArray(post?.media) &&
+          post.media.some(
+            (media) => media?.type === "video" && media?.url
+          )
+      );
 
-            return;
-          }
+      if (nextNormalIndex !== -1) {
+        const nextPost = videos[nextNormalIndex];
 
-          const timer = setTimeout(() => {
-            setNextCountdown(
-              (prev) => prev - 1
-            );
-          }, 1000);
-
-          return () => {
-            clearTimeout(timer);
-          };
-        }, [notifyNext, nextCountdown]);
-
-
-
-    const handleVideoPlay = async () => {
-
-        if (!currentPost?.id) {
-            return;
-        }
-
-        if (currentPost?.is_advertisement === true) {
-            return;
-        }
-
-        // Mark immediately when video starts playing
-        await markVideoViewed();
-
-        setIsPlaying(true);
-    };
-
-
-    const cancelAutoNext = () => {
-        if (cancelTimer) {
-          clearTimeout(cancelTimer);
-        }
-
-        setCancelTimer(null);
-
-        autoNextCancelledRef.current = true;
-
-        setNotifyNext(false);
-        setNextCountdown(5);
-      };
-
-    
-const resetViewedVideos = async () => {
-
-    if (resettingVideos) {
+        lastNormalVideoIdRef.current = nextPost.id;
+        setHasNextVideo(true);
+        setShowResetPopup(false);
+        setCurrentIndex(nextNormalIndex);
         return;
+      }
+
+      try {
+        const response = await api.get(
+          `/api/post/${lastNormalVideoIdRef.current}/next-video`,
+          { params: { show_advertisement: false } }
+        );
+
+        const nextVideo =
+          response.data?.video ?? response.data?.post;
+
+        if (
+          nextVideo &&
+          nextVideo.is_advertisement !== true &&
+          nextVideo.post_type === "reel"
+        ) {
+          const newIndex = videos.length;
+
+          setVideos((previous) => [
+            ...previous,
+            { ...nextVideo, viewed: false },
+          ]);
+
+          lastNormalVideoIdRef.current = nextVideo.id;
+          normalVideosCountRef.current += 1;
+
+          setHasNextVideo(true);
+          setShowResetPopup(false);
+          setCurrentIndex(newIndex);
+          return;
+        }
+
+        setHasNextVideo(false);
+        setNotifyNext(false);
+        setShowResetPopup(true);
+      } catch (error) {
+        console.error(
+          "NEXT AFTER AD ERROR:",
+          error.response?.data || error
+        );
+      }
+
+      return;
     }
+
+    const nextNormalIndex = videos.findIndex(
+      (post, index) =>
+        index > currentIndex &&
+        post?.is_advertisement !== true &&
+        post?.post_type === "reel" &&
+        post?.viewed === false &&
+        Array.isArray(post?.media) &&
+        post.media.some(
+          (media) => media?.type === "video" && media?.url
+        )
+    );
+
+    if (nextNormalIndex !== -1) {
+      const nextPost = videos[nextNormalIndex];
+
+      lastNormalVideoIdRef.current = nextPost.id;
+      normalVideosCountRef.current += 1;
+
+      setHasNextVideo(true);
+      setShowResetPopup(false);
+      setCurrentIndex(nextNormalIndex);
+      return;
+    }
+
+    try {
+      const shouldShowAdvertisement =
+        normalVideosCountRef.current >= 5 &&
+        advertisementShownRef.current === false;
+
+      const response = await api.get(
+        `/api/post/${lastNormalVideoIdRef.current}/next-video`,
+        {
+          params: {
+            show_advertisement: shouldShowAdvertisement,
+          },
+        }
+      );
+
+      const nextVideo =
+        response.data?.video ?? response.data?.post;
+
+      if (nextVideo?.is_advertisement === true) {
+        advertisementShownRef.current = true;
+
+        setVideos((previous) => [...previous, nextVideo]);
+        setHasNextVideo(true);
+        setShowResetPopup(false);
+        setCurrentIndex(videos.length);
+        return;
+      }
+
+      if (
+        nextVideo &&
+        nextVideo.is_advertisement !== true &&
+        nextVideo.post_type === "reel"
+      ) {
+        const newIndex = videos.length;
+
+        setVideos((previous) => [
+          ...previous,
+          { ...nextVideo, viewed: false },
+        ]);
+
+        lastNormalVideoIdRef.current = nextVideo.id;
+        normalVideosCountRef.current += 1;
+
+        setHasNextVideo(true);
+        setShowResetPopup(false);
+        setCurrentIndex(newIndex);
+        return;
+      }
+
+      setHasNextVideo(false);
+      setNotifyNext(false);
+      setShowResetPopup(true);
+    } catch (error) {
+      console.error("NEXT VIDEO ERROR:", error.response?.data || error);
+    }
+  };
+
+  const handleNext = async () => {
+    if (navigationLockRef.current || !currentPost?.id) return;
 
     navigationLockRef.current = true;
 
+    try {
+      setNotifyNext(false);
+      await fetchNextVideo();
+    } catch (error) {
+      console.error("HANDLE NEXT ERROR:", error);
+    } finally {
+      navigationLockRef.current = false;
+    }
+  };
+
+  const handlePrev = () => {
+    if (navigationLockRef.current || currentIndex <= 0) return;
+
+    navigationLockRef.current = true;
+
+    try {
+      setNotifyNext(false);
+      setShowResetPopup(false);
+      setHasNextVideo(true);
+
+      const previousIndex = currentIndex - 1;
+      const previousPost = videos[previousIndex];
+
+      if (previousPost?.is_advertisement !== true) {
+        lastNormalVideoIdRef.current = previousPost.id;
+      }
+
+      setCurrentIndex(previousIndex);
+    } finally {
+      navigationLockRef.current = false;
+    }
+  };
+
+  // Native swipe gesture: swipe up for next, down for previous.
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Math.abs(gesture.dy) > 25 &&
+          Math.abs(gesture.dy) > Math.abs(gesture.dx),
+
+        onPanResponderRelease: (_, gesture) => {
+          if (gesture.dy < -50) handleNext();
+          if (gesture.dy > 50) handlePrev();
+        },
+      }),
+    [currentIndex, videos, currentPost?.id]
+  );
+
+  // Auto-next countdown.
+  useEffect(() => {
+    if (!notifyNext) return;
+
+    if (nextCountdown <= 0) {
+      setNotifyNext(false);
+
+      if (
+        !autoNextCancelledRef.current &&
+        !navigationLockRef.current
+      ) {
+        handleNext();
+      }
+
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setNextCountdown((previous) => previous - 1);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [notifyNext, nextCountdown]);
+
+  const cancelAutoNext = () => {
+    autoNextCancelledRef.current = true;
+    setNotifyNext(false);
+    setNextCountdown(5);
+  };
+
+  const resetViewedVideos = async () => {
+    if (resettingVideos) return;
+
+    navigationLockRef.current = true;
     setResettingVideos(true);
     setNotifyNext(false);
 
     try {
+      player.pause();
+      player.currentTime = 0;
 
-        const video = videoRef.current;
+      viewedRef.current = null;
+      viewPromiseRef.current = null;
 
-        if (video) {
-            video.pause();
+      await api.post("/api/reset-reel-views");
 
-            try {
-                video.currentTime = 0;
-            } catch (e) {
-                console.log(
-                    "VIDEO RESET POSITION ERROR:",
-                    e
-                );
-            }
-        }
+      const response = await api.get("/api/reels-get-reel");
 
-        viewedRef.current = null;
-        viewPromiseRef.current = null;
+      // Keep the same response field used by your original reset endpoint.
+      const data = Array.isArray(response.data?.posts)
+        ? response.data.posts
+        : [];
 
-        await api.post(
-            "/api/reset-reel-views"
-        );
-
-        const res = await api.get(
-            "/api/reels-get-reel"
-        );
-
-        const data =
-            Array.isArray(res.data?.posts)
-                ? res.data.posts
-                : [];
-
-        const allVideoPosts = data.filter(
-          (post) =>
-              (
-                  post?.post_type === "reel" ||
-                  post?.is_advertisement === true
-              ) &&
-              Array.isArray(post?.media) &&
-              post.media.some(
-                  (media) =>
-                      media?.type === "video" ||
-                      media?.type === "image"
-              )
+      const allVideoPosts = data.filter(
+        (post) =>
+          (post?.post_type === "reel" ||
+            post?.is_advertisement === true) &&
+          Array.isArray(post?.media) &&
+          post.media.some(
+            (media) =>
+              media?.type === "video" || media?.type === "image"
+          )
       );
-        const requestedId =
-            Number(id);
 
-        const requestedVideo =
-            allVideoPosts.find(
-                (post) =>
-                    Number(post.id) ===
-                    requestedId
-            );
+      const requestedId = Number(id);
 
-        const videoPosts =
-            requestedVideo
-                ? [
-                    requestedVideo,
-                    ...allVideoPosts.filter(
-                        (post) =>
-                            Number(post.id) !==
-                            requestedId
-                    ),
-                ]
-                : allVideoPosts;
+      const requestedVideo = allVideoPosts.find(
+        (post) => Number(post.id) === requestedId
+      );
 
-        setVideos(videoPosts);
+      const videoPosts = requestedVideo
+        ? [
+            requestedVideo,
+            ...allVideoPosts.filter(
+              (post) => Number(post.id) !== requestedId
+            ),
+          ]
+        : allVideoPosts;
 
-        setCurrentIndex(0);
+      setVideos(videoPosts);
+      setCurrentIndex(0);
 
-        lastNormalVideoIdRef.current =
-            videoPosts[0]?.id ?? null;
+      lastNormalVideoIdRef.current =
+        videoPosts[0]?.id ?? null;
 
-        advertisementShownRef.current = false;
+      advertisementShownRef.current = false;
+      normalVideosCountRef.current =
+        videoPosts.length > 0 ? 1 : 0;
 
-        normalVideosCountRef.current =
-            videoPosts.length > 0
-                ? 1
-                : 0;
+      setHasNextVideo(videoPosts.length > 0);
 
-        setHasNextVideo(
-            videoPosts.length > 0
-        );
+      autoNextUsedRef.current = false;
+      autoNextCancelledRef.current = false;
 
-        autoNextUsedRef.current = false;
-        autoNextCancelledRef.current = false;
+      viewedRef.current = null;
+      viewPromiseRef.current = null;
 
-        viewedRef.current = null;
-        viewPromiseRef.current = null;
+      setNotifyNext(false);
+      setNextCountdown(5);
 
-        setNotifyNext(false);
-        setNextCountdown(5);
+      setCurrentTime(0);
+      setDuration(0);
+      setVideoLoading(true);
+      setIsPlaying(false);
+      setShowMore(false);
+      setShowOverlay(true);
+      setShowSpeed(false);
 
-        setCurrentTime(0);
-        setDuration(0);
-        setVideoLoading(true);
-        setIsPlaying(false);
-        setShowMore(false);
-        setShowOverlay(true);
-        setShowSpeed(false);
-
-        setTimeout(() => {
-
-            const newVideo =
-                videoRef.current;
-
-            if (!newVideo) {
-                return;
-            }
-
-            newVideo.pause();
-
-            try {
-                newVideo.currentTime = 0;
-            } catch (e) {}
-
-            newVideo.load();
-
-        }, 100);
- 
-        setShowResetPopup(false);
-
+      setShowResetPopup(false);
     } catch (error) {
+      console.error(
+        "RESET VIDEOS ERROR:",
+        error.response?.data || error
+      );
 
-        console.error(
-            "RESET VIDEOS ERROR:",
-            error.response?.data ||
-                error
-        );
- 
-        setShowResetPopup(true);
+      setShowResetPopup(true);
 
-        setNotify({
-            message:
-                error.response?.data?.message ||
-                "Unable to reset videos.",
-            type: "error",
-        });
-
+      setNotify({
+        message:
+          error.response?.data?.message ||
+          "Unable to reset videos.",
+        type: "error",
+      });
     } finally {
+      setResettingVideos(false);
 
-        setResettingVideos(false);
-
-        setTimeout(() => {
-            navigationLockRef.current = false;
-        }, 150);
+      setTimeout(() => {
+        navigationLockRef.current = false;
+      }, 150);
     }
-};
-
-  const handlers =
-    useSwipeable({
-      onSwipedUp: (
-        eventData
-      ) => {
-        if (
-          Math.abs(
-            eventData.deltaY
-          ) < 50
-        ) {
-          return;
-        }
-
-        handleNext();
-      },
-
-      onSwipedDown: (
-        eventData
-      ) => {
-        if (
-          Math.abs(
-            eventData.deltaY
-          ) < 50
-        ) {
-          return;
-        }
-
-        handlePrev();
-      },
-
-      preventScrollOnSwipe:
-        true,
-
-      trackTouch: true,
-
-      trackMouse: false,
-
-      delta: 50,
-    });
-
-  // --------------------------------------------------
-  // MOUSE / TOUCH CONTROLS
-  // --------------------------------------------------
-
-  const handleMouseMove = () => {
-    showVideoControls();
   };
 
-  const handleVideoTouch = () => {
-    /*
-     * Mobile:
-     * touching the video shows controls
-     * and starts the hide timer again.
-     */
-    showVideoControls();
-  };
+  // Reactions.
+  const toggleReaction = async (emoji) => {
+    if (!currentPost?.id) return;
 
-  // --------------------------------------------------
-  // REACTIONS
-  // --------------------------------------------------
+    if (!currentUser) {
+      setNotify({
+        message: "Please log in to react.",
+        type: "error",
+      });
+      return;
+    }
 
-  const reactionList = [
-    "❤️",
-    "👍",
-    "😂",
-    "😮",
-    "😢",
-    "🔥",
-  ];
+    if (reactionLoading) return;
 
-  const toggleReaction =
-    async (emoji) => {
-      if (!currentPost?.id)
-        return;
+    setReactionLoading(true);
 
-      if (!currentUser) {
-        toast.error(
-          "Please log in to react.",
-          "error"
-        );
+    try {
+      if (myReaction === emoji) {
+        setMyReaction(null);
 
-        return;
-      }
+        setCounts((previous) => {
+          const copy = { ...previous };
+          copy[emoji] = Number(copy[emoji] || 0) - 1;
 
-      if (reactionLoading)
-        return;
-
-      setReactionLoading(true);
-
-      try {
-        if (
-          myReaction === emoji
-        ) {
-          setMyReaction(null);
-
-          setCounts((prev) => {
-            const copy = {
-              ...prev,
-            };
-
-            copy[emoji] =
-              Number(
-                copy[emoji] || 0
-              ) - 1;
-
-            if (
-              copy[emoji] <= 0
-            ) {
-              delete copy[
-                emoji
-              ];
-            }
-
-            return copy;
-          });
-
-          setUsersPreview(
-            (prev) =>
-              prev.filter(
-                (u) =>
-                  u.id !==
-                  currentUser.id
-              )
-          );
-
-          await api.delete(
-            `/api/post/${currentPost.id}/reaction`
-          );
-
-          return;
-        }
-
-        setCounts((prev) => {
-          const copy = {
-            ...prev,
-          };
-
-          if (myReaction) {
-            copy[myReaction] =
-              Number(
-                copy[
-                  myReaction
-                ] || 1
-              ) - 1;
-
-            if (
-              copy[myReaction] <=
-              0
-            ) {
-              delete copy[
-                myReaction
-              ];
-            }
-          }
-
-          copy[emoji] =
-            Number(
-              copy[emoji] || 0
-            ) + 1;
-
+          if (copy[emoji] <= 0) delete copy[emoji];
           return copy;
         });
 
-        setMyReaction(emoji);
-
-        const res =
-          await api.post(
-            `/api/post/${currentPost.id}/reaction`,
-            {
-              emoji,
-            }
-          );
-
-        if (
-          res?.data?.counts
-        ) {
-          setCounts(
-            res.data.counts
-          );
-        }
-
-        if (
-          res?.data?.users
-        ) {
-          setUsersPreview(
-            res.data.users.slice(
-              0,
-              6
-            )
-          );
-        }
-
-        if (
-          res?.data?.my_reaction
-        ) {
-          setMyReaction(
-            res.data.my_reaction
-          );
-        }
-      } catch (err) {
-        console.error(
-          "REACTION ERROR:",
-          err.response?.data ||
-            err
+        setUsersPreview((previous) =>
+          previous.filter((user) => user.id !== currentUser.id)
         );
 
-        toast.error(
-          "Reaction error",
-          "error"
-        );
-      } finally {
-        setReactionLoading(
-          false
+        await api.delete(
+          `/api/post/${currentPost.id}/reaction`
         );
 
-        setShowReactions(
-          false
-        );
+        return;
       }
-    };
+
+      setCounts((previous) => {
+        const copy = { ...previous };
+
+        if (myReaction) {
+          copy[myReaction] =
+            Number(copy[myReaction] || 1) - 1;
+
+          if (copy[myReaction] <= 0) {
+            delete copy[myReaction];
+          }
+        }
+
+        copy[emoji] = Number(copy[emoji] || 0) + 1;
+        return copy;
+      });
+
+      setMyReaction(emoji);
+
+      const response = await api.post(
+        `/api/post/${currentPost.id}/reaction`,
+        { emoji }
+      );
+
+      if (response?.data?.counts) {
+        setCounts(response.data.counts);
+      }
+
+      if (response?.data?.users) {
+        setUsersPreview(response.data.users.slice(0, 6));
+      }
+
+      if (response?.data?.my_reaction) {
+        setMyReaction(response.data.my_reaction);
+      }
+    } catch (error) {
+      console.error("REACTION ERROR:", error.response?.data || error);
+
+      setNotify({
+        message: "Reaction error",
+        type: "error",
+      });
+    } finally {
+      setReactionLoading(false);
+      setShowReactions(false);
+    }
+  };
 
   const onLikeClick = () => {
-    const emoji =
-      myReaction || "👍";
-
-    toggleReaction(emoji);
+    toggleReaction(myReaction || "👍");
   };
 
   useEffect(() => {
     if (!currentPost) return;
 
-    setCounts(
-      currentPost.reaction_counts ||
-        {}
-    );
-
-    setMyReaction(
-      currentPost.my_reaction ||
-        null
-    );
-
-    setUsersPreview(
-      currentPost.reacted_users?.slice(
-        0,
-        6
-      ) || []
-    );
+    setCounts(currentPost.reaction_counts || {});
+    setMyReaction(currentPost.my_reaction || null);
+    setUsersPreview(currentPost.reacted_users?.slice(0, 6) || []);
   }, [currentPost]);
 
-  
-
   useEffect(() => {
-    if (!currentPost?.id)
-      return;
+    if (!currentPost?.id) return;
+
+    let active = true;
 
     api
-      .get(
-        `/api/post/${currentPost.id}/reactions`
-      )
-      .then((res) => {
-        setCounts(
-          res.data.counts || {}
-        );
+      .get(`/api/post/${currentPost.id}/reactions`)
+      .then((response) => {
+        if (!active) return;
 
-        setUsersPreview(
-          res.data.users?.slice(
-            0,
-            6
-          ) || []
-        );
-
-        setMyReaction(
-          res.data.my_reaction ||
-            null
-        );
+        setCounts(response.data.counts || {});
+        setUsersPreview(response.data.users?.slice(0, 6) || []);
+        setMyReaction(response.data.my_reaction || null);
       })
       .catch((error) => {
         console.error(
           "REACTIONS ERROR:",
-          error.response?.data ||
-            error
+          error.response?.data || error
         );
       });
+
+    return () => {
+      active = false;
+    };
   }, [currentPost?.id]);
 
-  const commentInputRef =
-    useRef(null);
+  // Comments.
+  const commentInputRef = useRef(null);
 
-  const focusCommentInput = () => {
-    setTimeout(() => {
-      commentInputRef.current?.focus();
-    }, 0);
-  };
-
-  const addReplyToComment = (
-    comments,
-    parentId,
-    reply
-  ) => {
-    return comments.map(
-      (comment) => {
-        if (
-          comment.id ===
-          parentId
-        ) {
-          return {
-            ...comment,
-            replies: [
-              ...(comment.replies ||
-                []),
-              reply,
-            ],
-          };
-        }
-
-        if (
-          comment.replies?.length
-        ) {
-          return {
-            ...comment,
-            replies:
-              addReplyToComment(
-                comment.replies,
-                parentId,
-                reply
-              ),
-          };
-        }
-
-        return comment;
+  const addReplyToComment = (comments, parentId, reply) =>
+    comments.map((comment) => {
+      if (comment.id === parentId) {
+        return {
+          ...comment,
+          replies: [...(comment.replies || []), reply],
+        };
       }
-    );
-  };
+
+      if (comment.replies?.length) {
+        return {
+          ...comment,
+          replies: addReplyToComment(
+            comment.replies,
+            parentId,
+            reply
+          ),
+        };
+      }
+
+      return comment;
+    });
 
   const postComment = async (
     emoji = null,
     imageFile = null,
     parentId = null
   ) => {
-    if (!currentPost?.id)
-      return;
+    if (!currentPost?.id) return;
 
-    if (
-      !newComment.trim() &&
-      !emoji &&
-      !imageFile
-    ) {
-      return;
-    }
+    if (!newComment.trim() && !emoji && !imageFile) return;
 
     setLoading(true);
 
-    const formData =
-      new FormData();
+    const formData = new FormData();
 
     if (emoji) {
-      formData.append(
-        "body",
-        emoji
-      );
-    } else if (
-      newComment.trim()
-    ) {
-      formData.append(
-        "body",
-        newComment.trim()
-      );
+      formData.append("body", emoji);
+    } else if (newComment.trim()) {
+      formData.append("body", newComment.trim());
     }
 
-    if (
-      imageFile instanceof File
-    ) {
-      formData.append(
-        "image",
-        imageFile
-      );
+    // React Native upload objects should be { uri, name, type }.
+    if (imageFile?.uri) {
+      formData.append("image", {
+        uri: imageFile.uri,
+        name: imageFile.fileName || imageFile.name || "comment-image.jpg",
+        type: imageFile.mimeType || imageFile.type || "image/jpeg",
+      });
     }
 
     try {
-      const res =
-        await api.post(
-          `/api/posts/${currentPost.id}/comments`,
-          formData,
-          {
-            headers: {
-              "Content-Type":
-                "multipart/form-data",
-            },
-          }
-        );
+      const response = await api.post(
+        `/api/posts/${currentPost.id}/comments`,
+        formData,
+        {
+          headers: {
+            "Content-Type": "multipart/form-data",
+          },
+        }
+      );
 
-      setPostComments(
-        (prev) =>
-          parentId
-            ? addReplyToComment(
-                prev,
-                parentId,
-                res.data.comment
-              )
-            : [
-                res.data.comment,
-                ...prev,
-              ]
+      setPostComments((previous) =>
+        parentId
+          ? addReplyToComment(
+              previous,
+              parentId,
+              response.data.comment
+            )
+          : [response.data.comment, ...previous]
       );
 
       setNewComment("");
       setImage(null);
       setShowEmoji(false);
-    } catch (err) {
+    } catch (error) {
       console.error(
         "COMMENT ERROR:",
-        err.response?.data ||
-          err
+        error.response?.data || error
       );
     } finally {
       setLoading(false);
     }
   };
 
-  const total = Object.values(
-    counts || {}
-  ).reduce(
-    (a, b) =>
-      a + Number(b || 0),
-    0
-  );
-
-  const othersCount =
-    usersPreview.filter(
-      (u) =>
-        u.id !==
-        currentUser?.id
-    ).length;
-
-  const me =
-    usersPreview.find(
-      (u) =>
-        u.id ===
-        currentUser?.id
-    );
-
-  const text =
-    currentPost?.content || "";
-
-  const hasLongText =
-    text.length > 200;
-
-  const shortText =
-    hasLongText
-      ? `${text.substring(
-          0,
-          200
-        )}...`
-      : text;
-
-  const handleCommentPop =
-    () => {
-      setShowCommentPop(
-        (prev) => !prev
-      );
-
-      focusCommentInput();
-    };
-
-    
-            
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-const getColor = (value) => {
-    if (!value) return "bg-gray-400";
-
-    const str = String(value);
-
-    let hash = 0;
-
-    for (let i = 0; i < str.length; i++) {
-        hash = str.charCodeAt(i) + ((hash << 5) - hash);
-    }
-
-    return colors[Math.abs(hash) % colors.length];
-};
-
-const getInitial = (name) => {
-    if (!name) return "?";
-
-    return name
-        .trim()
-        .charAt(0)
-        .toUpperCase();
-};
-
- const shareUrl = currentPost?.is_advertisement
-    ? `${window.location.origin}/advertisement/${currentPost.advertisement_id}`
-    : `${window.location.origin}/post/${currentPost?.id}`;
-
-  const shareLinks = {
-    facebook:
-      `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
-        shareUrl
-      )}`,
-
-    whatsapp:
-      `https://wa.me/?text=${encodeURIComponent(
-        shareUrl
-      )}`,
-
-    twitter:
-      `https://twitter.com/intent/tweet?url=${encodeURIComponent(
-        shareUrl
-      )}`,
-
-    telegram:
-      `https://t.me/share/url?url=${encodeURIComponent(
-        shareUrl
-      )}`,
+  const handleCommentPop = () => {
+    setShowCommentPop((previous) => !previous);
   };
 
-  const handleShare =
-    async (platform) => {
-      const url =
-        shareLinks[platform];
+  // Sharing.
+  const shareUrl = currentPost?.is_advertisement
+    ? `${(api.defaults.baseURL || "").replace(/\/api\/?$/, "")}/advertisement/${currentPost.advertisement_id}`
+    : `${(api.defaults.baseURL || "").replace(/\/api\/?$/, "")}/post/${currentPost?.id}`;
+
+  const shareLinks = {
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`,
+    whatsapp: `https://wa.me/?text=${encodeURIComponent(shareUrl)}`,
+    twitter: `https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}`,
+  };
+
+  const handleShare = async (platform) => {
+    try {
+      const url = shareLinks[platform];
 
       if (url) {
-        window.open(
-          url,
-          "_blank",
-          "noopener,noreferrer"
-        );
+        await Linking.openURL(url);
       } else {
-        await navigator.clipboard.writeText(
-          shareUrl
-        );
-
-        alert(
-          "Link copied! Paste it in the app to share."
-        );
+        await Share.share({ message: shareUrl });
       }
 
       if (currentPost?.id) {
@@ -2058,2079 +1175,981 @@ const getInitial = (name) => {
           `/api/post/${currentPost.id}/share`
         );
       }
-    };
+    } catch (error) {
+      console.error("SHARE ERROR:", error);
+    }
+  };
 
-  // --------------------------------------------------
-  // SHARE TO CHAT
-  // --------------------------------------------------
+  const shareToChat = async (chatId) => {
+    await api.post(`/api/chats/${chatId}/messages`, {
+      type: "link",
+      body: shareUrl,
+    });
 
-  const shareToChat = async (
-    chatId
-  ) => {
-    await api.post(
-      `/api/chats/${chatId}/messages`,
-      {
-        type: "link",
-        body: shareUrl,
+    await api.post(`/api/post/${currentPost.id}/share`);
+  };
+
+  const sendToSelectedChats = async () => {
+    if (sending || selectedChats.length === 0) return;
+
+    try {
+      setSending(true);
+
+      for (const chatId of selectedChats) {
+        await shareToChat(chatId);
       }
-    );
 
-    await api.post(
-      `/api/post/${currentPost.id}/share`
+      setSelectedChats([]);
+      setMessageOpenShare(false);
+    } catch (error) {
+      console.error(
+        "SHARE TO CHAT ERROR:",
+        error.response?.data || error
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const getChatDetails = (chat) => {
+    const chatUser =
+      chat.other_user ||
+      chat.other ||
+      chat.teacher ||
+      chat.student;
+
+    const fullName =
+      `${chatUser?.first_name || ""} ${chatUser?.last_name || ""}`.trim() ||
+      chatUser?.name ||
+      chat.name ||
+      "Unknown User";
+
+    return {
+      fullName,
+      avatar:
+        chatUser?.profile_image ||
+        chatUser?.profile_picture ||
+        chatUser?.avatar ||
+        chat.image ||
+        null,
+    };
+  };
+
+  const toggleSelectedChat = (chatId) => {
+    setSelectedChats((previous) =>
+      previous.includes(chatId)
+        ? previous.filter((id) => id !== chatId)
+        : [...previous, chatId]
     );
   };
 
-  // --------------------------------------------------
-  // LOADING SCREEN
-  // --------------------------------------------------
+  const hasCurrentMedia = currentPost?.media?.some(
+    (media) => media?.url
+  );
 
+  // Loading screen.
   if (loadingVideos) {
     return (
-      <div className="fixed inset-0 bg-neutral-950 flex items-center justify-center z-[100]">
-        <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-full border-[3px] border-white/20 border-t-white animate-spin" />
-
-          <p className="text-white/70 text-sm">
-            Loading video
-          </p>
-        </div>
-      </div>
+      <View className="flex-1 bg-neutral-950 items-center justify-center">
+        <ActivityIndicator size="large" color="#ffffff" />
+        <Text className="text-white/70 text-sm mt-4">
+          Loading video
+        </Text>
+      </View>
     );
   }
 
-  const hasCurrentMedia =
-    currentPost?.media?.some(
-        (media) => media?.url
-    );
-
-// video
   if (!hasCurrentMedia) {
     return (
-      <div className="fixed inset-0 bg-neutral-950 flex items-center justify-center z-[100]">
-        <div className="text-center text-white px-6">
-          <div className="w-16 h-16 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-4">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-8 h-8"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m15.75 10.5 4.72-2.36a.75.75 0 0 1 1.08.67v6.38a.75.75 0 0 1-1.08.67l-4.72-2.36M4.5 18.75h7.5a2.25 2.25 0 0 0 2.25-2.25v-9A2.25 2.25 0 0 0 12 5.25H4.5a2.25 2.25 0 0 0-2.25 2.25v9a2.25 2.25 0 0 0 2.25 2.25Z"
-              />
-            </svg>
-          </div>
+      <View className="flex-1 bg-neutral-950 items-center justify-center px-6">
+        <View className="w-16 h-16 rounded-full bg-white/10 items-center justify-center mb-4">
+          <Ionicons name="videocam-outline" size={34} color="white" />
+        </View>
 
-          <p className="text-lg font-semibold">
-            No video available
-          </p>
+        <Text className="text-white text-lg font-bold">
+          No video available
+        </Text>
 
-          <button
-            onClick={() =>
-              navigate("/")
-            }
-            className="mt-5 px-5 py-2.5 rounded-full bg-white text-black text-sm font-semibold hover:bg-gray-200 transition"
-          >
+        <Pressable
+          onPress={goBack}
+          className="mt-5 px-6 py-3 rounded-full bg-white"
+        >
+          <Text className="text-black font-semibold">
             Go back
-          </button>
-        </div>
-      </div>
+          </Text>
+        </Pressable>
+      </View>
     );
   }
 
-  // --------------------------------------------------
-  // COMMENT SCREEN
-  // --------------------------------------------------
-const commentScreen = (
-  <div className="h-full flex flex-col overflow-hidden bg-[var(--bg-color)] text-[var(--text-color)]">
+  const renderReactionPicker = () => (
+    <View className="flex-row flex-wrap items-center bg-white rounded-full px-3 py-2">
+      {REACTIONS.map((emoji) => (
+        <Pressable
+          key={emoji}
+          onPress={() => toggleReaction(emoji)}
+          className="px-1"
+          disabled={reactionLoading}
+        >
+          <Text className="text-2xl">{emoji}</Text>
+        </Pressable>
+      ))}
 
-    {/* HEADER */}
-    <div className="shrink-0">
-      <div className="flex p-4 items-start justify-between">
-        <div className="flex items-center gap-3">
-          <Link
-            to={`/profile/${currentPost?.user?.id}`}
+      <Pressable
+        onPress={() => {
+          setShowReactions(false);
+          setShowEmoji(true);
+        }}
+        className="w-8 h-8 rounded-full bg-gray-100 items-center justify-center ml-1"
+      >
+        <Text className="text-xl font-bold text-gray-700">+</Text>
+      </Pressable>
+    </View>
+  );
+
+  const renderCommentScreen = () => (
+    <KeyboardAvoidingView
+      className="flex-1 bg-white"
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <View className="flex-row items-center justify-between px-4 py-3 border-b border-gray-200">
+        <Pressable
+          onPress={() => openProfile(currentPost?.user?.id)}
+          className="flex-row items-center flex-1"
+        >
+          <View
+            className={`w-11 h-11 rounded-full items-center justify-center ${getColor(
+              currentPost?.user?.name
+            )}`}
           >
-            <p className={`font-bold text-[30px] rounded-full w-12 h-12 text-center flex items-center justify-center
-                  ${getColor(currentPost.user?.name)}`}>
-                  {getInitial(currentPost?.user?.name)}
-                </p>
-          </Link>
+            <Text className="text-white text-xl font-bold">
+              {getInitial(currentPost?.user?.name)}
+            </Text>
+          </View>
 
-          <div>
-            <Link
-              to={`/profile/${currentPost?.user?.id}`}
-            >
-              <p className="font-semibold">
-                {currentPost?.user?.name || "Unknown"}
-              </p>
-            </Link>
- 
-          </div>
-        </div>
+          <View className="ml-3 flex-1">
+            <Text className="font-bold text-gray-900">
+              {currentPost?.user?.name || "Unknown"}
+            </Text>
+          </View>
+        </Pressable>
 
-        <div className="inline-flex items-center gap-3">
+        <View className="flex-row items-center">
           <PostOptionsId
             post={currentPost}
             chats={chats}
           />
 
-          <button
-            type="button"
-            onClick={handleCommentPop}
-            className="w-10 h-10 rounded-full text-black bg-gray-100 hover:bg-gray-200 flex items-center justify-center"
+          <Pressable
+            onPress={() => setShowCommentPop(false)}
+            className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center ml-2"
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-5 h-5 text-black"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6 18 18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
-      </div>
+            <Ionicons name="close" size={24} color="#111827" />
+          </Pressable>
+        </View>
+      </View>
 
-      {/* TEXT post */}
-      {currentPost?.content && (
-        <div className="px-5 pb-4">
-          <div className="max-h-28 overflow-y-auto no-scrollbar">
-            <p className="text-xs leading-6 break-words [overflow-wrap:anywhere]">
-              {showMore ? text : shortText}
+      {currentPost?.content ? (
+        <View className="px-5 py-3">
+          <Text className="text-xs leading-5 text-gray-800">
+            {showMore ? text : shortText}
+          </Text>
 
-              {hasLongText && (
-                <button
-                  type="button"
-                  onClick={() => setShowMore((prev) => !prev)}
-                  className="ml-1 text-blue-600 font-semibold hover:underline"
-                >
-                  {showMore ? " See less" : " See more"}
-                </button>
-              )}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* COUNTS */}
-      <div className="flex justify-between border-t py-3 mx-4 items-center bg-[var(--bg-color)] text-[var(--text-color)]">
-        <div className="flex gap-1 items-center">
-          <div className="text-xs inline-flex items-center gap-2 bg-[var(--bg-color)] text-[var(--text-color)]">
-            {Object.keys(counts).map((emoji) => (
-              <span
-                key={emoji}
-                className="text-xs"
-              >
-                {emoji}
-              </span>
-            ))}
-
-            {total > 0 && (
-              <div className="text-xs flex items-center gap-1 cursor-pointer">
-                {me && (
-                  <span
-                    className="font-semibold hover:underline"
-                    onClick={() =>
-                      setShowUsersPopup(true)
-                    }
-                  >
-                    You
-                  </span>
-                )}
-
-                {me && othersCount > 0 && (
-                  <span>
-                    and
-                  </span>
-                )}
-
-                {othersCount > 0 && (
-                  <span
-                    className="hover:underline"
-                    onClick={() =>
-                      setShowUsersPopup(true)
-                    }
-                  >
-                    {othersCount} other
-                    {othersCount > 1 ? "s" : ""}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="inline-flex items-center gap-3">
-          {/* COMMENTS COUNT */}
-          <p className="inline-flex bg-[var(--bg-color)] text-[var(--text-color)] gap-1 items-center">
-            {currentPost?.comments_count}
-
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-4 h-4"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"
-              />
-            </svg>
-          </p>
-
-          {/* SHARES COUNT */}
-          <p className="inline-flex bg-[var(--bg-color)] text-[var(--text-color)] gap-1 items-center">
-            {currentPost?.shares_count}
-
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              className="w-5 h-5"
-            >
-              <path d="M18 8a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 8ZM6 14a3 3 0 1 0 2.83 4H15a1 1 0 0 0 0-2H8.83A3 3 0 0 0 6 14Zm12 2a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 16Z" />
-            </svg>
-          </p>
-        </div>
-      </div>
-
-      {/* REACTION BUTTONS */}
-      <div className="flex items-center justify-around px-3 py-2 text-sm bg-[var(--bg-color)] text-[var(--text-color)] border-t">
-        <div
-          className="relative group"
-          onMouseEnter={() =>
-            setShowReactions(true)
-          }
-          onMouseLeave={() =>
-            setShowReactions(false)
-          }
-        >
-          {showReactions && (
-            <div className="absolute bottom-10 left-0 bg-white shadow-xl rounded-full px-3 py-2 flex flex-row items-center gap-2 z-20">
-              {reactionList.map((emoji) => (
-                <button
-                  type="button"
-                  key={emoji}
-                  onClick={() =>
-                    !reactionLoading &&
-                    toggleReaction(emoji)
-                  }
-                  className="text-2xl cursor-pointer hover:scale-125 transition shrink-0"
-                >
-                  {emoji}
-                </button>
-              ))}
-
-              {/* MORE EMOJIS */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-
-                  setShowReactions(false);
-                  setShowEmoji(true);
-                }}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center text-xl font-semibold shrink-0"
-                title="More emojis"
-              >
-                +
-              </button>
-            </div>
+          {hasLongText && (
+            <Pressable onPress={() => setShowMore((value) => !value)}>
+              <Text className="text-blue-600 font-semibold text-xs mt-1">
+                {showMore ? "See less" : "See more"}
+              </Text>
+            </Pressable>
           )}
+        </View>
+      ) : null}
 
-          {/* LIKE */}
-          <button
-            type="button"
-            onClick={onLikeClick}
-            className={`flex items-center gap-1 font-semibold ${
-              myReaction
-                ? "text-blue-800"
-                : ""
-            }`}
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="w-6 h-6"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6.633 10.25c.806 0 1.533-.446 2.031-1.08a9.041 9.041 0 0 1 2.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 0 0 .322-1.672V2.75a.75.75 0 0 1 .75-.75 2.25 2.25 0 0 1 2.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282m0 0h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 0 1-2.649 7.521c-.388.482-.987.729-1.605.729H13.48c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 0 0-1.423-.23H5.904m10.598-9.75H14.25M5.904 18.5c.083.205.173.405.27.602.197.4-.078.898-.523.898h-.908c-.889 0-1.713-.518-1.972-1.368a12 12 0 0 1-.521-3.507c0-1.553.295-3.036.831-4.398C3.387 9.953 4.167 9.5 5 9.5h1.053c.472 0 .745.556.5.96a8.958 8.958 0 0 0-1.302 4.665c0 1.194.232 2.333.654 3.375Z"
-              />
-            </svg>
-
-            Like
-          </button>
-        </div>
-
-        {/* COMMENT */}
-        <button
-          type="button"
-          className="flex items-center gap-1 font-semibold"
-          onClick={handleCommentPop}
+      <View className="flex-row items-center justify-between border-y border-gray-200 px-4 py-3">
+        <Pressable
+          onPress={() => setShowUsersPopup(true)}
+          className="flex-row items-center flex-1"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="w-6 h-6"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"
-            />
-          </svg>
+          <Text className="text-sm">
+            {Object.keys(counts).join(" ")}
+          </Text>
 
-          Comment
-        </button>
+          {total > 0 && (
+            <Text className="text-xs text-gray-600 ml-2">
+              {me ? "You" : ""}
+              {me && othersCount > 0 ? " and " : ""}
+              {othersCount > 0
+                ? `${othersCount} other${othersCount > 1 ? "s" : ""}`
+                : ""}
+            </Text>
+          )}
+        </Pressable>
 
-        {/* SHARE */}
-        <button
-          type="button"
-          onClick={() =>
-            setShares(!shares)
-          }
-          className="flex items-center gap-1 font-semibold"
+        <View className="flex-row items-center">
+          <Text className="text-xs text-gray-700 mr-3">
+            {currentPost?.comments_count || 0} comments
+          </Text>
+          <Text className="text-xs text-gray-700">
+            {currentPost?.shares_count || 0} shares
+          </Text>
+        </View>
+      </View>
+
+      <View className="flex-row justify-around items-center py-3 border-b border-gray-200">
+        <Pressable onPress={onLikeClick} className="flex-row items-center">
+          <Ionicons
+            name="thumbs-up-outline"
+            size={20}
+            color={myReaction ? "#2563eb" : "#4b5563"}
+          />
+          <Text className="ml-2 text-gray-700 font-semibold">Like</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={handleCommentPop}
+          className="flex-row items-center"
         >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="w-5 h-5"
-          >
-            <path d="M18 8a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 8ZM6 14a3 3 0 1 0 2.83 4H15a1 1 0 0 0 0-2H8.83A3 3 0 0 0 6 14Zm12 2a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 16Z" />
-          </svg>
+          <Ionicons name="chatbubble-outline" size={19} color="#4b5563" />
+          <Text className="ml-2 text-gray-700 font-semibold">
+            Comment
+          </Text>
+        </Pressable>
 
-          Share
-        </button>
-      </div>
-    </div>
-<div className="flex-1 min-h-0 overflow-y-auto">
-  {currentPost && (
-    <PostComment
-      postId={currentPost.id}
-      image={image}
-      post={currentPost}
-      postComments={postComments}
-      setPostComments={setPostComments}
-      commentsByPost={commentsByPost}
-      setCommentsByPost={setCommentsByPost}
-    />
-  )}
-</div>
-{/* absolute right-0 */}
-    
-    <div
-      className="shrink-0 p-2 border-t"
-      onWheel={(e) => e.stopPropagation()}
-      onTouchMove={(e) => e.stopPropagation()}
-    >
-      <PostCommentInput
-        newComment={newComment}
-        loading={loadingComment}
-        setNewComment={setNewComment}
-        setImage={setImage} video={video} setVideo={setVideo}
-        image={image}
-        showEmoji={showEmoji}
-        setShowEmoji={setShowEmoji}
-        emojiList={emojiList}
-        postComment={postComment}
-        commentInputRef={commentInputRef}
-      />
-    </div>
+        <Pressable
+          onPress={() => setShares(true)}
+          className="flex-row items-center"
+        >
+          <Ionicons name="share-social-outline" size={19} color="#4b5563" />
+          <Text className="ml-2 text-gray-700 font-semibold">Share</Text>
+        </Pressable>
+      </View>
 
-  </div>
-);
+      <View className="flex-1">
+        {currentPost && (
+          <PostComment
+            postId={currentPost.id}
+            image={image}
+            post={currentPost}
+            postComments={postComments}
+            setPostComments={setPostComments}
+            commentsByPost={commentsByPost}
+            setCommentsByPost={setCommentsByPost}
+          />
+        )}
+      </View>
 
+      <View className="border-t border-gray-200 p-2">
+        <PostCommentInput
+          newComment={newComment}
+          loading={loadingComment || loading}
+          setNewComment={setNewComment}
+          setImage={setImage}
+          video={video}
+          setVideo={setVideo}
+          image={image}
+          showEmoji={showEmoji}
+          setShowEmoji={setShowEmoji}
+          emojiList={emojiList}
+          postComment={postComment}
+          commentInputRef={commentInputRef}
+        />
+      </View>
+    </KeyboardAvoidingView>
+  );
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-neutral-950">
-      {/* VIDEO AREA */}
-
-      <div className="flex-1 bg-black/50 flex items-center justify-center relative">
-        {/* DESKTOP PREVIOUS */}
-
-        {currentIndex > 0 && (
-          <button
-            onClick={handlePrev}
-            disabled={
-              navigationLockRef.current
-            }
-            className="bg-black/60 border border-white text-white p-2 rounded-full absolute left-4 top-1/2 -translate-y-16 hidden sm:flex items-center justify-center disabled:opacity-40 
-            disabled:cursor-not-allowed hover:bg-black/80 transition"
-            title="Previous video"
+    <View className="flex-1 bg-neutral-950">
+      {/* REEL VIEWER */}
+      <View className="flex-1 bg-black" {...panResponder.panHandlers}>
+        {/* TOP BAR */}
+        <View className="absolute top-12 left-4 right-4 z-30 flex-row items-center">
+          <Pressable
+            onPress={goBack}
+            className="w-10 h-10 rounded-full bg-black/50 border border-white/20 items-center justify-center"
           >
-            {/* UP */}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.8"
-              stroke="currentColor"
-              className="w-10 h-10"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m6 14 6-6 6 6"
-              />
-            </svg>
-          </button>
-        )}
+            <Ionicons name="close" size={23} color="white" />
+          </Pressable>
 
-        {/* DESKTOP NEXT */}
+          <Image
+            source={require("../../../../assets/favicon.png")}
+            className="w-10 h-10 rounded-full bg-white ml-3"
+            resizeMode="contain"
+          />
+        </View>
+
+        {/* PREVIOUS / NEXT */}
+        {currentIndex > 0 && (
+          <Pressable
+            onPress={handlePrev}
+            disabled={navigationLockRef.current}
+            className="absolute left-3 top-1/2 z-30 w-10 h-10 rounded-full bg-black/50 border border-white/40 items-center justify-center"
+          >
+            <Ionicons name="chevron-up" size={28} color="white" />
+          </Pressable>
+        )}
 
         {hasNextVideo && (
-          <button
-            onClick={handleNext}
-            disabled={
-              navigationLockRef.current
-            }
-            className="bg-black/60 border border-white text-white p-2 rounded-full absolute left-4 top-1/2 translate-y-4
-            flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed hover:bg-black/80 transition"
-            title="Next video"
+          <Pressable
+            onPress={handleNext}
+            disabled={navigationLockRef.current}
+            className="absolute left-3 top-[58%] z-30 w-10 h-10 rounded-full bg-black/50 border border-white/40 items-center justify-center"
           >
-            {/* DOWN */}
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.8"
-              stroke="currentColor"
-              className="w-10 h-10"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="m6 10 6 6 6-6"
-              />
-            </svg>
-          </button>
+            <Ionicons name="chevron-down" size={28} color="white" />
+          </Pressable>
         )}
 
-        {/* TOP */}
-
-        <div className="absolute top-4 left-4 z-[120] inline-flex items-center gap-4 pointer-events-none">
-          <button
-            onClick={() =>
-              navigate("/")
-            }
-            className="pointer-events-auto w-10 h-10 rounded-full bg-white/10 backdrop-blur-xl border border-white/20 text-white flex items-center justify-center hover:bg-white/20 transition"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.7"
-              stroke="currentColor"
-              className="w-5 h-5"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M6 18 18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-
-          <img
-            onClick={() =>
-              navigate("/")
-            }
-            src="/images/favicon.png"
-            alt="IPK"
-            className="pointer-events-auto w-10 h-10 rounded-full bg-white p-1 cursor-pointer"
-          />
-        </div>
-
-        {/* VIDEO CARD */}
-
-       <div
-        {...handlers}
-        onMouseMove={(e) => {
-          handleMouseMove(e);
-          showVideoControls();
-        }}
-        onTouchStart={handleVideoTouch}
-        onClick={showVideoControls}
-        onMouseEnter={showVideoControls}
-        onMouseLeave={() => {
-          if (isPlaying && !videoLoading) {
-            hideVideoControls();
-          }
-        }}
-        className="relative h-full w-full sm:w-auto sm:max-w-[min(720px,90vw)] flex items-center justify-center overflow-hidden bg-neutral-900 sm:rounded-2xl shadow-2xl select-none"
-      >
-         {currentVideo?.url ? (
-            <video
-                ref={videoRef}
-                onPlay={handleVideoPlay}
-                src={currentVideo.url}
-                className="h-full w-full object-contain bg-black"
-                playsInline
-                preload="auto"
+        {/* VIDEO / IMAGE */}
+        <Pressable
+          onPress={showVideoControls}
+          className="flex-1 items-center justify-center"
+        >
+          {videoUrl ? (
+            <VideoView
+              player={player}
+              style={{
+                width: "100%",
+                height: "100%",
+              }}
+              contentFit="contain"
+              nativeControls={false}
+              allowsFullscreen={true}
+              allowsPictureInPicture={false}
             />
-        ) : currentImage?.url ? (
-            <img
-                src={currentImage.url}
-                alt={
-                    currentPost?.title ||
-                    currentPost?.advertisement_type ||
-                    "Advertisement"
-                }
-                className="h-full w-full object-contain bg-black"
+          ) : imageUrl ? (
+            <Image
+              source={{ uri: imageUrl }}
+              resizeMode="contain"
+              className="w-full h-full"
             />
-        ) : (
-            <div className="flex items-center justify-center h-full text-white">
-                No media available
-            </div>
+          ) : (
+            <Text className="text-white">No media available</Text>
+          )}
+        </Pressable>
+
+        {/* VIDEO LOADING */}
+        {videoLoading && videoUrl && (
+          <View className="absolute inset-0 items-center justify-center z-20">
+            <ActivityIndicator size="large" color="white" />
+          </View>
         )}
-          {/* SUBTLE GRADIENT */}
 
-          <div
-            className={`absolute inset-0 z-[80] flex items-center justify-center transition-opacity duration-300 ${
-              videoLoading
-                ? "opacity-0 pointer-events-none"
-                : !isPlaying
-                  ? "opacity-100"
-                  : showOverlay
-                    ? "opacity-100"
-                    : "opacity-0 pointer-events-none"
-            }`}
-          />
-
-          {/* LOADING */}
-
-          {videoLoading && (
-            <div className="absolute inset-0 z-[90] flex items-center justify-center pointer-events-none">
-              <div className="w-12 h-12 rounded-full border-[3px] border-white/20 border-t-white animate-spin" />
-            </div>
-          )}
-
-          {/* CENTER PLAY */}
-
-          {!isAdvertisement && (
-          <button
-            onClick={togglePlay}
-            className={`absolute inset-0 z-[80] flex items-center justify-center transition-opacity duration-300 ${
-              showOverlay
-                ? "opacity-100"
-                : "opacity-0 pointer-events-none"
-            }`}
+        {/* CENTER PLAY / PAUSE */}
+        {!isAdvertisement && showOverlay && videoUrl && (
+          <Pressable
+            onPress={togglePlay}
+            className="absolute inset-0 items-center justify-center z-20"
           >
-            <span className="w-16 h-16 sm:w-14 sm:h-14 rounded-full bg-black/30 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-xl">
-              {isPlaying ? (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.8"
-                  stroke="currentColor"
-                  className="w-7 h-7"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M15.75 5.25v13.5m-7.5-13.5v13.5"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
-                  className="w-7 h-7 ml-1"
-                >
-                  <path d="M8 5.5v13l10-6.5L8 5.5Z" />
-                </svg>
-              )}
-            </span>
-          </button>
-          )}
-          {/* TOP VIDEO CONTROLS */}
-          {!isAdvertisement && (
-          <div
-            className={`absolute top-4 right-3 z-[110] flex items-center gap-2 transition-all duration-300 ${
-              showOverlay
-                ? "opacity-100 translate-y-0"
-                : "opacity-0 -translate-y-2 pointer-events-none"
-            }`}
-          >
-            {/* FULLSCREEN */}
-
-            <button
-              onClick={goFullScreen}
-              className="w-10 h-10 rounded-full bg-black/30 backdrop-blur-md border border-white/10 text-white flex items-center justify-center hover:bg-black/50 transition"
-            >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="1.6"
-                stroke="currentColor"
-                className="w-5 h-5"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m-4.5 0L15 9m5.25 16.5h-4.5m4.5 0v-4.5m4.5 0L15 15"
-                />
-              </svg>
-            </button>
-
-            {/* SPEED */}
-
-            <div className="relative">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-
-                  setShowSpeed(
-                    (prev) => !prev
-                  );
-
-                  showVideoControls();
-                }}
-                className="w-10 h-10 rounded-full bg-black/30 backdrop-blur-md border border-white/10 text-white flex items-center justify-center hover:bg-black/50 transition"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.6"
-                  stroke="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 6v6l4 2"
-                  />
-
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                  />
-                </svg>
-              </button>
-
-              {showSpeed && (
-                <div
-                  onClick={(e) =>
-                    e.stopPropagation()
-                  }
-                  className="absolute top-12 right-0 w-48 rounded-xl bg-black/80 backdrop-blur-xl border border-white/10 p-3 shadow-2xl"
-                >
-                  <div className="flex justify-between text-white text-xs mb-2">
-                    <span>
-                      Speed
-                    </span>
-
-                    <span className="font-semibold">
-                      {playbackRate}x
-                    </span>
-                  </div>
-
-                  <input
-                    type="range"
-                    min="0.5"
-                    max="2"
-                    step="0.25"
-                    value={
-                      playbackRate
-                    }
-                    onChange={
-                      handleSpeedChange
-                    }
-                    className="w-full h-[3px] appearance-none accent-white cursor-pointer"
-                  />
-
-                  <div className="flex justify-between text-[10px] text-white/50 mt-2">
-                    <span>
-                      0.5x
-                    </span>
-
-                    <span>
-                      1x
-                    </span>
-
-                    <span>
-                      1.5x
-                    </span>
-
-                    <span>
-                      2x
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* MUTE */}
-            <button
-              onClick={toggleMute} 
-              className="flex items-center gap-2 bg-black/30 backdrop-blur-md border border-white/10 rounded-full px-3 h-10">
-               {isMuted ||
-              volume === 0 ? (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="w-5 h-5"
-                >
-                  <path
-                    d="M11 5 6 9H3v6h3l5 4V5Z"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-
-                  <path
-                    d="m17 9 4 4m0-4-4 4"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              ) : (
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  className="w-5 h-5"
-                >
-                  <path
-                    d="M11 5 6 9H3v6h3l5 4V5Z"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-
-                  <path
-                    d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"
-                    stroke="currentColor"
-                    strokeWidth="1.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              )}
-
-
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={
-                  isMuted
-                    ? 0
-                    : volume
-                }
-                onChange={
-                  handleVolumeChange
-                }
-                className="w-20 h-[3px] appearance-none accent-white cursor-pointer"
+            <View className="w-16 h-16 rounded-full bg-black/40 border border-white/30 items-center justify-center">
+              <Ionicons
+                name={isPlaying ? "pause" : "play"}
+                size={31}
+                color="white"
               />
-          </button>
-            </div>
-          )}
-
-    {isAdvertisement && (
-        <div className="absolute top-4 left-4 z-[130]">
-            <span className="px-3 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-white text-[10px] font-bold tracking-wide">
-                {currentPost?.advertisement_type === "sponsorship"
-                    ? "SPONSORSHIP"
-                    : "ADVERTISEMENT"}
-            </span>
-        </div>
-    )}
-          {/* DESCRIPTION */}
-          
-
-               {isAdvertisement && (
-    <div
-        className={`absolute bottom-16 left-3 right-3 sm:left-5 sm:right-5 z-[80] transition-all duration-300 ${
-            showOverlay
-                ? "opacity-100 translate-y-0"
-                : "opacity-0 translate-y-3 pointer-events-none"
-        }`}
-    >
-        <div className="max-w-2xl mx-auto">
-            <div
-                className="
-                    bg-black/45
-                    backdrop-blur-md
-                    rounded-2xl
-                    border border-white/10
-                    p-4
-                    text-white
-                    max-h-[55vh]
-                    overflow-y-auto
-                    overscroll-contain
-                    scrollbar-thin
-                    scrollbar-thumb-white/30
-                    scrollbar-track-transparent
-                "
-            >
-
-                {/* TYPE */}
-                <div className="flex items-center gap-2 mb-2">
-                    <span className="px-2 py-1 rounded-md bg-white text-black text-[9px] font-bold">
-                        {currentPost?.advertisement_type === "sponsorship"
-                            ? "SPONSOR"
-                            : "AD"}
-                    </span>
-
-                    <span className="text-white/60 text-[10px]">
-                        {currentPost?.advertisement_type === "sponsorship"
-                            ? "Sponsored"
-                            : "Advertisement"}
-                    </span>
-                </div>
-              
-                {/* TITLE */}
-                {currentPost?.title && (
-                    <h2 className="text-base text-sm font-bold break-words [overflow-wrap:anywhere]">
-                        {currentPost.title}
-                    </h2>
-                )}
-
-                {/* DESCRIPTION */}
-                {currentPost?.description && (
-                    <p className="text-xs sm:text-sm text-white/85 mt-1 leading-5 break-words [overflow-wrap:anywhere]">
-                        {currentPost.description}
-                    </p>
-                )}
-
-                {/* LINK */}
-                {currentPost?.link && (
-                    <a
-                        href={currentPost.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="
-                            inline-flex
-                            items-center
-                            gap-2
-                            mt-3
-                            px-4
-                            py-2
-                            rounded-lg
-                            bg-white
-                            text-black
-                            text-xs
-                            font-bold
-                            hover:bg-gray-200
-                            transition
-                        "
-                    >
-                        Visit Link
-
-                        <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            strokeWidth="1.8"
-                            stroke="currentColor"
-                            className="w-4 h-4"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                d="M13.5 4.5H19.5V10.5M19.5 4.5 12 12M19.5 13.5v4.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4.5 18V6a1.5 1.5 0 0 1 1.5-1.5h4.5"
-                            />
-                        </svg>
-                    </a>
-                )}
-
-            </div>
-        </div>
-    </div>
-)} 
-
-
-{!isAdvertisement &&
-  currentPost?.content && (
-    <div
-      className={`absolute bottom-16 left-0 z-[70] transition-all duration-300 ${
-        showOverlay
-          ? "opacity-100 translate-y-0"
-          : "opacity-0 translate-y-3 pointer-events-none"
-      }`}
-    >
-      <div className="max-w-2xl mx-auto">
-        <div className="flex items-start gap-1">
-
-          {/* USER */}
-          <Link
-            to={`/profile/${currentPost?.user?.id}`}
-            className="shrink-0"
-          >
-             <span className={`w-8 h-8 flex items-center justify-center rounded-full bg-blue-700 text-white text-lg font-bold border border-white/20 shadow-lg
-              ${getColor(currentPost.user?.name)}`}>
-              {getInitial(currentPost?.user?.name)}
-              </span>
-          </Link>
-
-          <div className="min-w-0 flex-1">
-
-            {/* USER NAME post */}
-            <div className="flex flex-col">
-            <div className="text-white font-bold text-xs mb-1">
-              {currentPost?.user?.name || "Unknown User"}
-            </div>
-                 
-              </div>
-            {/* CONTENT */}
-            <div
-              className="
-                rounded-xl
-                bg-black/25
-                backdrop-blur-sm
-                px-3
-                py-2
-                max-h-[55vh]
-                overflow-y-auto
-                overscroll-contain
-                scrollbar-thin
-                scrollbar-thumb-white/30
-                scrollbar-track-transparent
-              "
-            >
-              <p className="text-white text-xs leading-5 break-words [overflow-wrap:anywhere]">
-                {showMore ? text : shortText}
-
-                {hasLongText && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-
-                      setShowMore((prev) => !prev);
-
-                      showVideoControls();
-                    }}
-                    className="ml-1 text-white underline font-semibold"
-                  >
-                    {showMore ? "See less" : "See more"}
-                  </button>
-                )}
-              </p>
-            </div>
-
-          </div>
-        </div>
-      </div>
-    </div>
-  )}
-          {/* BOTTOM CONTROLS */}
-          {!isAdvertisement && (
-          <div
-            className={`absolute bottom-2 left-3 right-3 sm:left-5 sm:right-5 z-[100] transition-all duration-300 ${
-              showOverlay
-                ? "opacity-100 translate-y-0"
-                : "opacity-0 translate-y-2 pointer-events-none"
-            }`}
-          >
-            <div className="flex items-center gap-2 text-white text-[11px] mb-1">
-              <span className="min-w-[34px]">
-                {formatTime(
-                  currentTime
-                )}
-              </span>
-
-              <input
-                type="range"
-                min="0"
-                max={duration || 0}
-                step="0.01"
-                value={Math.min(
-                  currentTime,
-                  duration || 0
-                )}
-                onMouseDown={
-                  handleSeekStart
-                }
-                onTouchStart={
-                  handleSeekStart
-                }
-                onChange={
-                  handleSeekChange
-                }
-                onMouseUp={
-                  handleSeekEnd
-                }
-                onTouchEnd={
-                  handleSeekEnd
-                }
-                className="flex-1 h-[3px] appearance-none accent-white cursor-pointer"
-              />
-
-              <span className="min-w-[34px] text-right">
-                {formatTime(
-                  duration
-                )}
-              </span>
-            </div>
-          </div>
-          )}
-
-
-          {/* AUTO NEXT */}
-
-          {notifyNext && (
-            <div className="absolute top-20 left-1/2 -translate-x-1/2 z-[200] bg-black/75 backdrop-blur-xl border border-white/10 text-white px-4 py-3 rounded-xl shadow-xl flex items-center gap-3 text-sm whitespace-nowrap">
-                <span>
-                    Next video in {nextCountdown}s
-                </span>
-
-                <button
-                    onClick={(e) => {
-                        e.stopPropagation();
-                        cancelAutoNext();
-                    }}
-                    className="bg-white/10 hover:bg-white/20 px-3 py-1 rounded-lg text-xs font-semibold"
-                >
-                    Cancel
-                </button>
-            </div>
+            </View>
+          </Pressable>
         )}
-          {/* RIGHT ACTIONS */}
-        {!showCommentPop && (
-          <div className="absolute right-0 bottom-14 z-[100] flex flex-col items-center gap-3">
-            {/* REACTION */}
 
-            <div
-              className="relative"
-              onMouseEnter={() =>
-                setShowReactions(
-                  true
-                )
-              }
-              onMouseLeave={() =>
-                setShowReactions(
-                  false
-                )
-              }
+        {/* ADVERTISEMENT LABEL */}
+        {isAdvertisement && (
+          <View className="absolute top-24 left-4 z-30 bg-black/75 border border-white/20 px-3 py-2 rounded-full">
+            <Text className="text-white text-[10px] font-bold">
+              {currentPost?.advertisement_type === "sponsorship"
+                ? "SPONSORSHIP"
+                : "ADVERTISEMENT"}
+            </Text>
+          </View>
+        )}
+
+        {/* TOP VIDEO SETTINGS */}
+        {!isAdvertisement && showOverlay && videoUrl && (
+          <View className="absolute top-24 right-4 z-30 flex-row items-center">
+            <Pressable
+              onPress={() => setShowSpeed((previous) => !previous)}
+              className="w-10 h-10 rounded-full bg-black/60 items-center justify-center mr-2"
             >
-              {showReactions && (
-                <div
-                  className="absolute right-2 -top-7 bg-white rounded-full shadow-xl px-3 py-2 flex flex-row items-center gap-1 z-20 whitespace-nowrap"
-                  onClick={(e) =>
-                    e.stopPropagation()
-                  }
-                >
-                  {reactionList.map(
-                    (emoji) => (
-                      <button
-                        type="button"
-                        key={emoji}
-                        onClick={(e) => {
-                          e.stopPropagation();
+              <MaterialCommunityIcons
+                name="speedometer"
+                size={22}
+                color="white"
+              />
+            </Pressable>
 
-                          if (
-                            !reactionLoading
-                          ) {
-                            toggleReaction(
-                              emoji
-                            );
-                          }
-                        }}
-                        className="text-xl hover:scale-125 transition"
-                      >
-                        {emoji}
-                      </button>
-                    )
+            <Pressable
+              onPress={toggleMute}
+              className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+            >
+              <Ionicons
+                name={isMuted || volume === 0 ? "volume-mute" : "volume-high"}
+                size={21}
+                color="white"
+              />
+            </Pressable>
+          </View>
+        )}
+
+        {/* SPEED SELECTOR */}
+        <Modal
+          visible={showSpeed}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSpeed(false)}
+        >
+          <Pressable
+            className="flex-1 bg-black/50 justify-center items-center px-8"
+            onPress={() => setShowSpeed(false)}
+          >
+            <View className="w-full bg-neutral-900 border border-white/20 rounded-2xl p-5">
+              <Text className="text-white font-bold text-base mb-4">
+                Playback speed: {playbackRate}x
+              </Text>
+
+              {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
+                <Pressable
+                  key={speed}
+                  onPress={() => {
+                    handleSpeedChange(speed);
+                    setShowSpeed(false);
+                  }}
+                  className="py-3 flex-row justify-between"
+                >
+                  <Text className="text-white">{speed}x</Text>
+                  {playbackRate === speed && (
+                    <Ionicons name="checkmark" color="#60a5fa" size={20} />
                   )}
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Modal>
 
-                  {/* PLUS BUTTON */}
+        {/* ADVERTISEMENT DETAILS */}
+        {isAdvertisement && showOverlay && (
+          <View className="absolute bottom-16 left-3 right-3 z-20">
+            <ScrollView
+              className="max-h-64 bg-black/65 rounded-2xl p-4"
+              nestedScrollEnabled
+            >
+              <Text className="text-white/60 text-[10px] mb-2">
+                {currentPost?.advertisement_type === "sponsorship"
+                  ? "SPONSORED"
+                  : "ADVERTISEMENT"}
+              </Text>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-
-                      setShowReactions(
-                        false
-                      );
-                      setShowEmoji(true);
-                    }}
-                    className="ml-1 w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center justify-center text-xl font-semibold"
-                    title="More emojis"
-                  >
-                    +
-                  </button>
-                </div>
+              {!!currentPost?.title && (
+                <Text className="text-white font-bold text-base">
+                  {currentPost.title}
+                </Text>
               )}
 
-              <div className="text-white text-[10px] text-center mb-1">
-                {total > 0 &&
-                  total}
-              </div>
+              {!!currentPost?.description && (
+                <Text className="text-white/85 text-xs leading-5 mt-2">
+                  {currentPost.description}
+                </Text>
+              )}
 
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-
-                  setShowReactions(
-                    (prev) =>
-                      !prev
-                  );
-
-                  showVideoControls();
-                }}
-                className={`w-8 h-8 rounded-full flex items-center justify-center backdrop-blur-xl border transition ${
-                  myReaction
-                    ? "bg-blue-600 border-blue-400"
-                    : "bg-black/20 text-white border-gray-600"
-                }`}
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                  className="w-4 h-4"
+              {!!currentPost?.link && (
+                <Pressable
+                  onPress={() => Linking.openURL(currentPost.link)}
+                  className="mt-3 bg-white rounded-lg self-start px-4 py-2 flex-row items-center"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6.633 10.25c.806 0 1.533-.446 2.031-1.08a9.041 9.041 0 0 1 2.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 0 0 .322-1.672V2.75a.75.75 0 0 1 .75-.75 2.25 2.25 0 0 1 2.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282m0 0h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 0 1-2.649 7.521c-.388.482-.987.729-1.605.729H13.48c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 0 0-1.423-.23H5.904m10.598-9.75H14.25M5.904 18.5c.083.205.173.405.27.602.197.4-.078.898-.523.898h-.908c-.889 0-1.713-.518-1.972-1.368a12 12 0 0 1-.521-3.507c0-1.553.295-3.036.831-4.398C3.387 9.953 4.167 9.5 5 9.5h1.053c.472 0 .745.556.5.96a8.958 8.958 0 0 0-1.302 4.665c0 1.194.232 2.333.654 3.375Z"
-                  />
-                </svg>
-              </button>
-            </div>
+                  <Text className="text-black font-bold text-xs mr-2">
+                    Visit Link
+                  </Text>
+                  <Ionicons name="open-outline" size={15} color="black" />
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        )}
 
-            {/* COMMENT */}
-
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-
-                handleCommentPop();
-              }}
-              className="w-8 h-8 rounded-full bg-black/20 backdrop-blur-xl border border-gray-600 text-white flex items-center justify-center hover:bg-black/40 transition"
+        {/* NORMAL REEL DESCRIPTION */}
+        {!isAdvertisement && currentPost?.content && showOverlay && (
+          <View className="absolute bottom-16 left-3 right-16 z-20">
+            <Pressable
+              onPress={() => openProfile(currentPost?.user?.id)}
+              className="flex-row items-center mb-2"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="1.5"
-                stroke="currentColor"
-                className="w-4 h-4"
+              <View
+                className={`w-8 h-8 rounded-full items-center justify-center ${getColor(
+                  currentPost?.user?.name
+                )}`}
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"
-                />
-              </svg>
-            </button>
+                <Text className="text-white font-bold">
+                  {getInitial(currentPost?.user?.name)}
+                </Text>
+              </View>
 
-            {/* SHARE */}
+              <Text className="text-white font-bold text-xs ml-2">
+                {currentPost?.user?.name || "Unknown User"}
+              </Text>
+            </Pressable>
 
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-
-                setShares(
-                  (prev) => !prev
-                );
-              }}
-             className="w-8 h-8 rounded-full bg-black/20 backdrop-blur-xl border border-gray-600 text-white flex items-center justify-center hover:bg-black/40 transition"
+            <ScrollView
+              className="max-h-48 bg-black/40 rounded-xl px-3 py-2"
+              nestedScrollEnabled
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="currentColor"
-                className="w-4 h-4"
-              >
-                <path d="M18 8a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 8ZM6 14a3 3 0 1 0 2.83 4H15a1 1 0 0 0 0-2H8.83A3 3 0 0 0 6 14Zm12 2a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 16Z" />
-              </svg>
-            </button>
+              <Text className="text-white text-xs leading-5">
+                {showMore ? text : shortText}
+              </Text>
 
-            <div className="w-8 h-8 rounded-full bg-black/20 backdrop-blur-xl border 
-            border-gray-600 text-white flex items-center justify-center hover:bg-black/40 transition"
-            >
-              <PostOptionsId
-                post={currentPost}
+              {hasLongText && (
+                <Pressable onPress={() => setShowMore((value) => !value)}>
+                  <Text className="text-white underline font-bold text-xs mt-1">
+                    {showMore ? "See less" : "See more"}
+                  </Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* SEEK BAR */}
+        {!isAdvertisement && showOverlay && videoUrl && (
+          <View className="absolute bottom-3 left-4 right-4 z-30">
+            <View className="flex-row items-center">
+              <Text className="text-white text-[10px] mr-2">
+                {formatTime(currentTime)}
+              </Text>
+
+              <Slider
+                style={{ flex: 1, height: 30 }}
+                minimumValue={0}
+                maximumValue={Math.max(duration, 0.1)}
+                value={Math.min(currentTime, duration || 0)}
+                minimumTrackTintColor="#ffffff"
+                maximumTrackTintColor="#777777"
+                thumbTintColor="#ffffff"
+                onSlidingStart={handleSeekStart}
+                onValueChange={handleSeekChange}
+                onSlidingComplete={handleSeekEnd}
               />
-            </div>
-          </div>
+
+              <Text className="text-white text-[10px] ml-2">
+                {formatTime(duration)}
+              </Text>
+            </View>
+
+            {/* VOLUME */}
+            <View className="flex-row items-center mt-1">
+              <Pressable onPress={toggleMute}>
+                <Ionicons
+                  name={isMuted || volume === 0 ? "volume-mute" : "volume-high"}
+                  size={18}
+                  color="white"
+                />
+              </Pressable>
+
+              <Slider
+                style={{ flex: 1, height: 28, marginLeft: 8 }}
+                minimumValue={0}
+                maximumValue={1}
+                step={0.01}
+                value={isMuted ? 0 : volume}
+                minimumTrackTintColor="#ffffff"
+                maximumTrackTintColor="#777777"
+                thumbTintColor="#ffffff"
+                onValueChange={handleVolumeChange}
+              />
+            </View>
+          </View>
+        )}
+
+        {/* AUTO NEXT */}
+        {notifyNext && (
+          <View className="absolute top-36 self-center z-40 bg-black/85 border border-white/20 rounded-xl px-4 py-3 flex-row items-center">
+            <Text className="text-white text-xs mr-3">
+              Next video in {nextCountdown}s
+            </Text>
+
+            <Pressable
+              onPress={cancelAutoNext}
+              className="bg-white/15 px-3 py-2 rounded-lg"
+            >
+              <Text className="text-white text-xs font-bold">Cancel</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* RIGHT ACTIONS */}
+        {!showCommentPop && (
+          <View className="absolute right-3 bottom-28 z-30 items-center">
+            <Text className="text-white text-[10px] mb-1">
+              {total > 0 ? total : ""}
+            </Text>
+
+            <Pressable
+              onPress={() => setShowReactions((previous) => !previous)}
+              className={`w-10 h-10 rounded-full items-center justify-center border border-white/30 ${
+                myReaction ? "bg-blue-600" : "bg-black/50"
+              }`}
+            >
+              <Ionicons name="thumbs-up-outline" size={20} color="white" />
+            </Pressable>
+
+            {showReactions && (
+              <View className="absolute bottom-12 right-0">
+                {renderReactionPicker()}
+              </View>
             )}
 
-        </div>
-      </div>
+            <Pressable
+              onPress={handleCommentPop}
+              className="w-10 h-10 rounded-full bg-black/50 border border-white/30 items-center justify-center mt-4"
+            >
+              <Ionicons
+                name="chatbubble-outline"
+                size={20}
+                color="white"
+              />
+            </Pressable>
+
+            <Pressable
+              onPress={() => setShares(true)}
+              className="w-10 h-10 rounded-full bg-black/50 border border-white/30 items-center justify-center mt-4"
+            >
+              <Ionicons
+                name="share-social-outline"
+                size={20}
+                color="white"
+              />
+            </Pressable>
+
+            <View className="w-10 h-10 rounded-full bg-black/50 border border-white/30 items-center justify-center mt-4">
+              <PostOptionsId post={currentPost} chats={chats} />
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* COMMENT PANEL */}
+      <Modal
+        visible={showCommentPop}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setShowCommentPop(false)}
+      >
+        <View className="flex-1 bg-white">
+          {renderCommentScreen()}
+        </View>
+      </Modal>
 
       {/* RESET POPUP */}
+      <Modal
+        visible={showResetPopup}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowResetPopup(false)}
+      >
+        <View className="flex-1 bg-black/75 items-center justify-center px-5">
+          <View className="w-full max-w-sm bg-neutral-900 border border-white/10 rounded-2xl p-6 items-center">
+            <View className="w-14 h-14 rounded-full bg-white/10 items-center justify-center mb-4">
+              <Ionicons name="refresh" size={30} color="white" />
+            </View>
 
-      {showResetPopup && (
-        <div className="fixed inset-0 z-[500] bg-black/70 backdrop-blur-sm flex items-center justify-center px-5">
-          <div className="w-full max-w-sm bg-neutral-900 border border-white/10 rounded-2xl p-6 text-center shadow-2xl">
-            <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center mx-auto mb-4">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-                strokeWidth="1.5"
-                stroke="currentColor"
-                className="w-7 h-7 text-white"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.992 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M5.982 4.356a8.25 8.25 0 0 1 13.803 3.7l.217.647"
-                />
-              </svg>
-            </div>
-
-            <h2 className="text-white text-lg font-bold">
+            <Text className="text-white text-lg font-bold">
               No more videos
-            </h2>
+            </Text>
 
-            <p className="text-white/60 text-sm mt-2">
-              You have viewed all
-              available videos.
-              Reset your viewed
-              videos to watch them
-              again.
-            </p>
+            <Text className="text-white/60 text-sm text-center mt-2 leading-5">
+              You have viewed all available videos. Reset your viewed videos to watch them again.
+            </Text>
 
-            <button
-              onClick={
-                resetViewedVideos
-              }
-              disabled={
-                resettingVideos
-              }
-              className="mt-6 w-full py-3 rounded-xl bg-white text-black font-semibold text-sm hover:bg-gray-200 transition disabled:opacity-50"
+            <Pressable
+              onPress={resetViewedVideos}
+              disabled={resettingVideos}
+              className="mt-6 w-full py-3 rounded-xl bg-white items-center"
             >
-              {resettingVideos
-                ? "Reloading"
-                : "Reset & Watch Again"}
-            </button>
-
-            <button
-              onClick={() =>
-                setShowResetPopup(
-                  false
-                )
-              }
-              className="mt-3 w-full py-2.5 rounded-xl bg-white/10 text-white text-sm hover:bg-white/15 transition"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* COMMENT POPUP */}
-{/* COMMENT POPUP */}
-
-{showCommentPop && (
-  <>
-    {/* LARGE SCREEN - RIGHT SIDE */}
-
-    <div
-      className="
-        hidden lg:flex
-        fixed
-        top-0
-        right-0
-        bottom-0
-        z-[999]
-        w-[400px]
-        xl:w-[450px]
-        flex-col
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        border-l
-        border-white/10
-        shadow-2xl
-        overflow-hidden
-      "
-    >
-      {commentScreen}
-    </div>
-
-
-    {/* MOBILE - FIXED POPUP */}
-
-    <div
-      className="
-        lg:hidden
-        fixed
-        inset-0
-        px-2
-        bg-black/70
-        backdrop-blur-sm
-        flex
-        items-center
-        justify-center
-        z-[999]
-      "
-    >
-      <div
-        className="
-          rounded-xl
-          w-full
-          max-w-xl
-          h-[90vh]
-          flex
-          flex-col
-          shadow-2xl
-          overflow-hidden
-          bg-[var(--bg-color)]
-          text-[var(--text-color)]
-        "
-      >
-        {commentScreen}
-      </div>
-    </div>
-  </>
-)}
-      {/* SHARE POPUP */}
-{shares && (
-  <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-sm
-        relative
-        shadow-2xl
-        border
-        border-gray-200/20
-      "
-    >
-
-      {/* ========================================================= */}
-      {/* CLOSE                                                     */}
-      {/* ========================================================= */}
-
-      <button
-        type="button"
-        onClick={() => setShares(false)}
-        className="
-          absolute
-          right-3
-          top-3
-          w-8
-          h-8
-          rounded-full
-          bg-gray-800
-          text-white
-          flex
-          items-center
-          justify-center
-          hover:bg-red-500
-          transition
-        "
-      >
-        <X size={17} />
-      </button>
-
-      {/* ========================================================= */}
-      {/* TITLE                                                     */}
-      {/* ========================================================= */}
-
-      <div className="text-center mb-5">
-        <h2 className="text-lg font-bold">
-          Share
-        </h2>
-
-        <p className="text-xs opacity-60 mt-1">
-          Choose how you want to share this
-        </p>
-      </div>
-
-      {/* ========================================================= */}
-      {/* CHAT LIST                                                  */}
-      {/* ========================================================= */}
-
-      <button
-        type="button"
-        onClick={() => {
-          setMessageOpenShare(true);
-          setShares(false);
-        }}
-        className="
-          w-full
-          flex
-          items-center
-          gap-3
-          p-3
-          rounded-xl
-          border
-          border-gray-200/20
-          hover:bg-blue-50
-          hover:text-blue-600
-          transition
-          mb-4
-        "
-      >
-        <div
-          className="
-            w-11
-            h-11
-            rounded-full
-            bg-blue-100
-            text-blue-600
-            flex
-            items-center
-            justify-center
-          "
-        >
-          <MessageCircle size={23} />
-        </div>
-
-        <div className="flex-1 text-left">
-          <div className="font-semibold text-sm">
-            Chat List
-          </div>
-
-          <div className="text-xs opacity-60">
-            Share with your chats
-          </div>
-        </div>
-      </button>
-
-      {/* ========================================================= */}
-      {/* SOCIAL SHARE                                               */}
-      {/* ========================================================= */}
-
-      <div className="border-t border-gray-200/20 pt-4">
-
-        <div className="
-          grid
-          grid-cols-4
-          gap-2
-          text-center
-        ">
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("facebook")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-600
-              transition
-            "
-          >
-            <FaFacebook size={25} />
-
-            <span className="text-[11px]">
-              Facebook
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("whatsapp")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-green-50
-              hover:text-green-500
-              transition
-            "
-          >
-            <FaWhatsapp size={25} />
-
-            <span className="text-[11px]">
-              WhatsApp
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("twitter")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-sky-50
-              hover:text-sky-500
-              transition
-            "
-          >
-            <FaTwitter size={25} />
-
-            <span className="text-[11px]">
-              Twitter
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("telegram")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-400
-              transition
-            "
-          >
-            <FaTelegram size={25} />
-
-            <span className="text-[11px]">
-              Telegram
-            </span>
-          </button>
-
-        </div>
-      </div>
-    </div>
-  </div>
-)}
-
-
-{/* ============================================================= */}
-{/* SHARE TO CHAT MODAL                                           */}
-{/* ============================================================= */}
-
-{messageOpenShare && (
-  <div className="
-    fixed
-    inset-0
-    bg-black/70
-    z-[60]
-    flex
-    items-center
-    justify-center
-    p-4
-  ">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-md
-        max-h-[85vh]
-        overflow-hidden
-        shadow-2xl
-        border
-        border-gray-200/20
-        flex
-        flex-col
-      "
-    >
-
-      {/* ======================================================= */}
-      {/* HEADER                                                   */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-4
-      ">
-        <div>
-          <h2 className="font-bold text-lg">
-            Share to chat
-          </h2>
-
-          <p className="text-xs opacity-60 mt-1">
-            Select one or more chats
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMessageOpenShare(false);
-            setSelectedChats([]);
-          }}
-          className="
-            w-8
-            h-8
-            rounded-full
-            bg-gray-800
-            text-white
-            flex
-            items-center
-            justify-center
-            hover:bg-red-500
-            transition
-          "
-        >
-          <X size={17} />
-        </button>
-      </div>
-
-      {/* ======================================================= */}
-      {/* SELECTED COUNT                                          */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-3
-      ">
-        <span className="text-xs opacity-60">
-          {selectedChats.length === 0
-            ? "No chat selected"
-            : `${selectedChats.length} chat${
-                selectedChats.length > 1
-                  ? "s"
-                  : ""
-              } selected`}
-        </span>
-
-        {selectedChats.length > 0 && (
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedChats([])
-            }
-            className="
-              text-xs
-              text-red-500
-              hover:text-red-600
-            "
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* CHAT LIST                                               */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex-1
-        overflow-y-auto
-        space-y-2
-        pr-1
-        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-      ">
-        {chats.map((chat) => {
-
-          const isSelected =
-            selectedChats.includes(
-              chat.id
-            );
-
-          const chatUser =
-            chat.other_user ||
-            chat.other ||
-            chat.teacher ||
-            chat.student;
-
-          const firstName =
-            chatUser?.first_name || "";
-
-          const lastName =
-            chatUser?.last_name || "";
-
-          const fullName =
-            `${firstName} ${lastName}`
-              .trim() ||
-            chatUser?.name ||
-            chat.name ||
-            "Unknown User";
-
-          const avatar =
-            chatUser?.profile_image ||
-            chatUser?.profile_picture ||
-            chatUser?.avatar ||
-            chat.image ||
-            null;
-
-          return (
-            <button
-              type="button"
-              key={chat.id}
-              onClick={() => {
-                setSelectedChats((prev) =>
-                  prev.includes(chat.id)
-                    ? prev.filter(
-                        (id) =>
-                          id !== chat.id
-                      )
-                    : [
-                        ...prev,
-                        chat.id,
-                      ]
-                );
-              }}
-              className={`
-                w-full
-                flex
-                items-center
-                gap-3
-                p-3
-                rounded-xl
-                border
-                text-left
-                transition-all
-                duration-200
-                ${
-                  isSelected
-                    ? `
-                      bg-blue-50
-                      dark:bg-blue-900/20
-                      border-blue-500
-                      shadow-sm
-                    `
-                    : `
-                      border-gray-200/20
-                      hover:bg-gray-100/10
-                      hover:border-gray-300
-                    `
-                }
-              `}
-            >
-
-              {/* ================================================= */}
-              {/* AVATAR                                             */}
-              {/* ================================================= */}
-
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt={fullName}
-                  className="
-                    w-11
-                    h-11
-                    rounded-full
-                    object-cover
-                    flex-shrink-0
-                  "
-                />
+              {resettingVideos ? (
+                <ActivityIndicator color="black" />
               ) : (
-                <div className="
-                  w-11
-                  h-11
-                  rounded-full
-                  bg-blue-500
-                  text-white
-                  flex
-                  items-center
-                  justify-center
-                  font-bold
-                  flex-shrink-0
-                ">
-                  {fullName
-                    .charAt(0)
-                    .toUpperCase()}
-                </div>
+                <Text className="text-black font-bold">
+                  Reset & Watch Again
+                </Text>
               )}
+            </Pressable>
 
-              {/* ================================================= */}
-              {/* NAME                                               */}
-              {/* ================================================= */}
-
-              <div className="flex-1 min-w-0">
-
-                <div
-                  className={`
-                    font-medium
-                    text-sm
-                    truncate
-                    ${
-                      isSelected
-                        ? "text-blue-600"
-                        : ""
-                    }
-                  `}
-                >
-                  {fullName}
-                </div>
-
-                <div className="text-[11px] opacity-50 mt-0.5">
-                  {chat.type === "group"
-                    ? "Group"
-                    : "Chat"}
-                </div>
-
-              </div>
-
-              {/* ================================================= */}
-              {/* SELECT ICON                                       */}
-              {/* ================================================= */}
-
-              <div
-                className={`
-                  w-7
-                  h-7
-                  rounded-full
-                  flex
-                  items-center
-                  justify-center
-                  flex-shrink-0
-                  transition-all
-                  ${
-                    isSelected
-                      ? `
-                        bg-blue-600
-                        text-white
-                      `
-                      : `
-                        border-2
-                        border-gray-300
-                        text-transparent
-                      `
-                  }
-                `}
-              >
-                <Check
-                  size={16}
-                  strokeWidth={3}
-                />
-              </div>
-
-            </button>
-          );
-        })}
-
-        {/* ===================================================== */}
-        {/* EMPTY CHAT LIST                                       */}
-        {/* ===================================================== */}
-
-        {chats.length === 0 && (
-          <div className="
-            py-10
-            text-center
-            opacity-50
-          ">
-            <MessageCircle
-              size={35}
-              className="mx-auto mb-2"
-            />
-
-            <p className="text-sm">
-              No chats available
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* SEND                                                     */}
-      {/* ======================================================= */}
-
-      <button
-        type="button"
-        disabled={
-          sending ||
-          selectedChats.length === 0
-        }
-        onClick={async () => {
-          try {
-            setSending(true);
-
-            for (
-              const chatId of selectedChats
-            ) {
-              await shareToChat(chatId);
-            }
-
-            setSelectedChats([]);
-            setMessageOpenShare(false);
-
-          } finally {
-            setSending(false);
-          }
-        }}
-        className={`
-          mt-4
-          w-full
-          rounded-xl
-          py-3
-          flex
-          items-center
-          justify-center
-          gap-2
-          font-medium
-          transition
-          ${
-            sending ||
-            selectedChats.length === 0
-              ? `
-                bg-gray-400
-                cursor-not-allowed
-                text-white
-              `
-              : `
-                bg-blue-600
-                hover:bg-blue-700
-                text-white
-              `
-          }
-        `}
-      >
-        {sending ? (
-          <>
-            <svg
-              className="
-                animate-spin
-                h-5
-                w-5
-              "
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
+            <Pressable
+              onPress={() => setShowResetPopup(false)}
+              className="mt-3 w-full py-3 rounded-xl bg-white/10 items-center"
             >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
+              <Text className="text-white">Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
 
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-              />
-            </svg>
+      {/* SHARE OPTIONS */}
+      <Modal
+        visible={shares}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShares(false)}
+      >
+        <Pressable
+          onPress={() => setShares(false)}
+          className="flex-1 bg-black/70 justify-center px-5"
+        >
+          <Pressable
+            onPress={() => {}}
+            className="bg-white rounded-2xl p-5"
+          >
+            <View className="flex-row justify-between items-center">
+              <Text className="text-gray-900 text-lg font-bold">
+                Share
+              </Text>
 
-            Sending...
-          </>
-        ) : (
-          <>
-            <Send size={18} />
+              <Pressable onPress={() => setShares(false)}>
+                <Ionicons name="close" size={23} color="#374151" />
+              </Pressable>
+            </View>
 
-            Send
-            {selectedChats.length > 0 &&
-              ` (${selectedChats.length})`}
-          </>
-        )}
-      </button>
+            <Text className="text-gray-500 text-xs mt-1 mb-5">
+              Choose how you want to share this
+            </Text>
 
-      {/* ======================================================= */}
-      {/* CANCEL                                                   */}
-      {/* ======================================================= */}
+            <Pressable
+              onPress={() => {
+                setMessageOpenShare(true);
+                setShares(false);
+              }}
+              className="flex-row items-center p-3 rounded-xl border border-gray-200"
+            >
+              <View className="w-11 h-11 rounded-full bg-blue-100 items-center justify-center">
+                <Ionicons name="chatbubbles" size={23} color="#2563eb" />
+              </View>
 
-      <button
-        type="button"
-        onClick={() => {
+              <View className="ml-3">
+                <Text className="font-semibold text-gray-900">
+                  Chat List
+                </Text>
+                <Text className="text-gray-500 text-xs">
+                  Share with your chats
+                </Text>
+              </View>
+            </Pressable>
+
+            <View className="border-t border-gray-200 mt-5 pt-4">
+              <View className="flex-row justify-around">
+                {[
+                  { name: "facebook", label: "Facebook", color: "#1877F2", icon: "facebook" },
+                  { name: "whatsapp", label: "WhatsApp", color: "#25D366", icon: "whatsapp" },
+                  { name: "twitter", label: "Twitter", color: "#1DA1F2", icon: "twitter" },
+                  { name: "telegram", label: "Telegram", color: "#229ED9", icon: "telegram" },
+                ].map((item) => (
+                  <Pressable
+                    key={item.name}
+                    onPress={() => handleShare(item.name)}
+                    className="items-center"
+                  >
+                    <FontAwesome
+                      name={item.icon}
+                      size={27}
+                      color={item.color}
+                    />
+                    <Text className="text-gray-600 text-[10px] mt-2">
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* SHARE TO CHAT */}
+      <Modal
+        visible={messageOpenShare}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
           setMessageOpenShare(false);
           setSelectedChats([]);
         }}
-        disabled={sending}
-        className="
-          mt-2
-          w-full
-          rounded-xl
-          py-2.5
-          bg-gray-200
-          text-gray-700
-          hover:bg-gray-300
-          transition
-        "
       >
-        Cancel
-      </button>
+        <View className="flex-1 bg-black/70 justify-center px-4 py-8">
+          <View className="bg-white rounded-2xl p-5 flex-1 max-h-[85%]">
+            <View className="flex-row items-center justify-between mb-4">
+              <View>
+                <Text className="text-gray-900 font-bold text-lg">
+                  Share to chat
+                </Text>
+                <Text className="text-gray-500 text-xs mt-1">
+                  Select one or more chats
+                </Text>
+              </View>
 
-    </div>
-  </div>
-)}
+              <Pressable
+                onPress={() => {
+                  setMessageOpenShare(false);
+                  setSelectedChats([]);
+                }}
+                className="w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
+              >
+                <Ionicons name="close" size={21} color="#374151" />
+              </Pressable>
+            </View>
 
-      {/* USERS POPUP */}
+            <View className="flex-row items-center justify-between mb-3">
+              <Text className="text-gray-500 text-xs">
+                {selectedChats.length === 0
+                  ? "No chat selected"
+                  : `${selectedChats.length} chat${selectedChats.length > 1 ? "s" : ""} selected`}
+              </Text>
 
-      {showUsersPopup && (
-        <div className="fixed inset-0 bg-black/60 z-[700] flex items-center justify-center px-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm p-5 max-h-[80vh] overflow-y-auto">
-            <h3 className="font-bold text-lg mb-4">
-              Likes
-            </h3>
+              {selectedChats.length > 0 && (
+                <Pressable onPress={() => setSelectedChats([])}>
+                  <Text className="text-red-500 text-xs font-semibold">
+                    Clear
+                  </Text>
+                </Pressable>
+              )}
+            </View>
 
-            {usersPreview.map(
-              (u) => (
-                <div
-                  key={u.id}
-                  className="py-2"
-                >
-                  <Link
-                    to={`/profile/${u.id}`}
-                    className="text-sm hover:text-blue-600"
+            <FlatList
+              data={chats}
+              keyExtractor={(chat) => String(chat.id)}
+              renderItem={({ item }) => {
+                const selected = selectedChats.includes(item.id);
+                const { fullName, avatar } = getChatDetails(item);
+
+                return (
+                  <Pressable
+                    onPress={() => toggleSelectedChat(item.id)}
+                    className={`flex-row items-center p-3 rounded-xl border mb-2 ${
+                      selected
+                        ? "bg-blue-50 border-blue-500"
+                        : "border-gray-200"
+                    }`}
                   >
-                    {u.id ===
-                    currentUser?.id
-                      ? "You"
-                      : u.name}
-                  </Link>
-                </div>
-              )
-            )}
+                    {avatar ? (
+                      <Image
+                        source={{ uri: getMediaUrl(avatar) }}
+                        className="w-11 h-11 rounded-full"
+                      />
+                    ) : (
+                      <View className="w-11 h-11 rounded-full bg-blue-500 items-center justify-center">
+                        <Text className="text-white font-bold">
+                          {getInitial(fullName)}
+                        </Text>
+                      </View>
+                    )}
 
-            <button
-              className="mt-4 w-full bg-gray-100 rounded-xl py-3 text-sm font-semibold"
-              onClick={() =>
-                setShowUsersPopup(
-                  false
-                )
+                    <View className="flex-1 ml-3">
+                      <Text
+                        numberOfLines={1}
+                        className={`font-medium text-sm ${
+                          selected ? "text-blue-700" : "text-gray-900"
+                        }`}
+                      >
+                        {fullName}
+                      </Text>
+
+                      <Text className="text-gray-500 text-[11px] mt-1">
+                        {item.type === "group" ? "Group" : "Chat"}
+                      </Text>
+                    </View>
+
+                    <View
+                      className={`w-7 h-7 rounded-full items-center justify-center ${
+                        selected ? "bg-blue-600" : "border-2 border-gray-300"
+                      }`}
+                    >
+                      {selected && (
+                        <Ionicons name="checkmark" size={17} color="white" />
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              }}
+              ListEmptyComponent={
+                <View className="items-center py-10">
+                  <Ionicons
+                    name="chatbubbles-outline"
+                    size={35}
+                    color="#9ca3af"
+                  />
+                  <Text className="text-gray-500 text-sm mt-2">
+                    No chats available
+                  </Text>
+                </View>
               }
+            />
+
+            <Pressable
+              disabled={sending || selectedChats.length === 0}
+              onPress={sendToSelectedChats}
+              className={`mt-4 w-full rounded-xl py-3 flex-row items-center justify-center ${
+                sending || selectedChats.length === 0
+                  ? "bg-gray-400"
+                  : "bg-blue-600"
+              }`}
             >
-              Close
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+              {sending ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <>
+                  <Ionicons name="send" size={17} color="white" />
+                  <Text className="text-white font-semibold ml-2">
+                    Send ({selectedChats.length})
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setMessageOpenShare(false);
+                setSelectedChats([]);
+              }}
+              disabled={sending}
+              className="mt-2 w-full rounded-xl py-3 bg-gray-100 items-center"
+            >
+              <Text className="text-gray-700 font-semibold">Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* LIKES / REACTED USERS */}
+      <Modal
+        visible={showUsersPopup}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowUsersPopup(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-center px-5">
+          <View className="bg-white rounded-2xl p-5 max-h-[75%]">
+            <Text className="font-bold text-lg text-gray-900 mb-4">
+              Likes
+            </Text>
+
+            <ScrollView>
+              {usersPreview.map((user) => (
+                <Pressable
+                  key={user.id}
+                  onPress={() => {
+                    setShowUsersPopup(false);
+                    openProfile(user.id);
+                  }}
+                  className="py-3 border-b border-gray-100"
+                >
+                  <Text className="text-gray-800 text-sm">
+                    {user.id === currentUser?.id ? "You" : user.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Pressable
+              onPress={() => setShowUsersPopup(false)}
+              className="mt-4 w-full bg-gray-100 rounded-xl py-3 items-center"
+            >
+              <Text className="text-gray-800 font-semibold">Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

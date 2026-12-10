@@ -1,406 +1,513 @@
-import { useEffect, useState } from "react";
+
+import React, { useState } from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    Modal,
+    ActivityIndicator,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
+
 import api from "../../Api/axios";
-import toast from "react-hot-toast";
-import { Lock } from "lucide-react";
-import { Link } from "react-router-dom";
 
 export default function ProposalModal({
-
     proposal,
     onClose,
-    setProposals, badges, setBadges
+    setProposals,
+    badges,
+    setBadges,
 }) {
+    const navigation = useNavigation();
 
     const [loadingId, setLoadingId] = useState(null);
     const [loadingUnlock, setLoadingUnlock] = useState(false);
     const [showUnlockModal, setShowUnlockModal] = useState(false);
     const [adsWatched, setAdsWatched] = useState(0);
-    
 
+    const badgeTotal = Number(badges?.total || 0);
 
+    const student = proposal?.student || {};
+    const firstName = student.first_name || "";
 
-
-    const sendRequest = async (proposalId) => {
-
-    if(loadingId!==null) return;
-    setLoadingId(proposalId);
-    try{
-        const res = await api.post(
-            `/api/teacher-request/${proposalId}`
-        );
-        setBadges({
-            total:res.data.balance
-        });
-
-        toast.success(res.data.message);
-        setProposals(prev =>
-            prev.filter(item => item.id !== proposalId)
-        );
-    }
-    catch(err){
-        if(err.response?.status===403){
-            setShowUnlockModal(true);
+    // Currency symbol
+    const currencySymbol = (currency) => {
+        switch (currency) {
+            case "NGN":
+                return "₦";
+            case "USD":
+                return "$";
+            case "EUR":
+                return "€";
+            default:
+                return currency || "";
         }
-        else{
-            toast.error(
-                err.response?.data?.message ||
-                "Unable to send request.");
-        }
-    }
-    finally{
-        setLoadingId(null);
-    }
-
     };
 
+    // Avatar colors
+    const colors = [
+        "bg-red-500",
+        "bg-blue-500",
+        "bg-green-500",
+        "bg-purple-500",
+        "bg-pink-500",
+        "bg-yellow-500",
+        "bg-orange-500",
+        "bg-indigo-500",
+        "bg-teal-500",
+        "bg-cyan-500",
+        "bg-emerald-500",
+        "bg-lime-500",
+        "bg-amber-500",
+        "bg-rose-500",
+        "bg-fuchsia-500",
+        "bg-violet-500",
+        "bg-sky-500",
+        "bg-slate-500",
+        "bg-gray-500",
+        "bg-zinc-500",
+        "bg-stone-500",
+        "bg-neutral-500",
+        "bg-red-600",
+        "bg-blue-600",
+    ];
 
-    const handleWatchAd = async () => {
-    if(adsWatched>=6) return;
-    try{
-        const res = await api.post(
-            "/api/watch-ad"
-        );
-        setBadges({
-            total:res.data.total
-        });
-        setAdsWatched(prev=>prev+1);
-    }
-    catch(err){
-        console.log(err);
-    }
+    const getColor = (name = "") => {
+        if (!name) return "bg-gray-500";
+
+        return colors[name.charCodeAt(0) % colors.length];
     };
 
+    const getInitial = (name) => {
+        if (!name) return "?";
 
-    const handleUnlock = async (proposalId) => {
-    
-    if(badges.total<20) return;
-    setLoadingUnlock(true);
-    try{
-
-        await sendRequest(
-            proposalId
-        );
-        onClose()
-        setShowUnlockModal(false);
-    }
-    finally{
-        setLoadingUnlock(false);
-    }
-
+        return name.charAt(0).toUpperCase();
     };
 
     const isProposalSent =
-    proposal.request?.status === "pending" ||
-    proposal.request?.status === "accepted";
+        proposal?.request?.status === "pending" ||
+        proposal?.request?.status === "accepted";
 
-    const currencySymbol = (currency) => {
+    // Send proposal request
+    const sendRequest = async (proposalId) => {
+        if (loadingId !== null) return false;
 
-    switch(currency){
+        setLoadingId(proposalId);
 
-        case "NGN":
-            return "₦";
+        try {
+            const res = await api.post(
+                `/api/teacher-request/${proposalId}`
+            );
 
-        case "USD":
-            return "$";
+            setBadges({
+                total: res.data.balance,
+            });
 
-        case "EUR":
-            return "€";
+            setProposals((prev) =>
+                prev.filter((item) => item.id !== proposalId)
+            );
 
-        default:
-            return currency;
-    }
+            return true;
+        } catch (error) {
+            if (error.response?.status === 403) {
+                setShowUnlockModal(true);
+            } else {
+                console.error(error);
+            }
 
+            return false;
+        } finally {
+            setLoadingId(null);
+        }
+    };
+
+    // Watch advertisement
+    const handleWatchAd = async () => {
+        if (adsWatched >= 6) return;
+
+        try {
+            const res = await api.post("/api/watch-ad");
+
+            if (res.data.total !== undefined) {
+                setBadges({
+                    total: res.data.total,
+                });
+            }
+
+            setAdsWatched((prev) => prev + 1);
+        } catch (error) {
+            console.error(error);
+        }
+    };
+
+    // Unlock proposal
+    const handleUnlock = async () => {
+        if (badgeTotal < 20 || loadingUnlock) return;
+
+        setLoadingUnlock(true);
+
+        try {
+            const success = await sendRequest(proposal.id);
+
+            if (success) {
+                setShowUnlockModal(false);
+                onClose();
+            }
+        } finally {
+            setLoadingUnlock(false);
+        }
+    };
+
+    const openContact = () => {
+        setShowUnlockModal(false);
+        onClose();
+        navigation.navigate("ContactUs");
+    };
+
+    return (
+        <>
+            {/* MAIN PROPOSAL MODAL */}
+            <Modal
+                visible={!!proposal}
+                transparent
+                animationType="slide"
+                onRequestClose={onClose}
+            >
+                <View className="flex-1 bg-black/60 justify-center">
+
+                    <View className="flex-1 bg-white dark:bg-gray-950 mt-8 rounded-t-3xl overflow-hidden">
+
+                        {/* HEADER */}
+                        <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
+
+                            <Text className="text-xl font-bold text-black dark:text-white">
+                                Proposal Details
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={onClose}
+                                className="p-2 rounded-full bg-gray-100 dark:bg-gray-800"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={24}
+                                    color="#888888"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                            contentContainerStyle={{
+                                padding: 20,
+                                paddingBottom: 40,
+                            }}
+                        >
+
+                            {/* STUDENT PROFILE */}
+                            <View className="flex-row items-center gap-4">
+
+                                <View
+                                    className={`w-24 h-24 rounded-full border-4 border-gray-900 items-center justify-center ${getColor(
+                                        firstName
+                                    )}`}
+                                >
+                                    <Text className="text-4xl font-bold text-white">
+                                        {getInitial(firstName)}
+                                    </Text>
+                                </View>
+
+                                <View className="flex-1">
+
+                                    <Text className="font-bold text-xl text-black dark:text-white">
+                                        {student.first_name || "N/A"}{" "}
+                                        {student.last_name || ""}
+                                    </Text>
+
+                                    <Text className="font-semibold text-sm text-gray-700 dark:text-gray-300 mt-2">
+                                        📍 {student.location || "Location not specified"}
+                                    </Text>
+
+                                    <Text className="font-bold text-base text-black dark:text-white mt-3">
+                                        {proposal.title}
+                                    </Text>
+
+                                    <Text className="text-blue-600 font-semibold text-sm mt-1">
+                                        {proposal.subject}
+                                    </Text>
+
+                                </View>
+
+                            </View>
+
+                            {/* PROPOSAL INFORMATION */}
+                            <View className="mt-7">
+
+                                <View className="flex-row flex-wrap">
+
+                                    <InfoItem
+                                        label="Budget"
+                                        value={`${currencySymbol(
+                                            proposal.currency
+                                        )} ${proposal.price}`}
+                                    />
+
+                                    <InfoItem
+                                        label="Teacher"
+                                        value={proposal.teacher_type}
+                                        capitalize
+                                    />
+
+                                    <InfoItem
+                                        label="Teaching Mode"
+                                        value={proposal.teaching_mode}
+                                        capitalize
+                                    />
+
+                                    {proposal.teaching_mode !== "online" && (
+                                        <InfoItem
+                                            label="Preferred Location"
+                                            value={`📍 ${
+                                                proposal.preferred_location ||
+                                                "Not specified"
+                                            }`}
+                                        />
+                                    )}
+
+                                    <InfoItem
+                                        label="Qualification"
+                                        value={proposal.qualification || "N/A"}
+                                    />
+
+                                    <InfoItem
+                                        label="Teaching Hours"
+                                        value={`${proposal.teaching_hours || 0} Hours`}
+                                    />
+
+                                    <InfoItem
+                                        label="From - To"
+                                        value={`🕒 ${proposal.from_time || "--:--"} - ${
+                                            proposal.to_time || "--:--"
+                                        }`}
+                                    />
+
+                                </View>
+
+                            </View>
+
+                            {/* DESCRIPTION */}
+                            <View className="mt-7">
+
+                                <Text className="font-bold text-lg text-black dark:text-white mb-3">
+                                    Description
+                                </Text>
+
+                                <Text className="text-sm leading-6 text-gray-800 dark:text-gray-300">
+                                    {proposal.description || "No description provided."}
+                                </Text>
+
+                            </View>
+
+                            {/* ACTION BUTTONS */}
+                            <View className="flex-row justify-end gap-3 mt-9">
+
+                                <TouchableOpacity
+                                    onPress={onClose}
+                                    className="px-5 py-3 bg-gray-300 dark:bg-gray-700 rounded-xl"
+                                >
+                                    <Text className="font-bold text-sm text-black dark:text-white">
+                                        Close
+                                    </Text>
+                                </TouchableOpacity>
+
+                                {isProposalSent ? (
+                                    <View className="px-5 py-3 bg-green-600 rounded-xl flex-row items-center">
+                                        <Ionicons
+                                            name="checkmark-circle"
+                                            size={18}
+                                            color="#FFFFFF"
+                                        />
+
+                                        <Text className="font-bold text-sm text-white ml-2">
+                                            Proposal Sent
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <TouchableOpacity
+                                        onPress={() =>
+                                            setShowUnlockModal(true)
+                                        }
+                                        className="px-5 py-3 bg-blue-600 rounded-xl"
+                                    >
+                                        <Text className="font-bold text-sm text-white">
+                                            Send Proposal
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
+
+                            </View>
+
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* UNLOCK MODAL */}
+            <Modal
+                visible={showUnlockModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowUnlockModal(false)}
+            >
+                <View className="flex-1 bg-black/60 justify-center items-center px-5">
+
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-5 w-full max-w-sm relative">
+
+                        {/* CLOSE BUTTON */}
+                        <TouchableOpacity
+                            onPress={() => setShowUnlockModal(false)}
+                            className="absolute right-3 top-3 z-10 p-1"
+                        >
+                            <Ionicons
+                                name="close-circle"
+                                size={30}
+                                color="#777777"
+                            />
+                        </TouchableOpacity>
+
+                        {/* TITLE */}
+                        <View className="flex-row items-center justify-center gap-2 mt-3">
+
+                            <Ionicons
+                                name="lock-closed"
+                                size={22}
+                                color="#EAB308"
+                            />
+
+                            <Text className="font-bold text-lg text-black dark:text-white">
+                                Unlock Student Proposal
+                            </Text>
+
+                        </View>
+
+                        <View className="h-px bg-gray-300 dark:bg-gray-700 mt-4" />
+
+                        {/* WATCH AD */}
+                        <TouchableOpacity
+                            disabled={adsWatched >= 6}
+                            onPress={handleWatchAd}
+                            className={`self-center w-52 py-3 rounded-xl mt-8 ${
+                                adsWatched >= 6
+                                    ? "bg-gray-400"
+                                    : "bg-blue-600"
+                            }`}
+                        >
+                            <Text className="text-white text-xs font-bold text-center">
+                                Watch Ad (+5 badges) ({adsWatched}/6)
+                            </Text>
+                        </TouchableOpacity>
+
+                        {/* REQUIRED BADGES */}
+                        <View className="items-center mt-8 mb-7">
+
+                            <View className="w-12 h-12 rounded-full border-2 border-black dark:border-white items-center justify-center">
+                                <Ionicons
+                                    name="lock-closed"
+                                    size={22}
+                                    color="#EAB308"
+                                />
+                            </View>
+
+                            <Text className="font-bold text-lg text-black dark:text-white mt-3">
+                                Badges Required: 20 🏅
+                            </Text>
+
+                        </View>
+
+                        {/* UNLOCK BUTTON */}
+                        <TouchableOpacity
+                            disabled={badgeTotal < 20 || loadingUnlock}
+                            onPress={handleUnlock}
+                            className={`py-4 rounded-full items-center ${
+                                badgeTotal >= 20
+                                    ? "bg-red-600"
+                                    : "bg-gray-400"
+                            }`}
+                        >
+                            {loadingUnlock ? (
+                                <View className="flex-row items-center gap-2">
+                                    <ActivityIndicator
+                                        color="#FFFFFF"
+                                        size="small"
+                                    />
+
+                                    <Text className="text-white font-bold">
+                                        Sending Proposal
+                                    </Text>
+                                </View>
+                            ) : (
+                                <Text className="text-white font-bold">
+                                    Unlock
+                                </Text>
+                            )}
+                        </TouchableOpacity>
+
+                        {/* LOW BADGE MESSAGE */}
+                        {badgeTotal < 20 && (
+                            <Text className="text-sm text-red-500 text-center font-semibold mt-3">
+                                Your badge balance is low. Watch ads or pass an exam to earn badges.
+                            </Text>
+                        )}
+
+                        {/* BALANCE */}
+                        <View className="items-center mt-5">
+
+                            <Text className="font-bold text-sm text-black dark:text-white">
+                                Balance: {badgeTotal} 🏅
+                            </Text>
+
+                            {badgeTotal < 20 && (
+                                <TouchableOpacity
+                                    onPress={openContact}
+                                    className="mt-3"
+                                >
+                                    <Text className="font-bold text-sm text-blue-700">
+                                        Inquiry for more Badges 🏅
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
+
+                        </View>
+
+                    </View>
+                </View>
+            </Modal>
+        </>
+    );
 }
 
-        
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-    
-        const getColor = (name = "") => {
-        const index = name.charCodeAt(0) % colors.length;
-        return colors[index];
-        };
-    
-        const getInitial = (name) => {
-        if (!name) return "?";
-        return name.charAt(0).toUpperCase();
-        };
-
-
-        
+// Reusable information item
+function InfoItem({ label, value, capitalize = false }) {
     return (
-
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center">
-
-            <div className="bg-white w-full text-black max-w-3xl rounded-xl p-6 max-h-[90vh] 
-            overflow-y-auto scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
-
-                <div className="flex items-center gap-4 mt-6">
-
-                     <div
-                            className={`w-28 h-28 sm:w-36 sm:h-36 rounded-full border-4 border-[#111827] shadow-sm flex items-center justify-center text-white text-5xl sm:text-7xl font-bold ${getColor(
-                            proposal.student.first_name
-                            )}`}
-                        >
-                            {getInitial(proposal.student.first_name)}
-                        </div>
-                    <div>
-
-                        <h3 className="font-bold text-2xl">
-
-                            {proposal.student.first_name}
-                            {" "}
-                            {proposal.student.last_name}
-
-                        </h3>
-                        <h3 className="font-bold text-sm mt-2">
-
-                            {proposal.student.location}
-                        </h3>
-                        <div className="inline-flex items-center mt-2 font-bold text-xl">
-
-                        <h2 className="">{proposal.title} </h2> <span className="mx-2"> • </span> <p className=""> {proposal.subject} </p>
-
-                        </div>
-                        
-
-                    </div>
-
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 mt-6">
-
-                    <div>
-
-                        <strong>Budget</strong>
-
-                        <p>
-
-                    💰 {currencySymbol(proposal.currency)}
-                            {" "}
-                            {proposal.price}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teacher</strong>
-
-                        <p className="capitalise">
-
-                            {proposal.teacher_type}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teaching Mode</strong>
-
-                        <p>
-
-                            {proposal.teaching_mode}
-
-                        </p>
-
-                    </div>
-
-
-
-                        {proposal.teaching_mode !== "online" && (
-                    <div>
-                        <strong>Preferred Location</strong>
-
-                        <span>
-
-                            📍 {proposal.preferred_location}
-
-                        </span>
-                    </div>
-
-                    )}
-
-
-                    <div>
-
-                        <strong>Qualification</strong>
-
-                        <p>
-
-                            {proposal.qualification}
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>Teaching Hours</strong>
-
-                        <p>
-
-                            {proposal.teaching_hours} Hours
-
-                        </p>
-
-                    </div>
-
-                    <div>
-
-                        <strong>From - To</strong>
-                    <div className="flex items-center gap-2 text-black text-sm">
-
-                        <span>🕒</span>
-
-                        <span>
-
-                            {proposal.from_time} - {proposal.to_time}
-
-                        </span>
-
-                    </div>
-                    </div>
-
-                </div>
-
-                <div className="mt-6">
-
-                    <h3 className="font-bold mb-2">
-
-                        Description
-
-                    </h3>
-
-                    <p className="text-sm">
-
-                        {proposal.description}
-
-                    </p>
-
-                </div>
-
-                <div className="flex justify-end mt-8 gap-3">
-
-                    <button
-
-                        onClick={onClose}
-
-                        className="px-3 font-bold py-3 bg-gray-300 rounded-lg text-sm "
-
-                    >
-
-                        Close
-
-                    </button>
-                {isProposalSent ? (
-                <button
-                    disabled
-                    className="w-52 py-3 rounded-full font-bold bg-green-600 text-white cursor-not-allowed"
-                >
-                    ✓ Proposal Sent
-                </button>
-                ) : (
-                    <button
-                   
-                    onClick={() => setShowUnlockModal(true)}
-
-                    className="rounded-xl py-3 px-4 font-semibold text-white bg-blue-600
-                    hover:bg-blue-700 disabled:bg-gray-400 ">
-
-                    Send Proposal
-                    </button>
-            )}
-                </div>
-            </div>
-
-            {showUnlockModal && (
-              <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-                <div className="bg-white text-black rounded-lg p-5 w-80 text-center relative">
-                  <div className="inline-flex items-end gap-2">
-                  <Lock />
-                  <h2 className="font-bold text-sm ">Unlock Student Proposal</h2>
-                  </div>
-                <hr />
-                  <button
-                    disabled={adsWatched >= 6}
-                    onClick={handleWatchAd}
-                    className={`w-44 text-xs py-1 mb-12 border-b-2 mt-10 flex justify-center text-center  rounded-lg  text-white ${
-                      adsWatched >= 6 ? "bg-gray-300" : "bg-blue-600 text-white"
-                    }`}
-                  >
-                    Watch Ad (+5 badges) ({adsWatched}/6)
-                  </button>
-                  <div className="flex flex-col mb-10 gap-2">
-                    <Lock className="lock  p-1 w-8 h-8 mx-auto border-2 border-black rounded-full"/>
-                  <p className="font-bold text-lg ">Badges Required <b>20</b> 🏅</p>
-                  </div>
-                  <button
-                    disabled={badges.total < 20 || loadingUnlock}
-                    onClick={() => handleUnlock(proposal.id)}
-                    className={`w-52  py-3 rounded-full font-bold  text-white ${
-                      badges.total >= 20 ? "bg-red-600" : "bg-gray-400 cursor-not-allowed"
-                    }`}
-                  >
-                    {loadingUnlock ? 
-                    <p className="inline-flex gap-2 items-center">
-                      <span className="animate-spin h-4 w-4 border-2 mx-auto border-white border-t-transparent rounded-full"></span>
-                      Sending Proposal
-                    </p>
-                    : "Unlock"}
-                  </button>
-            
-                  {badges.total < 20 && (
-                    <p className="text-sm text-red-500 mt-2 text-xs font-semibold ">
-                      Your badge is low. Watch ads or pass exam to earn badges.
-                    </p>
-                  )}
-            
-                  <button
-                    onClick={() => setShowUnlockModal(false)}
-                    className="mt-3 top-0 right-2 absolute rounded-full"
-                  >
-                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-12 bg-white text-black text-xs px-2 py-2 font-bold rounded-full hover:text-gray-700 hover:bg-gray-100 bg-gray-200 transition 
-                        w-10  h-10 cursor-pointer">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-                        </svg>
-                  </button>
-                  <div className="flex flex-col mt-4 gap-2 items-center">
-                        <p className="font-bold text-sm">Balance: <b>{badges.total}</b> 🏅</p>
-                         {badges.total < 20 && (
-                              <Link to={'/contact'} className="font-bold text-blue-700 text-sm ">Inquiry for more Badges 🏅</Link>
-                              )}
-                        </div>
-                </div>
-              </div>
-            )}
-        </div>
+        <View className="w-1/2 pr-3 mb-5">
+
+            <Text className="font-bold text-sm text-gray-900 dark:text-gray-200 mb-2">
+                {label}
+            </Text>
+
+            <Text
+                className={`text-sm text-gray-700 dark:text-gray-400 ${
+                    capitalize ? "capitalize" : ""
+                }`}
+            >
+                {value || "N/A"}
+            </Text>
+
+        </View>
     );
-
 }

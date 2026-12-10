@@ -1,61 +1,76 @@
-export async function canvasPreview(
-    image,
-    crop
-) {
-    const canvas =
-        document.createElement("canvas");
 
-    const scaleX =
-        image.naturalWidth /
-        image.width;
+import * as ImageManipulator from "expo-image-manipulator";
 
-    const scaleY =
-        image.naturalHeight /
-        image.height;
+/**
+ * Crop an image using Expo ImageManipulator.
+ *
+ * @param {string} imageUri - Local image URI.
+ * @param {object} crop - Crop coordinates in displayed image pixels.
+ * @param {object} imageSize - Original and displayed image dimensions.
+ * @returns {Promise<object|null>} Cropped image result.
+ */
+export async function canvasPreview(imageUri, crop, imageSize) {
 
-    canvas.width = Math.round(
-        crop.width * scaleX
-    );
+    try {
 
-    canvas.height = Math.round(
-        crop.height * scaleY
-    );
+        if (!imageUri || !crop || !imageSize) {
+            return null;
+        }
 
-    const ctx =
-        canvas.getContext("2d");
+        const scaleX =
+            imageSize.originalWidth / imageSize.displayWidth;
 
-    if (!ctx) {
-        return null;
-    }
+        const scaleY =
+            imageSize.originalHeight / imageSize.displayHeight;
 
-    ctx.imageSmoothingEnabled = true;
-
-    ctx.imageSmoothingQuality =
-        "high";
-
-    ctx.drawImage(
-        image,
-
-        crop.x * scaleX,
-        crop.y * scaleY,
-
-        crop.width * scaleX,
-        crop.height * scaleY,
-
-        0,
-        0,
-
-        crop.width * scaleX,
-        crop.height * scaleY
-    );
-
-    return new Promise((resolve) => {
-
-        canvas.toBlob(
-            (blob) => resolve(blob),
-            "image/jpeg",
-            0.95
+        const originX = Math.max(
+            0,
+            Math.round(crop.x * scaleX)
         );
 
-    });
+        const originY = Math.max(
+            0,
+            Math.round(crop.y * scaleY)
+        );
+
+        const width = Math.min(
+            Math.round(crop.width * scaleX),
+            imageSize.originalWidth - originX
+        );
+
+        const height = Math.min(
+            Math.round(crop.height * scaleY),
+            imageSize.originalHeight - originY
+        );
+
+        if (width <= 0 || height <= 0) {
+            return null;
+        }
+
+        const result = await ImageManipulator.manipulateAsync(
+            imageUri,
+            [
+                {
+                    crop: {
+                        originX,
+                        originY,
+                        width,
+                        height,
+                    },
+                },
+            ],
+            {
+                compress: 0.95,
+                format: ImageManipulator.SaveFormat.JPEG,
+            }
+        );
+
+        return result;
+
+    } catch (error) {
+
+        console.error("Image crop failed:", error);
+
+        return null;
+    }
 }

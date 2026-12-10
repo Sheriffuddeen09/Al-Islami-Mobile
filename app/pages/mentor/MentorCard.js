@@ -1,608 +1,730 @@
-import { useEffect, useState } from "react";
+
+import React, { useState } from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    ScrollView,
+    TouchableOpacity,
+    Modal,
+    ActivityIndicator,
+    Linking,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
+
 import api from "../../Api/axios";
-import { Lock } from "lucide-react";
-import { Link } from "react-router-dom";
 
+export default function MentorCard({
+    filteredCourse = [],
+    loadingId,
+    requestStatus = {},
+    sendLiveRequest,
+    setLoadingId,
+    setNotification,
+    selectedTeacher,
+    setSelectedTeacher,
+    t,
+    notification,
+    setRequestStatus,
+    user,
+    authReady,
+    averageRating = 0,
+    reviewCount = 0,
+    reviewLoading,
+    teacherReviews = [],
+    badges,
+    setBadges,
+}) {
+    const navigation = useNavigation();
 
-export default function MentorCard({filteredCourse, loadingId, requestStatus, sendLiveRequest, setLoadingId, setNotification
-  , selectedTeacher, setSelectedTeacher, t, notification, setRequestStatus, user, authReady,
-  averageRating, reviewCount, reviewLoading, teacherReviews, badges, setBadges }) {
- 
+    const [showUnlockModal, setShowUnlockModal] = useState(false);
+    const [adsWatched, setAdsWatched] = useState(0);
+    const [loadingUnlock, setLoadingUnlock] = useState(false);
 
-  const [showUnlockModal, setShowUnlockModal] = useState(false);
-  const [adsWatched, setAdsWatched] = useState(0);
-  const [loadingUnlock, setLoadingUnlock] = useState(false);
+    const badgeTotal = Number(badges?.total || 0);
 
+    const isOther =
+        t.coursetitle_name?.toLowerCase() === "other";
 
-    const getColor = (name = "") => {
+    const displayTitle = isOther
+        ? "Other"
+        : t.coursetitle_name;
 
-           
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-        return colors[name.length % colors.length];
-
-    };
-
-    const getInitial = (name = "") => {
-
-        return name.charAt(0).toUpperCase();
-
-    };
-
-
- 
-    const isOther = t.coursetitle_name?.toLowerCase() === "other";
-    const displayTitle = isOther ? "Other" : t.coursetitle_name;
     const complimentText = Array.isArray(t.compliment)
-    ? t.compliment.join(" ")
-    : typeof t.compliment === "string"
-    ? t.compliment
-    : "";
+        ? t.compliment.join(" ")
+        : typeof t.compliment === "string"
+        ? t.compliment
+        : "";
 
     const normalizeArray = (value) => {
-      if (Array.isArray(value)) return value;
-      if (typeof value === "string" && value.trim() !== "") return [value];
-      return [];
+        if (Array.isArray(value)) return value;
+
+        if (typeof value === "string" && value.trim()) {
+            return [value];
+        }
+
+        return [];
     };
 
     const specs = normalizeArray(t.specialization);
     const experience = normalizeArray(t.experience);
 
+    const colors = [
+        "bg-red-500",
+        "bg-blue-500",
+        "bg-green-500",
+        "bg-purple-500",
+        "bg-pink-500",
+        "bg-yellow-500",
+        "bg-orange-500",
+        "bg-indigo-500",
+        "bg-teal-500",
+        "bg-cyan-500",
+        "bg-emerald-500",
+        "bg-lime-500",
+        "bg-amber-500",
+        "bg-rose-500",
+        "bg-fuchsia-500",
+        "bg-violet-500",
+        "bg-sky-500",
+        "bg-slate-500",
+        "bg-gray-500",
+        "bg-zinc-500",
+    ];
 
-    
-    
-const handleUnlock = async (teacherId) => {
+    const getColor = (name = "") => {
+        return colors[name.length % colors.length];
+    };
 
-  if (loadingId !== null) return;
-    
-  if (!authReady) return;
-  setLoadingId(teacherId);
+    const getInitial = (name = "") => {
+        return name?.charAt(0).toUpperCase() || "?";
+    };
 
+    const detailsVisible =
+        selectedTeacher?.id === t.id;
 
-  if (badges.total < 20) return;
+    const roundedRating = Math.max(
+        0,
+        Math.min(5, Math.round(Number(averageRating) || 0))
+    );
 
-  setLoadingUnlock(true);
-  try {
-   const res = await sendLiveRequest(teacherId);
-   setRequestStatus((prev) => ({
-    ...prev,
-    [teacherId]: "pending",
-  }));
-    setBadges({ total: res.data.total }); // ✅ updated from backend
-    setShowUnlockModal(false);
-  setNotification({ type: "success", text: "Request sent" });
-      } catch (err) {
-        setNotification({
-          type: "error",
-          text: err.response?.data?.message || "Request failed",
-        });
-      } finally {
-        setLoadingId(null); // ✅ THIS FIXES THE STUCK LOADING
-    setLoadingUnlock(false);
-  }
-};
+    // Send live-class request
+    const handleUnlock = async () => {
+        if (loadingId !== null || loadingUnlock) return;
 
+        if (!authReady) {
+            setNotification({
+                type: "error",
+                text: "Please log in before sending a request.",
+            });
+            return;
+        }
 
+        if (badgeTotal < 20) {
+            setNotification({
+                type: "error",
+                text: "You need at least 20 badges to unlock this teacher.",
+            });
+            return;
+        }
 
-const handleWatchAd = async () => {
-  if (adsWatched >= 6) return;
+        setLoadingId(t.id);
+        setLoadingUnlock(true);
 
-  try {
-    const res = await api.post("/api/student/watch-ad");
+        try {
+            const res = await sendLiveRequest(t.id);
 
-    // backend admin should return new total
-    setBadges({ total: res.data.total });
-    setAdsWatched(prev => prev + 1);
-  } catch (e) {
-    console.error(e);
-  }
-};
+            if (res?.data?.total !== undefined) {
+                setBadges({ total: res.data.total });
+            }
 
+            setRequestStatus((prev) => ({
+                ...prev,
+                [t.id]: "pending",
+            }));
 
+            setShowUnlockModal(false);
+            setSelectedTeacher(null);
 
-  return (
-    <>
-    <div className="p-x4"> 
-      {filteredCourse.length === 0 && (
-  <p className="text-sm text-gray-500 mt-6 text-center">
-    No Teacher Course available
-  </p>
-)}
+            setNotification({
+                type: "success",
+                text: "Request sent successfully.",
+            });
+        } catch (error) {
+            setNotification({
+                type: "error",
+                text:
+                    error.response?.data?.message ||
+                    "Request failed. Please try again.",
+            });
+        } finally {
+            setLoadingId(null);
+            setLoadingUnlock(false);
+        }
+    };
 
-  {/* GRID */}
+    // Watch advertisement to earn badges
+    const handleWatchAd = async () => {
+        if (adsWatched >= 6) return;
 
-    <div className=" relative ">
-   
-         
-        <div
-    key={t.id}
-    className={`bg-white rounded-lg w-64 md:w-60 h-64 overflow-hidden shadow-xl border border-gray-300 group px-4 py-2 transform hover:scale-105 transition duration-300 
-    flex flex-col mx-auto justify-center relative 
-    ${requestStatus[t.id] === "pending" || requestStatus[t.id] === "accepted" ? "hidden" : "block"}`}
-      >
+        try {
+            const res = await api.post("/api/student/watch-ad");
 
-         {t.logo ? (
+            if (res.data.total !== undefined) {
+                setBadges({ total: res.data.total });
+            }
 
-                                <img
-                                    src={t.logo}
-                                    alt="Teacher Logo"
-                                    className="
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        object-cover
-                                        shadow-lg
-                                        mx-auto
-                                    "
-                                />
+            setAdsWatched((prev) => prev + 1);
 
-                            ) : (
+            setNotification({
+                type: "success",
+                text: "Advertisement completed successfully.",
+            });
+        } catch (error) {
+            console.error(error);
 
-                                <div
-                                    className={`
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        flex
-                                        items-center
-                                        justify-center
-                                        text-4xl
-                                        text-white
-                                        mx-auto
-                                        font-bold
-                                        ${getColor(t.first_name)}
-                                    `}
-                                >
+            setNotification({
+                type: "error",
+                text:
+                    error.response?.data?.message ||
+                    "Unable to process advertisement.",
+            });
+        }
+    };
 
+    const openCV = async () => {
+        if (!selectedTeacher?.cv) return;
+
+        try {
+            await Linking.openURL(selectedTeacher.cv);
+        } catch (error) {
+            setNotification({
+                type: "error",
+                text: "Unable to open CV.",
+            });
+        }
+    };
+
+    const closeDetails = () => {
+        setSelectedTeacher(null);
+    };
+
+    return (
+        <View className="w-full">
+
+            {/* TEACHER CARD */}
+            {requestStatus[t.id] !== "pending" &&
+                requestStatus[t.id] !== "accepted" && (
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-md p-4 items-center">
+
+                        {/* Teacher image */}
+                        {t.logo ? (
+                            <Image
+                                source={{ uri: t.logo }}
+                                className="w-24 h-24 rounded-full border-4 border-black"
+                                resizeMode="cover"
+                            />
+                        ) : (
+                            <View
+                                className={`w-24 h-24 rounded-full border-4 border-black items-center justify-center ${getColor(
+                                    t.first_name
+                                )}`}
+                            >
+                                <Text className="text-4xl font-bold text-white">
                                     {getInitial(t.first_name)}
+                                </Text>
+                            </View>
+                        )}
 
-                                </div>
+                        {/* Name and payment */}
+                        {(t.first_name || t.last_name) && (
+                            <Text className="font-bold text-base text-black dark:text-white text-center mt-3">
+                                {t.first_name} {t.last_name?.[0]}.
+                                {" "}• {t.currency} {t.course_payment}
+                            </Text>
+                        )}
 
-                            )}
+                        {/* Course */}
+                        {displayTitle && (
+                            <Text className="text-xs font-bold text-black dark:text-gray-200 text-center mt-2">
+                                📚 {displayTitle}
+                            </Text>
+                        )}
 
-        {(t.first_name || t.last_name) && (
-          <h3 className="font-semibold sm:text-lg text-sm mb-1 text-black text-center">
-            {t.first_name} {t.last_name?.[0]} &bull; {t.currency} {t.course_payment}
-          </h3>
-        )}
+                        {/* Specialization */}
+                        {isOther && specs.length > 0 && (
+                            <Text className="text-xs font-semibold text-black dark:text-gray-300 text-center mt-1">
+                                {specs.map((spec) => `• (${spec})`).join(" ")}
+                            </Text>
+                        )}
 
-        {/* Course Title */}
-        <div className="inline-flex  mx-auto items-center gap-1">
-        {displayTitle && (
-          <p className="text-center font-bold text-black  text-xs">
-            📚 {displayTitle}
-          </p>
-        )}
+                        {/* Experience */}
+                        {experience.length > 0 && (
+                            <Text className="text-xs font-semibold text-black dark:text-gray-300 text-center mt-2">
+                                🧑‍🏫 {experience.join(", ")}
+                            </Text>
+                        )}
 
-        {/* Specializations */}
-        {isOther && specs.length > 0 && (
-          <ul className="text-center font-bold text-black text-xs">
-            {specs.map((spec, idx) => (
-              <li key={idx}>• ( {spec} ) </li>
-            ))}
-          </ul>
-        )}
+                        {/* Compliment */}
+                        {complimentText !== "" && (
+                            <Text className="text-xs font-semibold text-gray-800 dark:text-gray-300 text-center mt-3">
+                                {complimentText.length > 95
+                                    ? `${complimentText.substring(0, 95)}...`
+                                    : complimentText}
+                            </Text>
+                        )}
 
-        {/* Experience */}
-        {experience.length > 0 && (
-          <p className="text-center font-bold text-black text-xs">
-            🧑‍🏫 {experience.join(", ")}
-          </p>
-        )}
+                        {/* Actions */}
+                        <View className="flex-row w-full gap-2 mt-4">
 
-        </div>
+                            <TouchableOpacity
+                                onPress={() => setShowUnlockModal(true)}
+                                className="flex-1 bg-green-600 rounded-xl py-3 items-center"
+                            >
+                                <Text className="text-white text-xs font-bold">
+                                    Send Request
+                                </Text>
+                            </TouchableOpacity>
 
-    
-         {complimentText && (
-            <p className="text-gray-900 mx-auto px-1 font-semibold text-[12px] mb-2 text-center">
-              {complimentText.length > 95
-                ? `${complimentText.substring(0, 95)}`
-                : complimentText}
+                            <TouchableOpacity
+                                onPress={() => setSelectedTeacher(t)}
+                                className="flex-1 bg-blue-600 rounded-xl py-3 items-center"
+                            >
+                                <Text className="text-white text-xs font-bold">
+                                    View Details
+                                </Text>
+                            </TouchableOpacity>
 
-              {complimentText.length > 95 && (
-                <span
-                  oonClick={() => setSelectedTeacher(t)}
-                  className="text-blue-600 cursor-pointer z-50 hover:text-blue-800 ml-1"
-                >
-                  read more
-                </span>
-              )}
-            </p>
-          )}
+                        </View>
+                    </View>
+                )}
 
-             <div className="absolute bg-black bg-opacity-100 flex flex-col h-16 bottom-0 w-full right-0 pb-2 justify-center opacity-0 group-hover:opacity-100 transition-all duration-500">
-      <div className="flex flex-row gap-1 items-center mx-auto justify-center my-3">
-      <div>
-           <button
-        onClick={() => setShowUnlockModal(true)}
-        className="text-white w-32 whitespace-nowrap bg-green-600 rounded-lg px-4 text-xs py-3 hover:bg-green-500">
-        Send Request
-    </button>
-        
-      </div>
-      <div>
-         
-    <button
-             onClick={() => setSelectedTeacher(t)}
-            className="bg-blue-600 cursor-pointer text-white w-24 font-bold text-xs px-2 py-3 rounded-lg text-center hover:bg-blue-700 cursor-pointer"
-          >
-           View Details
-          </button>
-
-
-
-        </div>
-        </div>
-        </div>
-        </div>
-        </div>
-
-
-  {selectedTeacher && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg p-6  overflow-y-auto overflow-x-hidden
-    scrollbar-thin scrollbar-thumb-gray-400 h-full scrollbar-track-gray-100  my-6 max-w-4xl w-full relative">
-            <button
-              onClick={() => setSelectedTeacher(null)}
-              className="absolute top-4 right-5 text-gray-500 hover:text-gray-800 text-lg font-bold"
+            {/* TEACHER DETAILS MODAL */}
+            <Modal
+                visible={!!detailsVisible}
+                transparent
+                animationType="slide"
+                onRequestClose={closeDetails}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
+                <View className="flex-1 bg-black/60 justify-center">
 
-            </button>
+                    <View className="flex-1 bg-white dark:bg-gray-950 mt-10 rounded-t-3xl overflow-hidden">
 
-            <h1 className="text-2xl text-center py-3 font-bold mb-3 text-black">
-              Teacher Details
-            </h1>
-             {selectedTeacher.logo ? (
+                        {/* Header */}
+                        <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200 dark:border-gray-800">
 
-                                <img
-                                    src={selectedTeacher.logo}
-                                    alt="Teacher Logo"
-                                    className="
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        object-cover
-                                        shadow-lg
-                                    "
+                            <Text className="text-xl font-bold text-black dark:text-white">
+                                Teacher Details
+                            </Text>
+
+                            <TouchableOpacity
+                                onPress={closeDetails}
+                                className="p-2 rounded-full bg-gray-100 dark:bg-gray-800"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={24}
+                                    color="#888888"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                            contentContainerStyle={{
+                                padding: 20,
+                                paddingBottom: 40,
+                            }}
+                        >
+                            {/* Teacher image */}
+                            <View className="items-center">
+
+                                {selectedTeacher?.logo ? (
+                                    <Image
+                                        source={{
+                                            uri: selectedTeacher.logo,
+                                        }}
+                                        className="w-28 h-28 rounded-full border-4 border-black"
+                                        resizeMode="cover"
+                                    />
+                                ) : (
+                                    <View
+                                        className={`w-28 h-28 rounded-full border-4 border-black items-center justify-center ${getColor(
+                                            selectedTeacher?.first_name
+                                        )}`}
+                                    >
+                                        <Text className="text-4xl font-bold text-white">
+                                            {getInitial(
+                                                selectedTeacher?.first_name
+                                            )}
+                                        </Text>
+                                    </View>
+                                )}
+
+                                <Text className="text-2xl font-bold text-black dark:text-white text-center mt-4">
+                                    {selectedTeacher?.first_name || "N/A"}{" "}
+                                    {selectedTeacher?.last_name || "N/A"}
+                                </Text>
+
+                            </View>
+
+                            {/* Rating */}
+                            <View className="flex-row items-center justify-center mt-4 flex-wrap">
+
+                                <View className="flex-row">
+                                    {[1, 2, 3, 4, 5].map((star) => (
+                                        <Ionicons
+                                            key={star}
+                                            name={
+                                                star <= roundedRating
+                                                    ? "star"
+                                                    : "star-outline"
+                                            }
+                                            size={20}
+                                            color="#EAB308"
+                                        />
+                                    ))}
+                                </View>
+
+                                <Text className="font-bold text-black dark:text-white ml-2">
+                                    {Number(averageRating || 0).toFixed(1)}
+                                </Text>
+
+                                <Text className="text-gray-500 ml-2">
+                                    ({reviewCount} Reviews)
+                                </Text>
+
+                            </View>
+
+                            {/* CV and request buttons */}
+                            <View className="flex-row gap-3 mt-5">
+
+                                <TouchableOpacity
+                                    disabled={!selectedTeacher?.cv}
+                                    onPress={openCV}
+                                    className={`flex-1 py-3 rounded-xl items-center ${
+                                        selectedTeacher?.cv
+                                            ? "bg-blue-600"
+                                            : "bg-gray-400"
+                                    }`}
+                                >
+                                    <Text className="text-white font-bold text-sm">
+                                        {selectedTeacher?.cv
+                                            ? "View CV"
+                                            : "No CV"}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    onPress={() => setShowUnlockModal(true)}
+                                    className="flex-1 bg-green-600 py-3 rounded-xl items-center"
+                                >
+                                    <Text className="text-white font-bold text-sm">
+                                        Send Request
+                                    </Text>
+                                </TouchableOpacity>
+
+                            </View>
+
+                            {/* Teacher information */}
+                            <View className="mt-7">
+
+                                <DetailRow
+                                    label="Subject"
+                                    value={`${selectedTeacher?.coursetitle_name || "N/A"} ${
+                                        Array.isArray(selectedTeacher?.specialization)
+                                            ? selectedTeacher.specialization.join(", ")
+                                            : selectedTeacher?.specialization || ""
+                                    }`}
                                 />
 
+                                <DetailRow
+                                    label="Experience"
+                                    value={
+                                        Array.isArray(selectedTeacher?.experience)
+                                            ? selectedTeacher.experience.join(", ")
+                                            : selectedTeacher?.experience || "N/A"
+                                    }
+                                />
+
+                                <DetailRow
+                                    label="Payment Required"
+                                    value={`${selectedTeacher?.currency || ""} ${
+                                        selectedTeacher?.course_payment ?? "N/A"
+                                    }`}
+                                />
+
+                                <DetailRow
+                                    label="Location"
+                                    value={selectedTeacher?.location || "N/A"}
+                                />
+
+                                <DetailRow
+                                    label="Gender"
+                                    value={selectedTeacher?.gender || "N/A"}
+                                />
+
+                                <Text className="text-lg font-bold text-black dark:text-white border-b border-blue-600 pb-2 mt-5">
+                                    Qualification
+                                </Text>
+
+                                <Text className="text-sm font-medium text-gray-800 dark:text-gray-300 mt-3">
+                                    {selectedTeacher?.qualification || "N/A"}
+                                </Text>
+
+                                <Text className="text-lg font-bold text-black dark:text-white border-b border-blue-600 pb-2 mt-6">
+                                    Compliment
+                                </Text>
+
+                                <Text className="text-sm font-medium text-gray-800 dark:text-gray-300 mt-3">
+                                    {Array.isArray(selectedTeacher?.compliment)
+                                        ? selectedTeacher.compliment.join(" ")
+                                        : selectedTeacher?.compliment || "N/A"}
+                                </Text>
+
+                            </View>
+
+                            {/* Student reviews */}
+                            <View className="mt-10">
+
+                                <Text className="text-xl font-bold text-black dark:text-white border-b border-gray-300 dark:border-gray-700 pb-3">
+                                    Student Reviews
+                                </Text>
+
+                                {reviewLoading ? (
+                                    <View className="py-10 items-center">
+                                        <ActivityIndicator
+                                            size="large"
+                                            color="#2563EB"
+                                        />
+
+                                        <Text className="text-gray-500 mt-3">
+                                            Loading reviews...
+                                        </Text>
+                                    </View>
+                                ) : teacherReviews.length === 0 ? (
+                                    <View className="items-center py-10">
+                                        <Ionicons
+                                            name="star-outline"
+                                            size={55}
+                                            color="#EAB308"
+                                        />
+
+                                        <Text className="font-bold text-black dark:text-white mt-3">
+                                            No reviews yet
+                                        </Text>
+                                    </View>
+                                ) : (
+                                    <View className="mt-5">
+
+                                        {teacherReviews.map((review) => (
+                                            <View
+                                                key={review.id}
+                                                className="border border-gray-200 dark:border-gray-700 rounded-xl p-4 mb-4"
+                                            >
+
+                                                <View className="flex-row items-center">
+
+                                                    <View className="w-12 h-12 rounded-full bg-blue-600 items-center justify-center">
+                                                        <Text className="text-white font-bold text-lg">
+                                                            {review.avatar ||
+                                                                getInitial(review.first_name)}
+                                                        </Text>
+                                                    </View>
+
+                                                    <View className="flex-1 ml-3">
+
+                                                        <Text className="font-bold text-black dark:text-white">
+                                                            {review.first_name}{" "}
+                                                            {review.last_name}
+                                                        </Text>
+
+                                                        <View className="flex-row mt-1">
+                                                            {[1, 2, 3, 4, 5].map(
+                                                                (star) => (
+                                                                    <Ionicons
+                                                                        key={star}
+                                                                        name={
+                                                                            star <=
+                                                                            Number(review.rating)
+                                                                                ? "star"
+                                                                                : "star-outline"
+                                                                        }
+                                                                        size={14}
+                                                                        color="#EAB308"
+                                                                    />
+                                                                )
+                                                            )}
+                                                        </View>
+
+                                                    </View>
+
+                                                </View>
+
+                                                {review.created_at && (
+                                                    <Text className="text-xs text-gray-500 mt-2">
+                                                        {review.created_at}
+                                                    </Text>
+                                                )}
+
+                                                {review.review && (
+                                                    <Text className="text-sm text-gray-800 dark:text-gray-300 mt-3">
+                                                        {review.review}
+                                                    </Text>
+                                                )}
+
+                                            </View>
+                                        ))}
+
+                                    </View>
+                                )}
+
+                            </View>
+
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
+
+            {/* UNLOCK TEACHER MODAL */}
+            <Modal
+                visible={showUnlockModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowUnlockModal(false)}
+            >
+                <View className="flex-1 bg-black/60 justify-center items-center px-5">
+
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-5 w-full max-w-sm relative">
+
+                        {/* Close */}
+                        <TouchableOpacity
+                            onPress={() => setShowUnlockModal(false)}
+                            className="absolute right-3 top-3 z-10 p-1"
+                        >
+                            <Ionicons
+                                name="close-circle"
+                                size={30}
+                                color="#777777"
+                            />
+                        </TouchableOpacity>
+
+                        {/* Heading */}
+                        <View className="flex-row justify-center items-center gap-2 mt-3">
+                            <Ionicons
+                                name="lock-closed"
+                                size={22}
+                                color="#111827"
+                            />
+
+                            <Text className="font-bold text-xl text-black dark:text-white">
+                                Unlock Teacher
+                            </Text>
+                        </View>
+
+                        <View className="h-px bg-gray-300 dark:bg-gray-700 mt-4" />
+
+                        {/* Watch ad */}
+                        <TouchableOpacity
+                            disabled={adsWatched >= 6}
+                            onPress={handleWatchAd}
+                            className={`self-center w-52 py-3 rounded-xl mt-8 ${
+                                adsWatched >= 6
+                                    ? "bg-gray-400"
+                                    : "bg-blue-600"
+                            }`}
+                        >
+                            <Text className="text-white text-xs font-bold text-center">
+                                Watch Ad (+5 badges) ({adsWatched}/6)
+                            </Text>
+                        </TouchableOpacity>
+
+                        {/* Required badges */}
+                        <View className="items-center mt-8 mb-7">
+
+                            <View className="w-12 h-12 rounded-full border-2 border-black dark:border-white items-center justify-center">
+                                <Ionicons
+                                    name="lock-closed"
+                                    size={22}
+                                    color="#EAB308"
+                                />
+                            </View>
+
+                            <Text className="font-bold text-lg text-black dark:text-white mt-3">
+                                Badges Required: 20 🏅
+                            </Text>
+
+                        </View>
+
+                        {/* Unlock button */}
+                        <TouchableOpacity
+                            disabled={badgeTotal < 20 || loadingUnlock}
+                            onPress={handleUnlock}
+                            className={`py-4 rounded-full items-center ${
+                                badgeTotal >= 20
+                                    ? "bg-red-600"
+                                    : "bg-gray-400"
+                            }`}
+                        >
+                            {loadingUnlock ? (
+                                <ActivityIndicator
+                                    color="#FFFFFF"
+                                    size="small"
+                                />
                             ) : (
+                                <Text className="text-white font-bold">
+                                    Unlock
+                                </Text>
+                            )}
+                        </TouchableOpacity>
 
-                                <div
-                                    className={`
-                                        w-24
-                                        h-24
-                                        md:w-28
-                                        md:h-28
-                                        rounded-full
-                                        border-4
-                                        border-black
-                                        flex
-                                        items-center
-                                        justify-center
-                                        text-4xl
-                                        text-white
-                                        font-bold
-                                        ${getColor(selectedTeacher.first_name)}
-                                    `}
+                        {/* Low balance */}
+                        {badgeTotal < 20 && (
+                            <Text className="text-sm text-red-500 text-center font-semibold mt-3">
+                                Your badge balance is low. Watch ads or pass an exam to earn badges.
+                            </Text>
+                        )}
+
+                        {/* Balance */}
+                        <View className="items-center mt-5">
+
+                            <Text className="font-bold text-sm text-black dark:text-white">
+                                Balance: {badgeTotal} 🏅
+                            </Text>
+
+                            {badgeTotal < 20 && (
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setShowUnlockModal(false);
+                                        navigation.navigate("ContactUs");
+                                    }}
+                                    className="mt-3"
                                 >
-
-                                    {getInitial(selectedTeacher.first_name)}
-
-                                </div>
-
+                                    <Text className="font-bold text-sm text-blue-700">
+                                        Inquiry for more Badges 🏅
+                                    </Text>
+                                </TouchableOpacity>
                             )}
 
-            <div className="flex justify-between flex-wrap items-center mt-5">
-            <p className="text-gray-900 text-xl sm:text-4xl font-bold mb-2">
-              {selectedTeacher.first_name || "N/A"} {selectedTeacher.last_name || "N/A"}
-            </p>
-            <div className="flex items-center gap-2 mb-5">
-
-            <div className="text-yellow-500 text-xl">
-
-                {"★".repeat(Math.round(averageRating))}
-                <span className="text-gray-300">
-                    {"★".repeat(5 - Math.round(averageRating))}
-                </span>
-
-            </div>
-
-            <span className="font-semibold">
-
-                {averageRating}
-
-            </span>
-
-            <span className="text-gray-500">
-
-                ({reviewCount} Reviews)
-
-            </span>
-
-        </div>
-            
-            <div className="flex items-center gap-3">
-              <div>
-              {selectedTeacher.cv ? (
-                <a
-                  href={selectedTeacher.cv}
-                  target="_blank"
-                  className="bg-blue-600 cursor-pointer text-white w-24 font-bold text-sm px-2 py-3 rounded-lg hover:bg-blue-700"
-                >
-                  View CV
-                </a>
-              ) : (
-                <button
-                  disabled
-                  className="bg-gray-400 text-black w-20 font-bold text-sm px-2 py-3 rounded-lg cursor-not-allowed"
-                >
-                  No CV
-                </button>
-              )}
-              </div>
-              <div>
-             <button
-        onClick={() => setShowUnlockModal(true)}
-        className="text-white w-32 whitespace-nowrap bg-green-600 rounded-lg px-4 text-xs py-3 hover:bg-green-500">
-        Send Request
-    </button>
-
-
-          </div>
-          </div>
-        </div>
-
-
-            <p className="text-gray-900 text-[16px] font-semibold mb-2">
-             Subject <span>•</span>  {selectedTeacher.coursetitle_name}  {selectedTeacher.specialization} <span>•</span> {selectedTeacher.experience}
-            </p>
-
-            <p className="text-gray-900 text-[16px] font-semibold mb-4">
-              Payment Required <span>•</span>  {selectedTeacher.currency} {selectedTeacher.course_payment}
-            </p>
-
-            <p className="text-gray-900 text-[16px] font-semibold mb-4">
-              Location <span>•</span> {selectedTeacher.location}
-            </p>
-
-            <p className="text-gray-900 text-[16px] font-semibold mb-4">
-              Gender <span>•</span> {selectedTeacher.gender}
-            </p>
-            
-            <p className="text-lg mb-2 text-black border-b pb-2 border-blue-600">
-              <strong>Qualification: </strong>
-            </p>
-             <p className="text-gray-900 mb-4 text-[16px] font-semibold mt-2">              
-               {selectedTeacher.qualification || "N/A"}
-            </p>
-
-
-            <p className="text-lg mb-2 border-b text-black pb-2 border-blue-600">
-              <strong>Compliment:</strong> 
-            </p>
-            <p className="text-gray-900 mb-4 text-[16px] font-semibold mt-2">              
-               {selectedTeacher.compliment || "N/A"}
-            </p>
-
-            <div className="mt-10">
-
-    <h2 className="text-2xl font-bold border-b pb-3">
-
-        Student Reviews
-
-    </h2>
-
-    {reviewLoading ? (
-
-        <div className="py-10 text-center">
-
-            Loading reviews...
-
-        </div>
-
-    ) : teacherReviews.length === 0 ? (
-
-        <div className="text-center py-10">
-
-            <div className="text-6xl">
-
-                ⭐
-
-            </div>
-
-            <p className="font-bold mt-4">
-
-                No reviews yet
-
-            </p>
-
-        </div>
-
-    ) : (
-
-        <div className="space-y-5 mt-6">
-
-            {teacherReviews.map((review) => (
-
-                <div
-                    key={review.id}
-                    className="border rounded-xl p-5 shadow-sm"
-                >
-
-                    <div className="flex items-center gap-3">
-
-                        <div className="w-12 h-12 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
-
-                            {review.avatar}
-
-                        </div>
-
-                        <div>
-
-                            <p className="font-bold">
-
-                                {review.first_name} {review.last_name}
-
-                            </p>
-
-                            <div className="text-yellow-500">
-
-                                {"★".repeat(review.rating)}
-
-                                <span className="text-gray-300">
-
-                                    {"★".repeat(5 - review.rating)}
-
-                                </span>
-
-                            </div>
-
-                        </div>
-
-                        <span className="ml-auto text-sm text-gray-500">
-
-                            {review.created_at}
-
-                        </span>
-
-                    </div>
-
-                    {review.review && (
-
-                        <p className="mt-4 text-black text-sm">
-
-                            {review.review}
-
-                        </p>
-
-                    )}
-
-                </div>
-
-            ))}
-
-        </div>
-
-    )}
-
-</div>
-          </div>
-        </div>
-      )}
-
-
-      
-{showUnlockModal && (
-  <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-    <div className="bg-white rounded-lg p-5 w-80 text-center relative text-black">
-      <div className="inline-flex items-end gap-2">
-      <Lock />
-      <h2 className="font-bold text-lg   ">Unlock Teacher</h2>
-      </div>
-    <hr />
-      <button
-        disabled={adsWatched >= 6}
-        onClick={handleWatchAd}
-        className={`w-44 text-xs py-1 mb-12 border-b-2 mt-10 flex justify-center text-center  rounded-lg  text-white ${
-          adsWatched >= 6 ? "bg-gray-300" : "bg-blue-600 text-white"
-        }`}
-      >
-        Watch Ad (+5 badges) ({adsWatched}/6)
-      </button>
-      <div className="flex flex-col mb-10 gap-2">
-        <Lock className="lock  p-1 w-8 h-8 mx-auto border-2 border-black rounded-full"/>
-      <p className="font-bold text-lg ">Badges Required <b>20</b> 🏅</p>
-      </div>
-      <button
-        disabled={badges.total < 20 || loadingUnlock}
-        onClick={() => handleUnlock(t.id)}
-        className={`w-52  py-3 rounded-full font-bold  text-white ${
-          badges.total >= 20 ? "bg-red-600" : "bg-gray-400 cursor-not-allowed"
-        }`}
-      >
-        {loadingUnlock ? 
-        <p className="flex items-center gap-2">
-          <span className="animate-spin h-6 w-6 border-2 mx-auto border-white border-t-transparent rounded-full"></span>
-        </p>
-        : "Unlock"}
-      </button>
-
-      {badges.total < 20 && (
-        <p className="text-sm text-red-500 mt-2 text-xs font-semibold ">
-          Your badge is low. Watch ads or pass exam to earn badges.
-        </p>
-      )}
-
-      <button
-        onClick={() => setShowUnlockModal(false)}
-        className="mt-3 top-0 right-2 absolute rounded-full"
-      >
-         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-12 bg-white text-black text-xs px-2 py-2 font-bold rounded-full hover:text-gray-700 hover:bg-gray-100 bg-gray-200 transition 
-            w-10  h-10 cursor-pointer">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-      </button>
-      <div className="flex flex-col mt-4 gap-2 items-center">
-      <p className="font-bold text-sm">Balance: <b>{badges.total}</b> 🏅</p>
-      {badges.total < 20 && (
-      <Link to={'/contact'} className="font-bold text-blue-700 text-sm ">Inquiry for more Badges 🏅</Link>
-      )}
-      </div>
-    </div>
-  </div>
-)}
-
-      {notification && (
-        <div className={`fixed top-4 right-4 rounded px-4 py-2 text-white z-50
-          ${notification.type === "success" ? "bg-green-600 cursor-pointer" : "bg-red-600 cursor-pointer"}`}>
-          {notification.text}
-        </div>
-      )}
-
-      
-    </div>
-    </>
-
-  );
+                        </View>
+
+                    </View>
+                </View>
+            </Modal>
+
+        </View>
+    );
+}
+
+// Reusable teacher detail row
+function DetailRow({ label, value }) {
+    return (
+        <Text className="text-base font-semibold text-gray-900 dark:text-gray-200 mb-4">
+            {label} • {value}
+        </Text>
+    );
 }

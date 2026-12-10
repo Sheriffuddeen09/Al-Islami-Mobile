@@ -1,6 +1,28 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+
+import React, {
+    useState,
+    useEffect,
+    useRef,
+    useCallback,
+} from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    Image,
+    TouchableOpacity,
+    Pressable,
+    Animated,
+    Linking,
+} from "react-native";
+
+import { useNavigation } from "@react-navigation/native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
+
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import utc from "dayjs/plugin/utc";
@@ -10,56 +32,79 @@ dayjs.extend(relativeTime);
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
+// Change these names to match your registered React Navigation screens.
+const notificationRoutes = {
+    "/home": "Home",
+    "/notifications": "Notifications",
+    "/job-finder": "JobFinder",
+    "/online-sale": "OnlineSale",
+    "/get-mentor": "GetMentor",
+    "/cart": "Cart",
+    "/wishlist": "Wishlist",
+    "/video": "ReelVideo",
+    "/post/video": "ReelVideo",
+};
+
 const NotificationPage = ({
     handleMessageOpen,
     loading = false,
     setNotifications,
     notifications = [],
 }) => {
+    const navigation = useNavigation();
+
     const [visibleCount, setVisibleCount] = useState(10);
 
-    const navigate = useNavigate();
+    // Popup notification state
+    const [popupNotification, setPopupNotification] = useState(null);
 
-    // Always work with an array, even if the parent passes undefined,
-    // null, or an object containing notifications.
+    const slideAnimation = useRef(
+        new Animated.Value(-180)
+    ).current;
+
+    const popupTimer = useRef(null);
+    const previousNotificationIds = useRef(null);
+
+    // Always normalize notification data
     const notificationList = Array.isArray(notifications)
         ? notifications
         : Array.isArray(notifications?.notifications)
             ? notifications.notifications
             : [];
 
+    // ---------------------------------------
+    // Avatar colors
+    // ---------------------------------------
+
     const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
+        "#F87171",
+        "#60A5FA",
+        "#4ADE80",
+        "#C084FC",
+        "#F472B6",
+        "#FACC15",
+        "#FB923C",
+        "#818CF8",
+        "#2DD4BF",
+        "#22D3EE",
+        "#34D399",
+        "#A3E635",
+        "#FBBF24",
+        "#FB7185",
+        "#E879F9",
+        "#A78BFA",
+        "#38BDF8",
+        "#94A3B8",
+        "#9CA3AF",
+        "#A1A1AA",
+        "#A8A29E",
+        "#A3A3A3",
+        "#EF4444",
+        "#3B82F6",
     ];
 
-    // ---------------------------------------
-    // Get avatar color
-    // ---------------------------------------
     const getColor = (value) => {
-        if (!value) return "bg-gray-400";
+        if (!value) return "#9CA3AF";
 
         const str = String(value);
 
@@ -73,8 +118,9 @@ const NotificationPage = ({
     };
 
     // ---------------------------------------
-    // Get initial
+    // Initial
     // ---------------------------------------
+
     const getInitial = (name) => {
         if (!name) return "?";
 
@@ -87,10 +133,9 @@ const NotificationPage = ({
     // ---------------------------------------
     // Parse notification data
     // ---------------------------------------
+
     const parseData = (notification) => {
-        if (!notification?.data) {
-            return {};
-        }
+        if (!notification?.data) return {};
 
         if (
             typeof notification.data === "object" &&
@@ -117,12 +162,12 @@ const NotificationPage = ({
     };
 
     // ---------------------------------------
-    // Get a useful name for the avatar
+    // Get notification name
     // ---------------------------------------
+
     const getNotificationName = (notification) => {
         const data = parseData(notification);
 
-        // Post reaction / comment
         if (
             notification.type === "post_reaction" ||
             notification.type === "post_comment"
@@ -151,7 +196,6 @@ const NotificationPage = ({
             return String(firstUser);
         }
 
-        // Mention / teacher suggestion
         if (
             notification.type === "mention" ||
             notification.type === "teacher_suggestion"
@@ -164,35 +208,22 @@ const NotificationPage = ({
             );
         }
 
-        // Friend suggestion
         if (notification.type === "friend_suggestion") {
             return data.name || notification.names?.[0] || "User";
         }
 
-        // New job
         if (notification.type === "new_job") {
-            return data.title || notification.names?.[0] || "Job";
+            return data.company_name || data.title || "Job";
         }
 
-        // Advertisement expiration
         if (notification.type === "advertisement_visibility_expired") {
-            return (
-                data.title ||
-                notification.names?.[0] ||
-                "Advertisement"
-            );
+            return data.title || notification.names?.[0] || "Advertisement";
         }
 
-        // Product expiration
         if (notification.type === "product_visibility_expired") {
-            return (
-                data.name ||
-                notification.names?.[0] ||
-                "Product"
-            );
+            return data.name || notification.names?.[0] || "Product";
         }
 
-        // Reports
         if (
             notification.type === "chat_reported" ||
             notification.type === "post_reported" ||
@@ -206,7 +237,6 @@ const NotificationPage = ({
             );
         }
 
-        // Block / unblock
         if (
             notification.type === "chat_blocked" ||
             notification.type === "chat_unblocked"
@@ -223,24 +253,16 @@ const NotificationPage = ({
     };
 
     // ---------------------------------------
-    // Get avatar image or initial
+    // Get avatar
     // ---------------------------------------
+
     const getAvatar = (notification) => {
         const data = parseData(notification);
 
-        if (data.avatar) {
-            return data.avatar;
-        }
+        if (data.avatar) return data.avatar;
+        if (data.image) return data.image;
+        if (data.profile_image) return data.profile_image;
 
-        if (data.image) {
-            return data.image;
-        }
-
-        if (data.profile_image) {
-            return data.profile_image;
-        }
-
-        // Reaction/comment users
         if (
             notification.type === "post_reaction" ||
             notification.type === "post_comment"
@@ -267,8 +289,9 @@ const NotificationPage = ({
     };
 
     // ---------------------------------------
-    // Normalize notification names
+    // Normalize names
     // ---------------------------------------
+
     const getNames = (notification) => {
         const names = notification?.names;
 
@@ -284,325 +307,566 @@ const NotificationPage = ({
     };
 
     // ---------------------------------------
-    // Render notification message
+    // Render notification message as text
     // ---------------------------------------
-    const renderMessage = (n) => {
-        const data = parseData(n);
-        const names = getNames(n);
 
-        const action = n?.action || "";
+    const renderMessage = (notification) => {
+        const data = parseData(notification);
+        const names = getNames(notification);
+        const action = notification?.action || "";
 
-        // New job
-            if (n.type === "new_job") {
-                const companyName =
-                    data.company_name || names[0] || "A company";
+        if (notification.type === "new_job") {
+            const companyName =
+                data.company_name || names[0] || "A company";
 
-                const title = data.title || "a new job";
+            const title = data.title || "a new job";
 
-                return (
-                    <>
-                        <span className="font-semibold text-blue-600">
-                            {companyName}
-                        </span>{" "}
-                        posted a new job:{" "}
-                        <span className="font-semibold">
-                            {title}
-                        </span>
-                    </>
-                );
-            }
-        // Advertisement expired
-        if (n.type === "advertisement_visibility_expired") {
-            const title =
-                data.title ||
-                names[0] ||
-                "Your advertisement";
-
-            return (
-                <>
-                    <span className="font-semibold text-blue-600">
-                        {title}
-                    </span>{" "}
-                    advertisement visibility has expired
-                </>
-            );
+            return `${companyName} posted a new job: ${title}`;
         }
 
-        // Product expired
-        if (n.type === "product_visibility_expired") {
-            const name =
-                data.name ||
-                names[0] ||
-                "Your product";
+        if (notification.type === "advertisement_visibility_expired") {
+            const title =
+                data.title || names[0] || "Your advertisement";
 
-            return (
-                <>
-                    <span className="font-semibold text-blue-600">
-                        {name}
-                    </span>{" "}
-                    product visibility has expired
-                </>
-            );
+            return `${title} advertisement visibility has expired`;
+        }
+
+        if (notification.type === "product_visibility_expired") {
+            const name = data.name || names[0] || "Your product";
+
+            return `${name} product visibility has expired`;
         }
 
         if (names.length === 0) {
-            return <span>{action || "You have a new notification."}</span>;
+            return action || "You have a new notification.";
         }
 
         if (names.length === 1) {
-            return (
-                <>
-                    <span className="font-semibold text-blue-600">
-                        {names[0]}
-                    </span>{" "}
-                    {action}
-                </>
-            );
+            return `${names[0]} ${action}`.trim();
         }
 
         if (names.length === 2) {
-            return (
-                <>
-                    <span className="font-semibold text-blue-600">
-                        {names[0]}
-                    </span>{" "}
-                    and{" "}
-                    <span className="font-semibold text-blue-600">
-                        {names[1]}
-                    </span>{" "}
-                    {action}
-                </>
-            );
+            return `${names[0]} and ${names[1]} ${action}`.trim();
         }
 
-        return (
-            <>
-                <span className="font-semibold text-blue-600">
-                    {names[0]}
-                </span>{" "}
-                and {names.length - 1} others {action}
-            </>
-        );
+        return `${names[0]} and ${names.length - 1} others ${action}`.trim();
     };
 
     // ---------------------------------------
-    // Format notification date
+    // Format date
     // ---------------------------------------
+
     const formatDate = (date) => {
         if (!date) return "";
 
         const parsedDate = dayjs(date);
 
         if (!parsedDate.isValid()) {
-            return date;
+            return String(date);
         }
 
         return parsedDate.fromNow();
     };
 
     // ---------------------------------------
-    // Handle notification click
+    // Dismiss popup
     // ---------------------------------------
-    const handleClick = (notification) => {
-    if (!notification?.id) return;
 
-    // 1. Update the UI immediately (optimistic update).
-    setNotifications?.((prev) => {
-        if (Array.isArray(prev)) {
-            return prev.map((n) =>
-                n.id === notification.id
-                    ? { ...n, read: true }
-                    : n
-            );
+    const dismissPopup = useCallback(() => {
+        if (popupTimer.current) {
+            clearTimeout(popupTimer.current);
+            popupTimer.current = null;
         }
 
-        if (Array.isArray(prev?.notifications)) {
-            return {
-                ...prev,
-                notifications: prev.notifications.map((n) =>
-                    n.id === notification.id
-                        ? { ...n, read: true }
-                        : n
-                ),
-            };
+        Animated.timing(slideAnimation, {
+            toValue: -180,
+            duration: 250,
+            useNativeDriver: true,
+        }).start(() => {
+            setPopupNotification(null);
+        });
+    }, [slideAnimation]);
+
+    // ---------------------------------------
+    // Show popup notification
+    // ---------------------------------------
+
+    const showPopup = useCallback((notification) => {
+        if (!notification) return;
+
+        if (popupTimer.current) {
+            clearTimeout(popupTimer.current);
         }
 
-        return prev;
-    });
+        setPopupNotification(notification);
 
-    // 2. Navigate immediately.
-    if (
-        notification.type === "chat_blocked" ||
-        notification.type === "chat_unblocked"
-    ) {
-        const data = parseData(notification);
+        slideAnimation.setValue(-180);
 
-        if (data.other_user_id && handleMessageOpen) {
-            handleMessageOpen(data.other_user_id);
+        Animated.spring(slideAnimation, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 65,
+            friction: 10,
+        }).start();
+
+        popupTimer.current = setTimeout(() => {
+            Animated.timing(slideAnimation, {
+                toValue: -180,
+                duration: 250,
+                useNativeDriver: true,
+            }).start(() => {
+                setPopupNotification(null);
+            });
+        }, 5000);
+    }, [slideAnimation]);
+
+    // ---------------------------------------
+    // Detect incoming notifications
+    // ---------------------------------------
+
+    useEffect(() => {
+        if (loading) return;
+
+        const currentIds = notificationList.map(
+            notification => notification.id
+        );
+
+        // Initial load: do not show popups for old notifications.
+        if (previousNotificationIds.current === null) {
+            previousNotificationIds.current = currentIds;
+            return;
         }
-    } else if (notification.redirect_url) {
-        let cleanUrl = String(notification.redirect_url).trim();
 
-        if (cleanUrl.startsWith(window.location.origin)) {
-            cleanUrl = cleanUrl.replace(window.location.origin, "");
+        const previousIds = new Set(
+            previousNotificationIds.current
+        );
+
+        const newNotifications = notificationList.filter(
+            notification =>
+                notification.id &&
+                !previousIds.has(notification.id)
+        );
+
+        previousNotificationIds.current = currentIds;
+
+        // Show the newest incoming notification.
+        if (newNotifications.length > 0) {
+            const newest = newNotifications[0];
+            showPopup(newest);
+        }
+    }, [notificationList, loading, showPopup]);
+
+    // ---------------------------------------
+    // Navigate notification
+    // ---------------------------------------
+
+    const navigateNotification = (notification) => {
+        if (
+            notification.type === "chat_blocked" ||
+            notification.type === "chat_unblocked"
+        ) {
+            const data = parseData(notification);
+
+            if (data.other_user_id && handleMessageOpen) {
+                handleMessageOpen(data.other_user_id);
+            }
+
+            return;
         }
 
-        cleanUrl = cleanUrl.replace(/^\\+/, "");
+        if (!notification.redirect_url) return;
 
-        if (!cleanUrl.startsWith("/")) {
-            cleanUrl = `/${cleanUrl}`;
+        let cleanUrl = String(
+            notification.redirect_url
+        ).trim();
+
+        // External URLs
+        if (
+            cleanUrl.startsWith("https://") ||
+            cleanUrl.startsWith("http://")
+        ) {
+            Linking.openURL(cleanUrl).catch(console.log);
+            return;
         }
 
+        // Normalize internal path
         cleanUrl = cleanUrl.replace(/^\/+/, "/");
 
-        navigate(cleanUrl);
-    }
+        const [path, queryString] = cleanUrl.split("?");
 
-    // 3. Mark as read in the background.
-    api.post(`/api/notifications/read/${notification.id}`)
-        .catch((error) => {
+        const screen = notificationRoutes[path.toLowerCase()];
+
+        if (screen) {
+            navigation.navigate(screen);
+            return;
+        }
+
+        // Dynamic application routes
+        const userMatch = path.match(/^\/users\/(\d+)$/);
+
+        if (userMatch) {
+            navigation.navigate("UserProfile", {
+                userId: Number(userMatch[1]),
+            });
+            return;
+        }
+
+        const postMatch = path.match(/^\/posts\/(\d+)$/);
+
+        if (postMatch) {
+            navigation.navigate("PostDetails", {
+                postId: Number(postMatch[1]),
+            });
+            return;
+        }
+
+        const jobMatch = path.match(/^\/jobs\/(\d+)$/);
+
+        if (jobMatch) {
+            navigation.navigate("JobDetails", {
+                jobId: Number(jobMatch[1]),
+            });
+            return;
+        }
+
+        console.log(
+            "Notification route is not mapped:",
+            cleanUrl,
+            queryString
+        );
+    };
+
+    // ---------------------------------------
+    // Handle notification click
+    // ---------------------------------------
+
+    const handleClick = async (notification) => {
+        if (!notification?.id) return;
+
+        dismissPopup();
+
+        // Optimistic update
+        setNotifications?.(prev => {
+            if (Array.isArray(prev)) {
+                return prev.map(item =>
+                    item.id === notification.id
+                        ? { ...item, read: true }
+                        : item
+                );
+            }
+
+            if (Array.isArray(prev?.notifications)) {
+                return {
+                    ...prev,
+                    notifications: prev.notifications.map(item =>
+                        item.id === notification.id
+                            ? { ...item, read: true }
+                            : item
+                    ),
+                };
+            }
+
+            return prev;
+        });
+
+        // Navigate immediately
+        navigateNotification(notification);
+
+        // Mark as read in background
+        try {
+            await api.post(
+                `/api/notifications/read/${notification.id}`
+            );
+        } catch (error) {
             console.error(
                 "Could not mark notification as read:",
                 error
             );
-        });
-};
-
+        }
+    };
 
     // ---------------------------------------
-    // Loading skeleton is now available
+    // Loading skeleton
     // ---------------------------------------
+
     if (loading) {
         return (
-            <div className="container mx-auto lg:max-w-xl w-full flex-1 mt-6 px-4">
-                <div className="h-8 w-48 rounded-md bg-gray-200 dark:bg-gray-700 animate-pulse mb-4" />
+            <ScrollView
+                className="flex-1 bg-gray-50"
+                contentContainerStyle={{ padding: 16 }}
+            >
+                <View className="h-8 w-48 rounded-md bg-gray-200 mb-5" />
 
-                <div className="space-y-3">
-                    {Array.from({ length: 6 }).map((_, index) => (
-                        <div
-                            key={index}
-                            className="flex items-start p-4 rounded-lg border shadow-sm bg-[var(--bg-color)] border-gray-200 dark:border-gray-700"
-                        >
-                            <div className="w-12 h-12 rounded-full bg-gray-200 dark:bg-gray-700 animate-pulse flex-shrink-0 mr-3" />
-
-                            <div className="flex-1 min-w-0 space-y-2 pt-1">
-                                <div className="h-3.5 w-4/5 rounded bg-gray-200 dark:bg-gray-700 animate-pulse" />
-
-                                <div className="h-3.5 w-3/5 rounded bg-gray-200 dark:bg-gray-700 animate-pulse" />
-
-                                <div className="h-2.5 w-20 rounded bg-gray-200 dark:bg-gray-700 animate-pulse mt-2" />
-                            </div>
-
-                            <div className="ml-3 w-3 h-3 rounded-full bg-gray-200 dark:bg-gray-700 animate-pulse mt-2 flex-shrink-0" />
-                        </div>
-                    ))}
-                </div>
-            </div>
-        );
-    }
-
-    // ---------------------------------------
-    // Empty notifications
-    // ---------------------------------------
-    if (notificationList.length === 0) {
-        return (
-            <div className="p-6 text-center bg-[var(--bg-color)] text-[var(--text-color)] text-xl">
-                No Notifications
-            </div>
-        );
-    }
-
-    // ---------------------------------------
-    // Notification UI
-    // ---------------------------------------
-    return (
-        <div className="container mx-auto lg:max-w-xl w-full flex-1 mt-6 px-4">
-            <h2 className="text-2xl font-bold mb-4 bg-[var(--bg-color)] text-[var(--text-color)]">
-                Notifications
-            </h2>
-
-            <ul className="space-y-3">
-                {notificationList
-                    .slice(0, visibleCount)
-                    .map((n) => {
-                        const avatar = getAvatar(n);
-                        const notificationName =
-                            getNotificationName(n);
-
-                        const isImage =
-                            typeof avatar === "string" &&
-                            avatar.length > 0 &&
-                            (
-                                avatar.startsWith("http://") ||
-                                avatar.startsWith("https://") ||
-                                avatar.startsWith("/")
-                            );
-
-                        const avatarColor =
-                            getColor(notificationName);
-
-                        return (
-                            <li
-                                key={n.id}
-                                onClick={() => handleClick(n)}
-                                className={`flex items-start p-4 rounded-lg shadow-sm cursor-pointer border transition-all duration-200 ${
-                                    n.read
-                                        ? "bg-[var(--bg-color)] text-[var(--text-color)] border-green-200 hover:shadow-md"
-                                        : "border-blue-800 border-2 hover:shadow-md"
-                                }`}
-                            >
-                                {/* Avatar */}
-                                <div className="relative flex-shrink-0 mr-3">
-                                    {isImage ? (
-                                        <img
-                                            src={avatar}
-                                            alt={notificationName}
-                                            className="w-12 h-12 rounded-full object-cover"
-                                        />
-                                    ) : (
-                                        <div
-                                            className={`w-12 h-12 rounded-full ${avatarColor} flex items-center justify-center text-white font-semibold text-xl`}
-                                        >
-                                            {getInitial(notificationName)}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* Notification content */}
-                                <div className="flex-1 min-w-0">
-                                    <p className="text-sm">
-                                        {renderMessage(n)}
-                                    </p>
-
-                                    <span className="text-xs mt-1 block">
-                                        {formatDate(n.created_at)}
-                                    </span>
-                                </div>
-
-                                {/* Unread indicator */}
-                                {!n.read && (
-                                    <span className="ml-3 w-3 h-3 bg-blue-500 rounded-full mt-2 flex-shrink-0" />
-                                )}
-                            </li>
-                        );
-                    })}
-            </ul>
-
-            {/* Read more */}
-            {visibleCount < notificationList.length && (
-                <div className="text-center mt-6">
-                    <button
-                        type="button"
-                        onClick={() =>
-                            setVisibleCount((prev) => prev + 10)
-                        }
-                        className="px-6 py-2 bg-blue-600 text-white rounded-full hover:bg-blue-700 transition duration-200"
+                {[...Array(6)].map((_, index) => (
+                    <View
+                        key={index}
+                        className="flex-row items-start p-4 rounded-xl border border-gray-200 bg-white mb-3"
                     >
-                        Read More Notifications
-                    </button>
-                </div>
+                        <View className="w-12 h-12 rounded-full bg-gray-200 mr-3" />
+
+                        <View className="flex-1 gap-3">
+                            <View className="h-4 w-4/5 rounded bg-gray-200" />
+                            <View className="h-4 w-3/5 rounded bg-gray-200" />
+                            <View className="h-3 w-20 rounded bg-gray-200" />
+                        </View>
+                    </View>
+                ))}
+            </ScrollView>
+        );
+    }
+
+    return (
+        <View className="flex-1 bg-gray-50">
+
+            {/* -------------------------------- */}
+            {/* POPUP NOTIFICATION BANNER */}
+            {/* -------------------------------- */}
+
+            {popupNotification && (
+                <Animated.View
+                    style={{
+                        position: "absolute",
+                        top: 8,
+                        left: 12,
+                        right: 12,
+                        zIndex: 9999,
+                        elevation: 15,
+                        transform: [
+                            { translateY: slideAnimation },
+                        ],
+                    }}
+                >
+                    <Pressable
+                        onPress={() =>
+                            handleClick(popupNotification)
+                        }
+                        className="bg-white rounded-2xl p-4 shadow-2xl border border-gray-200"
+                    >
+
+                        <View className="flex-row items-center justify-between mb-3">
+
+                            <View className="flex-row items-center gap-2">
+
+                                <Ionicons
+                                    name="notifications"
+                                    size={18}
+                                    color="#2563EB"
+                                />
+
+                                <Text className="text-gray-900 font-bold text-sm">
+                                    Al-Islami
+                                </Text>
+
+                                <Text className="text-gray-400 text-xs">
+                                    • Now
+                                </Text>
+
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={dismissPopup}
+                                className="p-1"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={20}
+                                    color="#6B7280"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        <View className="flex-row items-center">
+
+                            {(() => {
+                                const avatar = getAvatar(popupNotification);
+                                const name = getNotificationName(popupNotification);
+
+                                const validImage =
+                                    typeof avatar === "string" &&
+                                    (
+                                        avatar.startsWith("http://") ||
+                                        avatar.startsWith("https://")
+                                    );
+
+                                return validImage ? (
+                                    <Image
+                                        source={{ uri: avatar }}
+                                        className="w-12 h-12 rounded-full mr-3"
+                                    />
+                                ) : (
+                                    <View
+                                        style={{
+                                            backgroundColor: getColor(name),
+                                        }}
+                                        className="w-12 h-12 rounded-full mr-3 items-center justify-center"
+                                    >
+                                        <Text className="text-white font-bold text-xl">
+                                            {getInitial(name)}
+                                        </Text>
+                                    </View>
+                                );
+                            })()}
+
+                            <View className="flex-1">
+
+                                <Text className="font-bold text-gray-900 text-sm">
+                                    {getNotificationName(popupNotification)}
+                                </Text>
+
+                                <Text
+                                    numberOfLines={2}
+                                    className="text-gray-600 text-sm mt-1"
+                                >
+                                    {renderMessage(popupNotification)}
+                                </Text>
+
+                            </View>
+
+                        </View>
+
+                        <Text className="text-blue-600 text-xs font-semibold mt-3">
+                            Tap to view notification
+                        </Text>
+
+                    </Pressable>
+                </Animated.View>
             )}
-        </div>
+
+            {/* -------------------------------- */}
+            {/* EMPTY STATE */}
+            {/* -------------------------------- */}
+
+            {notificationList.length === 0 ? (
+                <View className="flex-1 items-center justify-center p-6">
+
+                    <Ionicons
+                        name="notifications-off-outline"
+                        size={65}
+                        color="#9CA3AF"
+                    />
+
+                    <Text className="text-xl font-bold text-gray-700 mt-4">
+                        No Notifications
+                    </Text>
+
+                    <Text className="text-gray-500 mt-2 text-center">
+                        You're all caught up. New notifications will appear here.
+                    </Text>
+
+                </View>
+            ) : (
+
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{
+                        padding: 16,
+                        paddingBottom: 40,
+                    }}
+                >
+
+                    {/* HEADER */}
+                    <Text className="text-2xl font-bold text-gray-900 mb-5">
+                        Notifications
+                    </Text>
+
+                    {/* NOTIFICATION LIST */}
+                    {notificationList
+                        .slice(0, visibleCount)
+                        .map(notification => {
+
+                            const avatar = getAvatar(notification);
+
+                            const notificationName =
+                                getNotificationName(notification);
+
+                            const isImage =
+                                typeof avatar === "string" &&
+                                (
+                                    avatar.startsWith("http://") ||
+                                    avatar.startsWith("https://")
+                                );
+
+                            const avatarColor =
+                                getColor(notificationName);
+
+                            return (
+                                <TouchableOpacity
+                                    key={notification.id}
+                                    activeOpacity={0.75}
+                                    onPress={() =>
+                                        handleClick(notification)
+                                    }
+                                    className={`flex-row items-start p-4 rounded-xl mb-3 border ${
+                                        notification.read
+                                            ? "bg-white border-green-200"
+                                            : "bg-blue-50 border-blue-600 border-2"
+                                    }`}
+                                >
+
+                                    {/* AVATAR */}
+                                    <View className="mr-3">
+
+                                        {isImage ? (
+                                            <Image
+                                                source={{ uri: avatar }}
+                                                className="w-12 h-12 rounded-full"
+                                            />
+                                        ) : (
+                                            <View
+                                                style={{
+                                                    backgroundColor: avatarColor,
+                                                }}
+                                                className="w-12 h-12 rounded-full items-center justify-center"
+                                            >
+                                                <Text className="text-white font-semibold text-xl">
+                                                    {getInitial(notificationName)}
+                                                </Text>
+                                            </View>
+                                        )}
+
+                                    </View>
+
+                                    {/* CONTENT */}
+                                    <View className="flex-1">
+
+                                        <Text className="text-sm text-gray-800 leading-5">
+                                            {renderMessage(notification)}
+                                        </Text>
+
+                                        <Text className="text-xs text-gray-500 mt-2">
+                                            {formatDate(notification.created_at)}
+                                        </Text>
+
+                                    </View>
+
+                                    {/* UNREAD INDICATOR */}
+                                    {!notification.read && (
+                                        <View className="w-3 h-3 bg-blue-600 rounded-full mt-2 ml-3" />
+                                    )}
+
+                                </TouchableOpacity>
+                            );
+                        })}
+
+                    {/* READ MORE */}
+                    {visibleCount < notificationList.length && (
+                        <TouchableOpacity
+                            onPress={() =>
+                                setVisibleCount(prev => prev + 10)
+                            }
+                            className="bg-blue-600 rounded-full py-3 px-6 self-center mt-4"
+                        >
+                            <Text className="text-white font-bold">
+                                Read More Notifications
+                            </Text>
+                        </TouchableOpacity>
+                    )}
+
+                </ScrollView>
+            )}
+
+        </View>
     );
 };
 

@@ -1,307 +1,344 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+} from "react-native";
+
 import api from "../../Api/axios";
 import { useAuth } from "../../layout/AuthProvider";
 import MentorCard from "./MentorCard";
 
-
-
-export default function GetMentor({teachers, setTeachers, requestStatus, setRequestStatus, loading,
-  coursetitles, setBadges, badges
+export default function GetMentor({
+    teachers = [],
+    setTeachers,
+    requestStatus = {},
+    setRequestStatus,
+    loading,
+    coursetitles = [],
+    setBadges,
+    badges,
 }) {
-  const { user } = useAuth();
-  const authReady = user !== null;
+    const { user } = useAuth();
+    const authReady = user !== null;
 
-  const [notification, setNotification] = useState(null);
-  const [selectedTeacher, setSelectedTeacher] = useState(null);
-  const [loadingId, setLoadingId] = useState(null);
-  const [selectedCoursetitles, setSelectedCoursetitles] = useState("");
-  const [teacherReviews, setTeacherReviews] = useState([]);
-  const [averageRating, setAverageRating] = useState(0);
-  const [reviewCount, setReviewCount] = useState(0);
-  const [reviewLoading, setReviewLoading] = useState(false);
+    const [notification, setNotification] = useState(null);
+    const [selectedTeacher, setSelectedTeacher] = useState(null);
+    const [loadingId, setLoadingId] = useState(null);
+    const [selectedCoursetitles, setSelectedCoursetitles] = useState(null);
 
-useEffect(() => {
-  if (!selectedTeacher) return;
+    const [teacherReviews, setTeacherReviews] = useState([]);
+    const [averageRating, setAverageRating] = useState(0);
+    const [reviewCount, setReviewCount] = useState(0);
+    const [reviewLoading, setReviewLoading] = useState(false);
 
-  const fetchReviews = async () => {
-    try {
-      setReviewLoading(true);
+    // Fetch selected teacher reviews
+    useEffect(() => {
+        if (!selectedTeacher) {
+            setTeacherReviews([]);
+            setAverageRating(0);
+            setReviewCount(0);
+            return;
+        }
 
-      const res = await api.get("/api/teacher/reviews", {
-        params: {
-          teacher_id: selectedTeacher.id,
-        },
-      });
+        let cancelled = false;
 
-      setTeacherReviews(res.data.reviews || []);
-      setAverageRating(res.data.average_rating || 0);
-      setReviewCount(res.data.review_count || 0);
-    } catch (err) {
-      console.log(err);
+        const fetchReviews = async () => {
+            try {
+                setReviewLoading(true);
 
-      setTeacherReviews([]);
-      setAverageRating(0);
-      setReviewCount(0);
-    } finally {
-      setReviewLoading(false);
-    }
-  };
+                const res = await api.get("/api/teacher/reviews", {
+                    params: {
+                        teacher_id: selectedTeacher.id,
+                    },
+                });
 
-  fetchReviews();
-}, [selectedTeacher]);
+                if (cancelled) return;
 
+                setTeacherReviews(res.data.reviews || []);
+                setAverageRating(res.data.average_rating || 0);
+                setReviewCount(res.data.review_count || 0);
+            } catch (error) {
+                console.log(error);
 
+                if (!cancelled) {
+                    setTeacherReviews([]);
+                    setAverageRating(0);
+                    setReviewCount(0);
+                }
+            } finally {
+                if (!cancelled) {
+                    setReviewLoading(false);
+                }
+            }
+        };
 
-  
+        fetchReviews();
 
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedTeacher]);
 
+    // Send live class request
+    const sendLiveRequest = async (teacherId) => {
+        try {
+            await api.post("/api/live-class/request", {
+                teacher_id: teacherId,
+            });
 
+            setTeachers((prev) =>
+                prev.filter((teacher) => teacher.id !== teacherId)
+            );
 
-  const sendLiveRequest = async (teacherId) => {
-  await api.post("/api/live-class/request", { teacher_id: teacherId });
+            setRequestStatus((prev) => ({
+                ...prev,
+                [teacherId]: "pending",
+            }));
 
-  setTeachers(prev =>
-    prev.filter(t => t.id !== teacherId)
-  );
-};
+            setNotification({
+                type: "success",
+                message: "Live class request sent successfully.",
+            });
 
+        } catch (error) {
+            console.error(error);
 
-useEffect(() => {
-  const fetchRequestStatus = async () => {
-    try {
-      const res = await api.get("/api/live-class/my-requests");
-      const statusObj = {};
-      res.data.requests.forEach(r => {
-        statusObj[r.teacher_id] = r.status;
-      });
-      setRequestStatus(statusObj);
-    } catch (err) {
-      console.error(err);
-    }
-  };
+            setNotification({
+                type: "error",
+                message:
+                    error.response?.data?.message ||
+                    "Unable to send live class request.",
+            });
 
-  fetchRequestStatus();
-}, []);
+            throw error;
+        }
+    };
 
+    // Fetch existing request statuses
+    useEffect(() => {
+        const fetchRequestStatus = async () => {
+            try {
+                const res = await api.get("/api/live-class/my-requests");
 
-  
+                const statusObj = {};
 
-  useEffect(() => {
-  if (!notification) return;
+                (res.data.requests || []).forEach((request) => {
+                    statusObj[request.teacher_id] = request.status;
+                });
 
-  const timer = setTimeout(() => {
-    setNotification(null);
-  }, 3000);
+                setRequestStatus(statusObj);
+            } catch (error) {
+                console.error(error);
+            }
+        };
 
-  return () => clearTimeout(timer);
-}, [notification]);
+        fetchRequestStatus();
+    }, [setRequestStatus]);
 
+    // Clear notification
+    useEffect(() => {
+        if (!notification) return;
 
-const filteredCourse = teachers
-  // 1️⃣ Filter by course (if selected)
-  .filter(t =>
-    selectedCoursetitles
-      ? Number(t.coursetitle_id) === Number(selectedCoursetitles)
-      : true
-  )
-  // 2️⃣ Remove pending & accepted
-  .filter(t =>
-    requestStatus[t.id] !== "pending" &&
-    requestStatus[t.id] !== "accepted"
-  );
+        const timer = setTimeout(() => {
+            setNotification(null);
+        }, 3000);
 
+        return () => clearTimeout(timer);
+    }, [notification]);
 
-if (loading) {
-  return (
-    <div className="flex flex-col lg:flex-row min-h-screen bg-[var(--bg-color)]">
+    // Filter teachers by course and request status
+    const filteredCourse = teachers.filter((teacher) => {
+        const matchesCourse = selectedCoursetitles
+            ? Number(teacher.coursetitle_id) ===
+              Number(selectedCoursetitles)
+            : true;
 
-      {/* Sidebar */}
-      <aside className="hidden lg:block lg:w-72 p-4 mt-20">
-        <div className="animate-pulse space-y-4">
-          {[...Array(9)].map((_, i) => (
-            <div
-              key={i}
-              className="h-12 bg-gray-200 rounded-lg"
-            />
-          ))}
-        </div>
-      </aside>
+        const status = requestStatus[teacher.id];
 
-      {/* Main */}
-      <div className="flex-1 p-6 mt-20">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        return (
+            matchesCourse &&
+            status !== "pending" &&
+            status !== "accepted"
+        );
+    });
 
-          {[...Array(6)].map((_, index) => (
-            <div
-              key={index}
-              className="bg-white rounded-lg h-64 overflow-hidden shadow-xl border border-gray-300 p-4 animate-pulse relative"
-            >
-              {/* Avatar */}
-              <div className="w-24 h-24 rounded-full bg-gray-200 mx-auto mb-4" />
+    const selectCourse = (courseId) => {
+        setSelectedCoursetitles(courseId);
+    };
 
-              {/* Name */}
-              <div className="h-4 w-40 bg-gray-200 rounded mx-auto mb-2" />
+    // Skeleton loader
+    const SkeletonCard = () => (
+        <View className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-800 p-4 mb-4">
+            <View className="items-center">
+                <View className="w-24 h-24 rounded-full bg-gray-200 dark:bg-gray-700 mb-4" />
 
-              {/* Course */}
-              <div className="h-3 w-28 bg-gray-200 rounded mx-auto mb-2" />
+                <View className="h-4 w-40 rounded bg-gray-200 dark:bg-gray-700 mb-3" />
 
-              {/* Experience */}
-              <div className="h-4 w-full bg-gray-200 rounded mx-auto mb-4" />
+                <View className="h-3 w-28 rounded bg-gray-200 dark:bg-gray-700 mb-3" />
 
-              {/* Description */}
-              
+                <View className="h-3 w-full rounded bg-gray-200 dark:bg-gray-700 mb-2" />
 
-              {/* Buttons */}
-              <div className="absolute bottom-0 left-0 right-0 h-16 border-t border-gray-200 flex justify-center items-center gap-2">
-                <div className="h-9 w-28 bg-gray-200 rounded"></div>
-                <div className="h-9 w-28 bg-gray-200 rounded"></div>
-              </div>
-            </div>
-          ))}
+                <View className="h-3 w-4/5 rounded bg-gray-200 dark:bg-gray-700 mb-4" />
 
-        </div>
-      </div>
+                <View className="flex-row gap-2">
+                    <View className="h-9 w-24 rounded-lg bg-gray-200 dark:bg-gray-700" />
+                    <View className="h-9 w-24 rounded-lg bg-gray-200 dark:bg-gray-700" />
+                </View>
+            </View>
+        </View>
+    );
 
-    </div>
-  );
-}
-
-
-  return (
-    <>
-    
-   
-      <div className="flex flex-col lg:flex-row min-h-screen bg-[var(--bg-color)] text-[var(--text-color)]">
-        {/* Sidebar */}
-        <aside
-          className={`fixed hidden lg:block top-[85px] left-2 rounded-xl h-full lg:w-64 lg:py-4 
-            bg-[var(--bg-color)] text-[var(--text-color)] border border-t border-2 py-4 sm:px-3 px-4 z-40
-            transform transition-transform duration-300
-            overflow-y-auto overflow-x-hidden
-            scrollbar scrollbar-thumb-gray-50 scrollbar-track-transparent scrollbar-thin`}
-        >
-
-          <h3 className="text-xs text-blue-800 font-bold mb-5">FILTER TEACHER COURSE</h3>
-          <ul className="space-y-2 mb-">
-            <li
-              onClick={() => setSelectedCoursetitles(null)}
-              style={{
-                  margin: 2
-                }}
-              className={`cursor-pointer p-2 text-sm rounded-lg mb-5 ${
-                !selectedCoursetitles
-                  ? "bg-blue-500 text-white hover:text-white hover:bg-blue-400 font-semibold"
-                  : "hover:border border-blue-300 bg-transparent text-[var(--text-color)]"
-              }`}
-            >
-              All Teacher
-            </li>
-
-            {coursetitles.map((course) => (
-              <li
-                key={course.id}
-                onClick={() => setSelectedCoursetitles(course.id)} style={{
-                  margin: 5
-                }}
-                className={`cursor-pointer px-2 py-2 -my-3 space-y-0 rounded-lg capitalize ${
-                  selectedCoursetitles === course.id ? "bg-blue-500 text-white"
-                  : "hover:border border-blue-300 bg-transparent text-[var(--text-color)]"
-                }`}
-              >
-                {course.name}
-              </li>
-            ))}
-          </ul>
-        </aside>
-
-<div className="lg:hidden block">
-        <ul className="flex space-x-1 w-80 md:w-[700px] py-2 px-2 -mb-16 mt-24 items-center mx-auto overflow-x-auto overflow-y-hidden 
-        scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin">
-  <li
-    onClick={() => setSelectedCoursetitles(null)}
-    className={`cursor-pointer whitespace-nowrap px-4 py-1 font-semibold w-24 h-10 mx-auto flex flex-col items-center justify-center  rounded-lg ${
-      !selectedCoursetitles
-        ? "bg-blue-500 text-white"
-        : "bg-gray-200 bg-transparent text-[var(--text-color)]"
-    }`}
-  >
-    All Teacher 
-  </li>
-
-  {coursetitles.map((course) => (
-    <li
-      key={course.id}
-      onClick={() => setSelectedCoursetitles(course.id)}
-      className={`cursor-pointer whitespace-nowrap mx-auto flex flex-col items-center justify-center px-4 py-1 font-semibold h-10  rounded-lg ${
-        selectedCoursetitles === course.id
-          ? "bg-blue-500 text-white"
-        : "bg-gray-200 bg-transparent text-[var(--text-color)]"
-      }`}
-    >
-      {course.name}
-    </li>
-  ))}
-</ul>
-</div>
-        {/* Main Content */}
-        <div className="flex-1 transition-all p-4 lg:mt-20 mt-10 lg:ml-64 flex flex-col items-center">
-          {loading ? (
-            // Skeleton loader lg:ml
-            <div className="space-y-4 w-full max-w-md">
-              <div className="animate-pulse flex items-center gap-3">
-                <div className="w-12 h-12 bg-gray-300 rounded-full" />
-                <div className="flex-1 space-y-2 py-1">
-                  <div className="h-3 bg-gray-300 rounded" />
-                  <div className="h-2 bg-gray-300 rounded w-1/2" />
-                </div>
-              </div>
-              {[...Array(5)].map((_, i) => (
-                <div key={i} className="flex items-center gap-3 animate-pulse">
-                  <div className="w-14 h-10 bg-gray-300 rounded" />
-                  <div className="h-3 bg-gray-300 rounded w-3/4" />
-                </div>
-              ))}
-            </div>
-          ) : filteredCourse.length > 0 ? (
-            <>
-              {/* Video List */}
-              <ul className="grid 
-              grid-cols-1 
-              md:grid-cols-3 lg:grid-cols-4  
-              space-x-3 space-y-0
-              justify-items-center items-center
-              w-full">
-                {filteredCourse.map((t) => (
-            
-                  <li key={t.id}>
-
-                  {/* Admin Details */}
-
-                {/* Video Thumbnail */}
-                <div>
-                 <MentorCard t={t} selectedTeacher={selectedTeacher} 
-                 loadingId={loadingId} notification={notification} filteredCourse={filteredCourse}
-                 setRequestStatus={setRequestStatus} requestStatus={requestStatus} 
-                 setSelectedTeacher={setSelectedTeacher} setLoadingId={setLoadingId} 
-                 setNotification={setNotification} sendLiveRequest={sendLiveRequest}
-                  user={user} authReady={authReady} teacherReviews={teacherReviews}
-                  reviewCount={reviewCount} reviewLoading={reviewLoading}
-                  averageRating={averageRating} badges={badges} setBadges={setBadges}
-                 />
-                </div>
-              </li>
-
+    if (loading) {
+        return (
+            <View className="flex-1 bg-gray-50 dark:bg-black px-4 pt-6">
+                {[...Array(5)].map((_, index) => (
+                    <SkeletonCard key={index} />
                 ))}
-              </ul>
-              {/* --- LIKE • COMMENT • SHARE BAR --- */}
-      
-            </>
-          ) : (
-            <p className="text-sm text-[var(--text-color)] mt-6">No Teacher Course available</p>
-          )}
-        </div>
-  </div>
-  </>
-  );
-}
+            </View>
+        );
+    }
 
+    return (
+        <View className="flex-1 bg-gray-50 dark:bg-black">
+
+            {/* COURSE FILTERS */}
+            <View className="pt-3 pb-2">
+                <Text className="text-xs font-bold text-blue-800 dark:text-blue-400 px-4 mb-3">
+                    FILTER TEACHER COURSE
+                </Text>
+
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{
+                        paddingHorizontal: 12,
+                        gap: 8,
+                    }}
+                >
+                    <TouchableOpacity
+                        onPress={() => selectCourse(null)}
+                        className={`px-4 py-3 rounded-xl ${
+                            !selectedCoursetitles
+                                ? "bg-blue-600"
+                                : "bg-gray-200 dark:bg-gray-800"
+                        }`}
+                    >
+                        <Text
+                            className={`font-semibold ${
+                                !selectedCoursetitles
+                                    ? "text-white"
+                                    : "text-gray-800 dark:text-gray-200"
+                            }`}
+                        >
+                            All Teacher
+                        </Text>
+                    </TouchableOpacity>
+
+                    {coursetitles.map((course) => {
+                        const selected =
+                            Number(selectedCoursetitles) ===
+                            Number(course.id);
+
+                        return (
+                            <TouchableOpacity
+                                key={course.id}
+                                onPress={() => selectCourse(course.id)}
+                                className={`px-4 py-3 rounded-xl ${
+                                    selected
+                                        ? "bg-blue-600"
+                                        : "bg-gray-200 dark:bg-gray-800"
+                                }`}
+                            >
+                                <Text
+                                    className={`font-semibold ${
+                                        selected
+                                            ? "text-white"
+                                            : "text-gray-800 dark:text-gray-200"
+                                    }`}
+                                >
+                                    {course.name}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </ScrollView>
+            </View>
+
+            {/* NOTIFICATION */}
+            {notification && (
+                <View
+                    className={`mx-4 mt-2 p-3 rounded-xl ${
+                        notification.type === "success"
+                            ? "bg-green-100"
+                            : "bg-red-100"
+                    }`}
+                >
+                    <Text
+                        className={`text-sm font-medium ${
+                            notification.type === "success"
+                                ? "text-green-800"
+                                : "text-red-700"
+                        }`}
+                    >
+                        {notification.message}
+                    </Text>
+                </View>
+            )}
+
+            {/* MAIN CONTENT */}
+            <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                    padding: 12,
+                    paddingBottom: 35,
+                }}
+                showsVerticalScrollIndicator={false}
+            >
+                {filteredCourse.length > 0 ? (
+                    <View className="flex-row flex-wrap justify-between">
+                        {filteredCourse.map((teacher) => (
+                            <View
+                                key={teacher.id}
+                                className="w-full mb-4"
+                            >
+                                <MentorCard
+                                    t={teacher}
+                                    selectedTeacher={selectedTeacher}
+                                    loadingId={loadingId}
+                                    notification={notification}
+                                    filteredCourse={filteredCourse}
+                                    setRequestStatus={setRequestStatus}
+                                    requestStatus={requestStatus}
+                                    setSelectedTeacher={setSelectedTeacher}
+                                    setLoadingId={setLoadingId}
+                                    setNotification={setNotification}
+                                    sendLiveRequest={sendLiveRequest}
+                                    user={user}
+                                    authReady={authReady}
+                                    teacherReviews={teacherReviews}
+                                    reviewCount={reviewCount}
+                                    reviewLoading={reviewLoading}
+                                    averageRating={averageRating}
+                                    badges={badges}
+                                    setBadges={setBadges}
+                                />
+                            </View>
+                        ))}
+                    </View>
+                ) : (
+                    <View className="flex-1 items-center justify-center py-16">
+                        <Text className="text-sm text-gray-500 dark:text-gray-400 text-center">
+                            No Teacher Course available
+                        </Text>
+                    </View>
+                )}
+            </ScrollView>
+
+        </View>
+    );
+}

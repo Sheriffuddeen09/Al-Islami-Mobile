@@ -1,661 +1,396 @@
+
 import React, { useEffect, useRef, useState } from "react";
 import {
-  X,
-  Volume2,
-  VolumeX,
-  Maximize,
-  Play,
-  Pause,
-  Loader2,
-} from "lucide-react";
+    View,
+    Text,
+    Pressable,
+    Modal,
+    ActivityIndicator,
+} from "react-native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import Slider from "@react-native-community/slider";
+import { VideoView, useVideoPlayer, useEvent } from "expo-video";
+import api from "../../Api/axios";
 
 export default function PostCommentVideo({ video }) {
-  const [open, setOpen] = useState(false);
-
-  const videoRef = useRef(null);
-  const containerRef = useRef(null);
-  const [showControls, setShowControls] = useState(true);
-  const controlsTimerRef = useRef(null);
-  const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(false);
-
-  const [volume, setVolume] = useState(1);
-
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
-
-  const [speed, setSpeed] = useState(1);
-
-  const [loading, setLoading] = useState(false);
-
-
-  const src = `http://127.0.0.1:8000/storage/${video}`;
-
-  const formatTime = (time) => {
-    if (!Number.isFinite(time)) {
-      return "00:00";
-    }
-
-    const minutes = Math.floor(time / 60);
-    const seconds = Math.floor(time % 60);
-
-    return `${String(minutes).padStart(2, "0")}:${String(
-      seconds
-    ).padStart(2, "0")}`;
-  };
-
-  const showVideoControls = () => {
-  setShowControls(true);
-
-  if (controlsTimerRef.current) {
-    clearTimeout(controlsTimerRef.current);
-  }
-
-  controlsTimerRef.current = setTimeout(() => {
-    setShowControls(false);
-  }, 2500);
-};
-
-
-
-  const togglePlay = async (e) => {
-    e?.stopPropagation();
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    try {
-      if (videoElement.paused) {
-        setLoading(true);
-        await videoElement.play();
-      } else {
-        videoElement.pause();
-      }
-    } catch (error) {
-      console.error("Video play error:", error);
-      setLoading(false);
-    }
-  };
-
-  const toggleMute = (e) => {
-    e?.stopPropagation();
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    const nextMuted = !videoElement.muted;
-
-    videoElement.muted = nextMuted;
-
-    setMuted(nextMuted);
-  };
-
-  const handleVolume = (e) => {
-    e.stopPropagation();
-
-    const value = Number(e.target.value);
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    videoElement.volume = value;
-
-    if (value === 0) {
-      videoElement.muted = true;
-      setMuted(true);
-    } else {
-      videoElement.muted = false;
-      setMuted(false);
-    }
-
-    setVolume(value);
-  };
-
-  const handleSeek = (e) => {
-    e.stopPropagation();
-
-    const value = Number(e.target.value);
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    videoElement.currentTime = value;
-
-    setCurrentTime(value);
-  };
-
-  const handleSpeed = (e) => {
-    e.stopPropagation();
-
-    const value = Number(e.target.value);
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    videoElement.playbackRate = value;
-
-    setSpeed(value);
-  };
-
-  const toggleFullscreen = async (e) => {
-    e.stopPropagation();
-
-    const container = containerRef.current;
-
-    if (!container) return;
-
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else {
-        await container.requestFullscreen();
-      }
-    } catch (error) {
-      console.error("Fullscreen error:", error);
-    }
-  };
-
-  const closeVideo = (e) => {
-    e?.stopPropagation();
-
-    const videoElement = videoRef.current;
-
-    if (videoElement) {
-      videoElement.pause();
-      videoElement.currentTime = 0;
-    }
-
-    setPlaying(false);
-    setCurrentTime(0);
-    setOpen(false);
-    setLoading(false);
-  };
-
-  const handleLoadStart = () => {
-    setLoading(true);
-  };
-
-  const handleLoadedMetadata = () => {
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    setDuration(videoElement.duration || 0);
-
-    videoElement.volume = volume;
-    videoElement.muted = muted;
-    videoElement.playbackRate = speed;
-  };
-
-  const handleCanPlay = () => {
-    setLoading(false);
-  };
-
-  const handleWaiting = () => {
-    setLoading(true);
-  };
-
-  const handlePlaying = () => {
-    setLoading(false);
-    setPlaying(true);
-  };
-
-  const handleTimeUpdate = () => {
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    setCurrentTime(videoElement.currentTime);
-  };
-
-  const handlePlay = () => {
-    setPlaying(true);
-  };
-
-  const handlePause = () => {
-    setPlaying(false);
-  };
-
-  const handleEnded = () => {
-    setPlaying(false);
-    setLoading(false);
-    setCurrentTime(duration);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-
-    const videoElement = videoRef.current;
-
-    if (!videoElement) return;
-
-    setLoading(true);
-
-    videoElement.volume = volume;
-    videoElement.muted = muted;
-    videoElement.playbackRate = speed;
-
-    const playVideo = async () => {
-      try {
-        await videoElement.play();
-      } catch (error) {
-        console.error("Autoplay error:", error);
-        setLoading(false);
-      }
+    const [open, setOpen] = useState(false);
+    const [showControls, setShowControls] = useState(true);
+    const [muted, setMuted] = useState(false);
+    const [volume, setVolume] = useState(1);
+    const [speed, setSpeed] = useState(1);
+    const [showSpeedOptions, setShowSpeedOptions] = useState(false);
+
+    const controlsTimerRef = useRef(null);
+
+    // Use the configured Laravel URL rather than hardcoding localhost.
+    const BASE_URL = (
+        api.defaults?.baseURL || "http://127.0.0.1:8000/api"
+    ).replace(/\/api\/?$/, "");
+
+    const src = video
+        ? `${BASE_URL}/storage/${String(video).replace(/^\/+/, "")}`
+        : null;
+
+    const player = useVideoPlayer(src, (player) => {
+        player.loop = false;
+        player.muted = true;
+        player.volume = 1;
+    });
+
+    const playingEvent = useEvent(player, "playingChange", {
+        isPlaying: player.playing,
+    });
+
+    const timeEvent = useEvent(player, "timeUpdate", {
+        currentTime: 0,
+    });
+
+    const statusEvent = useEvent(player, "statusChange", {
+        status: player.status,
+    });
+
+    const playing = playingEvent.isPlaying;
+    const currentTime = timeEvent.currentTime || 0;
+    const duration = player.duration || 0;
+
+    const loading =
+        statusEvent.status === "loading" ||
+        statusEvent.status === "idle";
+
+    const formatTime = (time) => {
+        if (!Number.isFinite(time)) return "00:00";
+
+        const minutes = Math.floor(time / 60);
+        const seconds = Math.floor(time % 60);
+
+        return `${String(minutes).padStart(2, "0")}:${String(
+            seconds
+        ).padStart(2, "0")}`;
     };
 
-    playVideo();
-
-    return () => {
-      videoElement.pause();
+    const clearControlsTimer = () => {
+        if (controlsTimerRef.current) {
+            clearTimeout(controlsTimerRef.current);
+            controlsTimerRef.current = null;
+        }
     };
-  }, [open]);
 
+    const showVideoControls = () => {
+        setShowControls(true);
+        clearControlsTimer();
 
-  if (!video) return null;
+        controlsTimerRef.current = setTimeout(() => {
+            setShowControls(false);
+        }, 3000);
+    };
 
+    const togglePlay = () => {
+        if (playing) {
+            player.pause();
+        } else {
+            player.play();
+        }
 
+        showVideoControls();
+    };
 
-  return (
-    <>
-      {/* VIDEO THUMBNAIL */}
-      <div
-        className="
-          relative
-          w-40
-          h-32
-          mx-auto
-          mt-2
-          rounded-lg
-          overflow-hidden
-          cursor-pointer
-          bg-black
-        "
-        onClick={() => setOpen(true)}
-      >
-        <video
-          src={src}
-          className="w-full h-full object-cover"
-          muted
-          playsInline
-          preload="metadata"
-        />
+    const toggleMute = () => {
+        const nextMuted = !muted;
 
-        <div
-          className="
-            absolute
-            inset-0
-            flex
-            items-center
-            justify-center
-            bg-black/10
-          "
-        >
-          <div
-            className="
-              w-10
-              h-10
-              rounded-full
-              bg-black/60
-              flex
-              items-center
-              justify-center
-              text-white
-            "
-          >
-            <Play size={18} fill="white" />
-          </div>
-        </div>
-      </div>
+        setMuted(nextMuted);
+        player.muted = nextMuted;
 
-      {/* FULL VIDEO MODAL */}
-      {open && (
-        <div
-          className="
-            fixed
-            inset-0
-            bg-black/95
-            flex
-            items-center
-            justify-center
-            z-[100]
-            p-4
-          "
-          onClick={closeVideo}
-        >
-          <div
-            ref={containerRef}
-            className="
-              relative
-              w-full
-              max-w-5xl
-              h-full
-              max-h-[92vh]
-              flex
-              items-center
-              justify-center
-              bg-black
-              rounded-xl
-              overflow-hidden
-              cursor-default
-            "
-            onClick={(e) => {
-              e.stopPropagation();
-              showVideoControls();
-            }}
-            onMouseMove={showVideoControls}
-            onMouseEnter={showVideoControls}
-            onTouchStart={showVideoControls}
-          >
-            {/* VIDEO */}
-            <video
-              ref={videoRef}
-              src={src}
-              className="
-                max-h-full
-                max-w-full
-                w-full
-                h-full
-                object-contain
-              "
-              playsInline
-              preload="metadata"
-              onLoadStart={handleLoadStart}
-              onLoadedMetadata={handleLoadedMetadata}
-              onCanPlay={handleCanPlay}
-              onWaiting={handleWaiting}
-              onPlaying={handlePlaying}
-              onTimeUpdate={handleTimeUpdate}
-              onPlay={handlePlay}
-              onPause={handlePause}
-              onEnded={handleEnded}
-              onClick={togglePlay}
-            />
+        showVideoControls();
+    };
 
-            {/* LOADING */}
-            {loading && (
-              <div
-                className="
-                  absolute
-                  inset-0
-                  flex
-                  items-center
-                  justify-center
-                  pointer-events-none
-                  z-30
-                "
-              >
-                <Loader2
-                  size={42}
-                  className="
-                    animate-spin
-                    text-white
-                  "
-                />
-              </div>
-            )}
+    const handleVolume = (value) => {
+        setVolume(value);
+        player.volume = value;
 
-            {/* TOP CONTROLS */}
-            {showControls && (
-            <div
-              className="
-                absolute
-                top-0
-                left-0
-                right-0
-                flex
-                items-center
-                justify-between
-                px-4
-                py-4
-                bg-gradient-to-b
-                from-black/80
-                to-transparent
-                z-20
-              "
+        const shouldMute = value === 0;
+
+        setMuted(shouldMute);
+        player.muted = shouldMute;
+    };
+
+    const handleSeek = (value) => {
+        player.currentTime = value;
+    };
+
+    const handleSpeed = (value) => {
+        setSpeed(value);
+        player.playbackRate = value;
+        setShowSpeedOptions(false);
+        showVideoControls();
+    };
+
+    const openVideo = () => {
+        setOpen(true);
+        setShowControls(true);
+    };
+
+    const closeVideo = () => {
+        player.pause();
+        player.currentTime = 0;
+
+        setOpen(false);
+        setShowControls(true);
+        setShowSpeedOptions(false);
+
+        clearControlsTimer();
+    };
+
+    useEffect(() => {
+        if (open) {
+            player.muted = muted;
+            player.volume = volume;
+            player.playbackRate = speed;
+
+            player.play();
+            showVideoControls();
+        } else {
+            player.pause();
+        }
+
+        return () => {
+            clearControlsTimer();
+        };
+    }, [open]);
+
+    useEffect(() => {
+        return () => {
+            clearControlsTimer();
+        };
+    }, []);
+
+    if (!video) return null;
+
+    return (
+        <>
+            {/* VIDEO THUMBNAIL */}
+            <Pressable
+                onPress={openVideo}
+                className="w-40 h-32 mx-auto mt-2 rounded-xl overflow-hidden bg-black items-center justify-center"
             >
-              {/* LEFT */}
-              <div
-                className="
-                  flex
-                  items-center
-                  gap-3
-                "
-              >
-                {/* MUTE */}
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  className="
-                    w-9
-                    h-9
-                    rounded-full
-                    bg-black/60
-                    text-white
-                    flex
-                    items-center
-                    justify-center
-                    hover:bg-black/80
-                  "
-                >
-                  {muted || volume === 0 ? (
-                    <VolumeX size={19} />
-                  ) : (
-                    <Volume2 size={19} />
-                  )}
-                </button>
-
-                {/* THIN SPEAKER RANGE */}
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.01"
-                  value={muted ? 0 : volume}
-                  onChange={handleVolume}
-                  onClick={(e) => e.stopPropagation()}
-                  className="
-                    w-20
-                    h-1
-                    accent-white
-                    cursor-pointer
-                  "
-                  aria-label="Volume"
+                <VideoView
+                    player={player}
+                    style={{
+                        width: "100%",
+                        height: "100%",
+                    }}
+                    contentFit="cover"
+                    nativeControls={false}
+                    allowsPictureInPicture={false}
                 />
 
-                {/* SPEED SELECT */}
-                <select
-                  value={speed}
-                  onChange={handleSpeed}
-                  onClick={(e) => e.stopPropagation()}
-                  className="
-                    h-9
-                    rounded-lg
-                    bg-black/70
-                    text-white
-                    text-xs
-                    px-2
-                    border
-                    border-white/20
-                    outline-none
-                    cursor-pointer
-                  "
-                >
-                  <option value="0.5">0.5x</option>
-                  <option value="0.75">0.75x</option>
-                  <option value="1">1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="1.75">1.75x</option>
-                  <option value="2">2x</option>
-                </select>
-              </div>
+                <View className="absolute inset-0 bg-black/20 items-center justify-center">
+                    <View className="w-11 h-11 rounded-full bg-black/60 items-center justify-center">
+                        <Ionicons
+                            name="play"
+                            size={23}
+                            color="#ffffff"
+                        />
+                    </View>
+                </View>
+            </Pressable>
 
-              {/* RIGHT */}
-              <div className="flex items-center gap-2">
-                {/* FULLSCREEN */}
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  className="
-                    w-9
-                    h-9
-                    rounded-full
-                    bg-black/60
-                    text-white
-                    flex
-                    items-center
-                    justify-center
-                    hover:bg-black/80
-                  "
-                >
-                  <Maximize size={19} />
-                </button>
-
-                {/* CLOSE */}
-                <button
-                  type="button"
-                  onClick={closeVideo}
-                  className="
-                    w-9
-                    h-9
-                    rounded-full
-                    bg-black/60
-                    text-white
-                    flex
-                    items-center
-                    justify-center
-                    hover:bg-red-600
-                  "
-                >
-                  <X size={20} />
-                </button>
-              </div>
-            </div>
-            )}
-
-            {/* CENTER PLAY */}
-           {showControls && !playing && !loading && (
-              <button
-                type="button"
-                onClick={togglePlay}
-                className="
-                  absolute
-                  left-1/2
-                  top-1/2
-                  -translate-x-1/2
-                  -translate-y-1/2
-                  w-16
-                  h-16
-                  rounded-full
-                  bg-black/60
-                  text-white
-                  flex
-                  items-center
-                  justify-center
-                  z-20
-                  hover:bg-black/80
-                "
-              >
-                <Play
-                  size={30}
-                  fill="white"
-                  className="ml-1"
-                />
-              </button>
-            )} 
-
-            {/* BOTTOM CONTROLS */}
-            {showControls && (
-            <div
-              className="
-                absolute
-                bottom-0
-                left-0
-                right-0
-                px-4
-                pb-4
-                pt-12
-                bg-gradient-to-t
-                from-black/90
-                to-transparent
-                z-20
-              "
+            {/* FULL VIDEO MODAL */}
+            <Modal
+                visible={open}
+                animationType="fade"
+                presentationStyle="fullScreen"
+                statusBarTranslucent
+                navigationBarTranslucent
+                onRequestClose={closeVideo}
             >
-              {/* PLAY + TIME */}
-              <div
-                className="
-                  flex
-                  items-center
-                  gap-3
-                  text-white
-                  text-xs
-                  mb-2
-                "
-              >
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  className="
-                    w-8
-                    h-8
-                    flex
-                    items-center
-                    justify-center
-                  "
-                >
-                  {playing ? (
-                    <Pause size={18} />
-                  ) : (
-                    <Play
-                      size={18}
-                      fill="white"
-                    />
-                  )}
-                </button>
+                <View className="flex-1 bg-black justify-center">
+                    {/* VIDEO */}
+                    <Pressable
+                        onPress={showVideoControls}
+                        className="flex-1 justify-center"
+                    >
+                        <VideoView
+                            player={player}
+                            style={{
+                                width: "100%",
+                                height: "100%",
+                            }}
+                            contentFit="contain"
+                            nativeControls={false}
+                            allowsPictureInPicture={false}
+                        />
+                    </Pressable>
 
-                <span>
-                  {formatTime(currentTime)}
-                </span>
+                    {/* LOADING */}
+                    {loading && (
+                        <View className="absolute inset-0 items-center justify-center">
+                            <ActivityIndicator
+                                size="large"
+                                color="#ffffff"
+                            />
+                        </View>
+                    )}
 
-                <span className="text-white/50">
-                  /
-                </span>
+                    {/* TOP CONTROLS */}
+                    {showControls && (
+                        <View className="absolute top-0 left-0 right-0 px-4 pt-12 pb-8 bg-black/60">
+                            <View className="flex-row items-center justify-between">
+                                {/* LEFT CONTROLS */}
+                                <View className="flex-row items-center gap-3">
+                                    <Pressable
+                                        onPress={toggleMute}
+                                        className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                                    >
+                                        <Ionicons
+                                            name={
+                                                muted || volume === 0
+                                                    ? "volume-mute"
+                                                    : "volume-high"
+                                            }
+                                            size={21}
+                                            color="#ffffff"
+                                        />
+                                    </Pressable>
 
-                <span>
-                  {formatTime(duration)}
-                </span>
-              </div>
+                                    {/* VOLUME */}
+                                    <View className="w-20">
+                                        <Slider
+                                            minimumValue={0}
+                                            maximumValue={1}
+                                            step={0.01}
+                                            value={muted ? 0 : volume}
+                                            onValueChange={handleVolume}
+                                            minimumTrackTintColor="#ffffff"
+                                            maximumTrackTintColor="#777777"
+                                            thumbTintColor="#ffffff"
+                                        />
+                                    </View>
 
-              {/* THIN DRAG / PROGRESS RANGE */}
-              <input
-                type="range"
-                min="0"
-                max={duration || 0}
-                step="0.01"
-                value={currentTime}
-                onChange={handleSeek}
-                onClick={(e) => e.stopPropagation()}
-                className="
-                  w-full
-                  h-1
-                  accent-white
-                  cursor-pointer
-                "
-                aria-label="Video progress"
-              />
-            </div>
-            )}
-          </div>
-          
-        </div>
-        
-      )}
-    </>
-  );
+                                    {/* PLAYBACK SPEED */}
+                                    <Pressable
+                                        onPress={() =>
+                                            setShowSpeedOptions((prev) => !prev)
+                                        }
+                                        className="px-3 h-9 rounded-lg bg-black/70 border border-white/20 items-center justify-center"
+                                    >
+                                        <Text className="text-white text-xs font-semibold">
+                                            {speed}x
+                                        </Text>
+                                    </Pressable>
+                                </View>
+
+                                {/* CLOSE */}
+                                <Pressable
+                                    onPress={closeVideo}
+                                    className="w-10 h-10 rounded-full bg-black/60 items-center justify-center"
+                                >
+                                    <Ionicons
+                                        name="close"
+                                        size={25}
+                                        color="#ffffff"
+                                    />
+                                </Pressable>
+                            </View>
+
+                            {/* SPEED OPTIONS */}
+                            {showSpeedOptions && (
+                                <View className="mt-3 self-start bg-gray-900 rounded-xl p-2">
+                                    {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map(
+                                        (value) => (
+                                            <Pressable
+                                                key={value}
+                                                onPress={() =>
+                                                    handleSpeed(value)
+                                                }
+                                                className={`px-5 py-2 rounded-lg ${
+                                                    speed === value
+                                                        ? "bg-blue-600"
+                                                        : ""
+                                                }`}
+                                            >
+                                                <Text className="text-white text-sm">
+                                                    {value}x
+                                                </Text>
+                                            </Pressable>
+                                        )
+                                    )}
+                                </View>
+                            )}
+                        </View>
+                    )}
+
+                    {/* CENTER PLAY BUTTON */}
+                    {showControls && !playing && !loading && (
+                        <Pressable
+                            onPress={togglePlay}
+                            className="absolute self-center w-16 h-16 rounded-full bg-black/60 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="play"
+                                size={34}
+                                color="#ffffff"
+                                style={{ marginLeft: 4 }}
+                            />
+                        </Pressable>
+                    )}
+
+                    {/* BOTTOM CONTROLS */}
+                    {showControls && (
+                        <View className="absolute bottom-0 left-0 right-0 px-4 pt-8 pb-10 bg-black/70">
+                            <View className="flex-row items-center gap-3 mb-2">
+                                <Pressable
+                                    onPress={togglePlay}
+                                    className="w-9 h-9 items-center justify-center"
+                                >
+                                    <Ionicons
+                                        name={
+                                            playing ? "pause" : "play"
+                                        }
+                                        size={22}
+                                        color="#ffffff"
+                                    />
+                                </Pressable>
+
+                                <Text className="text-white text-xs">
+                                    {formatTime(currentTime)}
+                                </Text>
+
+                                <Text className="text-white/50 text-xs">
+                                    /
+                                </Text>
+
+                                <Text className="text-white text-xs">
+                                    {formatTime(duration)}
+                                </Text>
+                            </View>
+
+                            {/* VIDEO PROGRESS */}
+                            <Slider
+                                minimumValue={0}
+                                maximumValue={duration > 0 ? duration : 1}
+                                step={0.1}
+                                value={Math.min(
+                                    currentTime,
+                                    duration || 1
+                                )}
+                                onSlidingComplete={handleSeek}
+                                minimumTrackTintColor="#ffffff"
+                                maximumTrackTintColor="#777777"
+                                thumbTintColor="#ffffff"
+                                disabled={!duration}
+                            />
+                        </View>
+                    )}
+
+                    {/* TAP TO SHOW CONTROLS */}
+                    {!showControls && (
+                        <Pressable
+                            onPress={showVideoControls}
+                            className="absolute inset-0"
+                        />
+                    )}
+                </View>
+            </Modal>
+        </>
+    );
 }

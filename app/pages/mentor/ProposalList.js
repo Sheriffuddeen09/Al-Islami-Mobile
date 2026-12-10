@@ -1,128 +1,126 @@
-import { useEffect, useState } from "react";
-import api from "../../Api/axios";
+
+import React, { useEffect, useState } from "react";
+
+import {
+    View,
+    Text,
+    ScrollView,
+    ActivityIndicator,
+} from "react-native";
+
 import ProposalCard from "./ProposalCard";
-import ProposalModal from "./ProposalModal"; 
+import ProposalModal from "./ProposalModal";
 
-export default function ProposalList({badges, setBadges, loading, proposals, setProposals,
-    fetchProposals
+export default function ProposalList({
+    badges,
+    setBadges,
+    loading,
+    proposals = [],
+    setProposals,
+    fetchProposals,
 }) {
-
     const [selectedProposal, setSelectedProposal] = useState(null);
 
     useEffect(() => {
         fetchProposals();
     }, []);
 
-   
-
+    // Loading skeleton
     if (loading) {
+        return (
+            <ScrollView
+                className="flex-1 bg-gray-50 dark:bg-black"
+                contentContainerStyle={{
+                    padding: 16,
+                    paddingBottom: 35,
+                }}
+                showsVerticalScrollIndicator={false}
+            >
+                {[...Array(6)].map((_, index) => (
+                    <View
+                        key={index}
+                        className="bg-white dark:bg-gray-900 rounded-2xl border border-gray-200 dark:border-gray-700 p-5 mb-4"
+                    >
+                        <View className="flex-row gap-4">
+
+                            {/* Avatar skeleton */}
+                            <View className="w-20 h-20 rounded-full bg-gray-300 dark:bg-gray-700" />
+
+                            {/* Content skeleton */}
+                            <View className="flex-1">
+
+                                <View className="h-5 w-3/4 rounded bg-gray-300 dark:bg-gray-700" />
+
+                                <View className="h-3 w-1/2 mt-3 rounded bg-gray-200 dark:bg-gray-700" />
+
+                                <View className="h-3 w-2/3 mt-3 rounded bg-gray-200 dark:bg-gray-700" />
+
+                                <View className="h-3 w-full mt-6 rounded bg-gray-200 dark:bg-gray-700" />
+
+                                <View className="h-3 w-4/5 mt-2 rounded bg-gray-200 dark:bg-gray-700" />
+
+                            </View>
+                        </View>
+                    </View>
+                ))}
+            </ScrollView>
+        );
+    }
 
     return (
+        <View className="flex-1 bg-gray-50 dark:bg-black">
 
-        <div
-            className="
-            lg:ml-64
-            grid
-            grid-cols-1
-            md:grid-cols-2
-            gap-6
-            p-6"
-        >
+            <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                    padding: 16,
+                    paddingBottom: 40,
+                }}
+                showsVerticalScrollIndicator={false}
+            >
 
-            {[...Array(6)].map((_,i)=>(
+                {/* HEADER */}
+                <Text className="text-2xl font-bold text-gray-900 dark:text-white border-b-2 border-blue-500 pb-3 mb-5">
+                    Student Proposal
+                </Text>
 
-                <div
-                    key={i}
-                    className="
-                    bg-white
-                    rounded-2xl
-                    border
-                    p-5
-                    animate-pulse"
-                >
+                {/* EMPTY STATE */}
+                {proposals.length === 0 && (
+                    <View className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-2xl shadow-sm p-8 items-center justify-center">
 
-                    <div className="flex gap-5">
+                        <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                            No Proposal
+                        </Text>
 
-                        <div className="w-24 h-24 rounded-full bg-gray-300"/>
+                        <Text className="text-sm text-gray-600 dark:text-gray-400 text-center mt-3 leading-6">
+                            Students haven't sent any proposal request yet.
+                        </Text>
 
-                        <div className="flex-1">
+                    </View>
+                )}
 
-                            <div className="h-6 w-3/4 rounded bg-gray-300"/>
-
-                            <div className="h-4 w-1/2 mt-3 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-2/3 mt-3 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-full mt-6 rounded bg-gray-200"/>
-
-                            <div className="h-4 w-4/5 mt-2 rounded bg-gray-200"/>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-            ))}
-
-        </div>
-
-    );
-
-}
-
-
-    return (
-
-        <>
-
-
-
-            <div className="lg:ml-64">     
-            <h1 className="w-full text-[var(--text-color)] border-b-2 border-blue-500 mb-6 pb-2 text-2xl font-bold ">Student Proposal</h1>
-            {!loading && proposals.length === 0 && (
-            <div className="col-span-full">
-                <div className="bg-[var(--bg-color)] text-[var(--text-color)] border-2 border rounded-xl shadow p-10 text-center">
-                    <h2 className="text-xl font-bold">
-                        No Proposal
-                    </h2>
-                    <p className="mt-2">
-                        Students haven't sent any proposal request yet.
-                    </p>
-                </div>
-            </div>
-            )}
+                {/* PROPOSAL LIST */}
                 {proposals.map((proposal) => (
-
                     <ProposalCard
                         key={proposal.id}
                         proposal={proposal}
-                        onView={() =>
-                            setSelectedProposal(proposal)
-                        }
+                        onView={() => setSelectedProposal(proposal)}
                     />
-
                 ))}
 
-            </div>
+            </ScrollView>
 
+            {/* PROPOSAL DETAILS MODAL */}
             {selectedProposal && (
-
                 <ProposalModal
                     proposal={selectedProposal}
-                    onClose={() =>
-                        setSelectedProposal(null)
-                    }
-                    
+                    onClose={() => setSelectedProposal(null)}
                     setProposals={setProposals}
                     badges={badges}
                     setBadges={setBadges}
                 />
-
             )}
 
-        </>
-
+        </View>
     );
-
 }

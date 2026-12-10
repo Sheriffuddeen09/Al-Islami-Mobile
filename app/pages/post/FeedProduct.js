@@ -1,18 +1,35 @@
-import React from "react";
-import { Link } from "react-router-dom";
-import { ShoppingCart, Star } from "lucide-react";
 
-export default function FeedProduct({
-    product,
-}) {
+import React from "react";
+
+import {
+    View,
+    Text,
+    Image,
+    TouchableOpacity,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "@react-navigation/native";
+
+
+export default function FeedProduct({ product }) {
+
+    const navigation = useNavigation();
+
     if (!product) {
         return null;
     }
+
+
+    // =========================================
+    // PRODUCT DATA
+    // =========================================
 
     const image =
         product.images?.[0]?.url ||
         product.front_image ||
         null;
+
 
     const price = Number(product.price || 0);
 
@@ -23,186 +40,168 @@ export default function FeedProduct({
         price - discount
     );
 
-    const currency =
-        product.currency || "USD";
+
+    const currency = product.currency || "USD";
+
+    const reviewsCount = Number(
+        product.reviews_count || 0
+    );
+
+
+    // =========================================
+    // NAVIGATION
+    // =========================================
+
+    const openProduct = () => {
+
+        navigation.navigate("ProductDetails", {
+            productId: product.id,
+        });
+
+    };
+
+
+    // =========================================
+    // UI
+    // =========================================
 
     return (
-        <div
-            className="
-                rounded-xl
-                shadow
-                md:w-96
-                lg:w-[480px]
-                w-full
-                border
-                overflow-hidden
-                bg-[var(--bg-color)]
-                text-[var(--text-color)]
-            "
-        >
+
+        <View className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-sm overflow-hidden mb-4">
 
             {/* PRODUCT IMAGE */}
 
-            <Link
-                to={`/product/${product.id}`}
-                className="block"
+            <TouchableOpacity
+                activeOpacity={0.9}
+                onPress={openProduct}
             >
-                <div
-                    className="
-                        w-full
-                        h-64
-                        bg-gray-200
-                        overflow-hidden
-                    "
-                >
+
+                <View className="w-full h-64 bg-gray-200 dark:bg-gray-800 items-center justify-center">
+
                     {image ? (
-                        <img
-                            src={image}
-                            alt={product.title}
-                            className="
-                                w-full
-                                h-full
-                                object-cover
-                                hover:scale-105
-                                transition
-                                duration-300
-                            "
+
+                        <Image
+                            source={{ uri: image }}
+                            className="w-full h-full"
+                            resizeMode="cover"
                         />
+
                     ) : (
-                        <div
-                            className="
-                                w-full
-                                h-full
-                                flex
-                                items-center
-                                justify-center
-                                text-gray-400
-                            "
-                        >
-                            No image
-                        </div>
+
+                        <View className="items-center justify-center">
+
+                            <Ionicons
+                                name="image-outline"
+                                size={40}
+                                color="#9CA3AF"
+                            />
+
+                            <Text className="text-gray-400 mt-2">
+                                No image
+                            </Text>
+
+                        </View>
+
                     )}
-                </div>
-            </Link>
+
+                </View>
+
+            </TouchableOpacity>
+
 
             {/* CONTENT */}
 
-            <div className="p-4">
+            <View className="p-4">
 
-                <Link
-                    to={`/product/${product.id}`}
+                {/* PRODUCT TITLE */}
+
+                <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={openProduct}
                 >
-                    <h2
-                        className="
-                            font-bold
-                            text-base
-                            hover:underline
-                            line-clamp-2
-                        "
+
+                    <Text
+                        numberOfLines={2}
+                        className="font-bold text-base text-gray-900 dark:text-white"
                     >
                         {product.title}
-                    </h2>
-                </Link>
+                    </Text>
+
+                </TouchableOpacity>
+
 
                 {/* REVIEWS */}
 
-                <div
-                    className="
-                        flex
-                        items-center
-                        gap-1
-                        mt-2
-                        text-xs
-                        text-gray-500
-                    "
-                >
-                    <Star
+                <View className="flex-row items-center mt-2">
+
+                    <Ionicons
+                        name="star"
                         size={15}
-                        fill="currentColor"
+                        color="#EAB308"
                     />
 
-                    <span>
-                        {product.reviews_count || 0}
-                    </span>
+                    <Text className="text-xs text-gray-500 dark:text-gray-400 ml-1">
+                        {reviewsCount}
+                    </Text>
 
-                    <span>
-                        review
-                        {Number(product.reviews_count || 0) === 1
-                            ? ""
-                            : "s"}
-                    </span>
-                </div>
+                    <Text className="text-xs text-gray-500 dark:text-gray-400 ml-1">
+                        review{reviewsCount === 1 ? "" : "s"}
+                    </Text>
+
+                </View>
+
 
                 {/* PRICE */}
 
-                <div className="mt-3">
+                <View className="mt-3">
 
                     {discount > 0 && (
-                        <div
-                            className="
-                                text-xs
-                                line-through
-                                text-gray-500
-                            "
-                        >
-                            {currency}{" "}
-                            {price.toLocaleString()}
-                        </div>
+
+                        <Text className="text-xs text-gray-500 line-through">
+                            {currency} {price.toLocaleString()}
+                        </Text>
+
                     )}
 
-                    <div
-                        className="
-                            font-bold
-                            text-lg
-                        "
-                    >
-                        {currency}{" "}
-                        {finalPrice.toLocaleString()}
-                    </div>
+
+                    <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                        {currency} {finalPrice.toLocaleString()}
+                    </Text>
+
 
                     {discount > 0 && (
-                        <div
-                            className="
-                                text-xs
-                                text-green-600
-                                font-semibold
-                            "
-                        >
-                            Save {currency}{" "}
-                            {discount.toLocaleString()}
-                        </div>
+
+                        <Text className="text-xs text-green-600 font-semibold mt-1">
+                            Save {currency} {discount.toLocaleString()}
+                        </Text>
+
                     )}
 
-                </div>
+                </View>
 
-                {/* ADD BUTTON */}
 
-                <Link
-                    to={`/product/${product.id}`}
-                    className="
-                        mt-4
-                        w-full
-                        flex
-                        items-center
-                        justify-center
-                        gap-2
-                        rounded-lg
-                        py-2.5
-                        px-4
-                        bg-green-600
-                        hover:bg-green-700
-                        text-white
-                        font-semibold
-                        transition
-                    "
+                {/* ORDER BUTTON */}
+
+                <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={openProduct}
+                    className="mt-4 w-full flex-row items-center justify-center gap-2 rounded-lg py-3 px-4 bg-green-600"
                 >
-                    <ShoppingCart size={18} />
 
-                    Order Now
-                </Link>
+                    <Ionicons
+                        name="cart-outline"
+                        size={20}
+                        color="#FFFFFF"
+                    />
 
-            </div>
+                    <Text className="text-white font-semibold">
+                        Order Now
+                    </Text>
 
-        </div>
+                </TouchableOpacity>
+
+            </View>
+
+        </View>
     );
 }
