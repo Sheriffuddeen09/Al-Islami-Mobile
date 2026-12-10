@@ -1,293 +1,400 @@
-import { useEffect, useState } from "react";
-import api from "../Api/axios";
+
+import React, { useEffect, useState } from "react";
+
 import {
-  Loader2,
-  User2,
-  GraduationCap,
-  BriefcaseBusiness,
-  MapPin,
-  Heart,
-  Phone,
-  Mail,
- Calendar, Eye, EyeOff, User, Globe } from "lucide-react";
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+} from "react-native";
 
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
-export default function BioDataProfile({ userId, visibility, handleToggleVisibility, profile}) {
+import api from "../Api/axios";
 
+export default function BioDataProfile({
+  userId,
+  visibility = {},
+  handleToggleVisibility,
+  profile = {},
+}) {
   const [loading, setLoading] = useState(true);
   const [bio, setBio] = useState(null);
 
   useEffect(() => {
+    if (!userId) {
+      setBio(null);
+      setLoading(false);
+      return;
+    }
+
     fetchProfile();
   }, [userId]);
 
   const fetchProfile = async () => {
-
     try {
-
       setLoading(true);
 
-      const res = await api.get(`/api/biodata/${userId}`);
+      const response = await api.get(
+        `/api/biodata/${userId}`
+      );
 
-      setBio(res.data);
-
-    } catch (err) {
-
-      console.log(err);
-
+      setBio(response.data);
+    } catch (error) {
+      console.log("Failed to fetch biodata:", error);
       setBio(null);
-
     } finally {
-
       setLoading(false);
     }
   };
 
-  // ================= LOADING =================
+  // LOADING
   if (loading) {
-    return (
-        <Loader />
-    );
+    return <Loader />;
   }
 
-  // ================= EMPTY =================
+  // EMPTY
   if (!bio) {
     return (
-      <div className="text-center text-white opacity-70 p-10">
-        No biodata found
-      </div>
+      <View className="items-center justify-center p-10">
+        <Ionicons
+          name="document-text-outline"
+          size={45}
+          color="#9CA3AF"
+        />
+
+        <Text className="text-gray-500 mt-3 text-center">
+          No biodata found
+        </Text>
+      </View>
     );
   }
 
   return (
-  <div className="pt-4">
+    <ScrollView
+      className="flex-1 pt-4"
+      showsVerticalScrollIndicator={false}
+    >
+      <View className="border border-green-400 rounded-3xl overflow-hidden mb-6">
 
-    <div className="max-w-2xl mx-auto space-y-6 border rounded-3xl border-green-400 shadow-sm">
+        {/* PERSONAL INFORMATION */}
+        <Section
+          title="Personal Information"
+          icon="calendar-outline"
+        >
+          <InfoRow
+            icon="heart-outline"
+            label="Date of Birth"
+            value={
+              visibility.dob
+                ? profile.dob
+                : "Hidden"
+            }
+            onToggle={() =>
+              handleToggleVisibility?.("dob")
+            }
+            isVisible={visibility.dob}
+            editable
+          />
 
-      {/* ================= PROFILE SECTION (ALWAYS SHOW) ================= */}
-      <Section title="Personal Information" icon={<Calendar />}>
+          <InfoRow
+            icon="location-outline"
+            label="Location"
+            value={
+              visibility.location
+                ? profile.location
+                : "Hidden"
+            }
+            onToggle={() =>
+              handleToggleVisibility?.("location")
+            }
+            isVisible={visibility.location}
+            editable
+          />
 
-        <InfoRow
-          icon={<Heart size={16} />}
-          label="Date of Birth"
-          value={visibility.dob ? profile.dob : "Hidden"}
-          onToggle={() => handleToggleVisibility("dob")}
-          isVisible={visibility.dob}
-        />
+          <InfoRow
+            icon="mail-outline"
+            label="Email"
+            value={
+              visibility.email
+                ? "Hidden"
+                : profile.email
+            }
+            onToggle={() =>
+              handleToggleVisibility?.("email")
+            }
+            isVisible={!visibility.email}
+            editable
+          />
 
-        <InfoRow
-          icon={<MapPin />}
-          label="Location"
-          value={visibility.location ? profile.location : "Hidden"}
-          onToggle={() => handleToggleVisibility("location")}
-          isVisible={visibility.location}
-        />
+          <InfoRow
+            icon="call-outline"
+            label="Phone"
+            value={
+              visibility.phone
+                ? "Hidden"
+                : profile.phone
+            }
+            onToggle={() =>
+              handleToggleVisibility?.("phone")
+            }
+            isVisible={!visibility.phone}
+            editable
+          />
 
-        <InfoRow
-          icon={<Mail />}
-          label="Email"
-          value={visibility.email ? "Hidden" : profile.email }
-          onToggle={() => handleToggleVisibility("email")}
-          isVisible={visibility.email}
-        />
+          <InfoRow
+            icon="person-outline"
+            label="Gender"
+            value={
+              visibility.gender
+                ? profile.gender
+                : "Hidden"
+            }
+            onToggle={() =>
+              handleToggleVisibility?.("gender")
+            }
+            isVisible={visibility.gender}
+            editable
+          />
+        </Section>
 
-        <InfoRow
-          icon={<Phone />}
-          label="Phone"
-          value={visibility.phone ?  "Hidden" : profile.phone}
-          onToggle={() => handleToggleVisibility("phone")}
-          isVisible={visibility.phone}
-        />
+        {/* BIODATA */}
+        {(bio.marital_status ||
+          bio.address ||
+          bio.state) && (
+          <Section
+            title="Bio Data"
+            icon="person-circle-outline"
+          >
+            {bio.marital_status && (
+              <InfoRow
+                icon="heart-outline"
+                label="Marital Status"
+                value={bio.marital_status}
+              />
+            )}
 
-        <InfoRow
-          icon={<User />}
-          label="Gender"
-          value={visibility.gender ? profile.gender : "Hidden"}
-          onToggle={() => handleToggleVisibility("gender")}
-          isVisible={visibility.gender}
-        />
+            {bio.address && (
+              <InfoRow
+                icon="location-outline"
+                label="Address"
+                value={bio.address}
+              />
+            )}
 
-      </Section>
+            {bio.state && (
+              <InfoRow
+                icon="globe-outline"
+                label="State"
+                value={bio.state}
+              />
+            )}
+          </Section>
+        )}
 
-      {/* ================= SHOW ONLY IF BIODATA EXISTS ================= */}
-      {bio && (
-        <>
-          {/* ================= BIO DATA ================= */}
-          {(bio.marital_status ||
-            bio.address ||
-            bio.state) && (
-            <Section title="Bio Data" icon={<User2 />}>
+        {/* EDUCATION */}
+        {bio.educations?.length > 0 && (
+          <Section
+            title="Education"
+            icon="school-outline"
+          >
+            <View className="gap-3">
+              {bio.educations.map((item) => (
+                <View
+                  key={item.id}
+                  className="bg-black/10 dark:bg-black/30 p-4 rounded-2xl"
+                >
+                  <Text className="font-bold text-gray-900 dark:text-white">
+                    {item.school}
+                  </Text>
 
-              {bio.marital_status && (
-                <InfoRow
-                  icon={<Heart size={16} />}
-                  label="Marital Status"
-                  value={bio.marital_status}
-                />
-              )}
+                  <Text className="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                    {item.course}
+                  </Text>
 
-              {bio.address && (
-                <InfoRow
-                  icon={<MapPin size={16} />}
-                  label="Address"
-                  value={bio.address}
-                />
-              )}
-
-              {bio.state && (
-                <InfoRow
-                  icon={<Globe size={16} />}
-                  label="State"
-                  value={bio.state}
-                />
-              )}
-
-            </Section>
-          )}
-
-          {/* ================= EDUCATION ================= */}
-          {bio.educations?.length > 0 && (
-            <Section title="Education" icon={<GraduationCap />}>
-
-              <div className="space-y-3">
-
-                {bio.educations.map((item) => (
-                  <div
-                    key={item.id}
-                    className="bg-black/20 p-4 rounded-2xl"
-                  >
-
-                    <h3 className="font-semibold">
-                      {item.school}
-                    </h3>
-
-                    <p className="text-sm opacity-70">
-                      {item.course}
-                    </p>
-
-                    {item.year && (
-                      <span className="inline-block mt-2 text-xs px-3 py-1 bg-green-500/20 text-green-300 rounded-full">
+                  {item.year && (
+                    <View className="self-start mt-3 px-3 py-1 rounded-full bg-green-500/20">
+                      <Text className="text-xs font-semibold text-green-700 dark:text-green-300">
                         {item.year}
-                      </span>
-                    )}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              ))}
+            </View>
+          </Section>
+        )}
 
-                  </div>
-                ))}
+        {/* CAREER */}
+        {bio.careers?.length > 0 && (
+          <Section
+            title="Career"
+            icon="briefcase-outline"
+          >
+            <View className="gap-3">
+              {bio.careers.map((item) => (
+                <View
+                  key={item.id}
+                  className="bg-black/10 dark:bg-black/30 p-4 rounded-2xl"
+                >
+                  <Text className="font-bold text-gray-900 dark:text-white">
+                    {item.company}
+                  </Text>
 
-              </div>
+                  <Text className="text-sm text-gray-600 dark:text-gray-300 mt-1">
+                    {item.role}
+                  </Text>
 
-            </Section>
-          )}
-
-          {/* ================= CAREER ================= dob*/}
-          {bio.careers?.length > 0 && (
-            <Section title="Career" icon={<BriefcaseBusiness />}>
-
-              <div className="space-y-3">
-
-                {bio.careers.map((item) => (
-                  <div
-                    key={item.id}
-                    className="bg-black/20 p-4 rounded-2xl"
-                  >
-
-                    <h3 className="font-semibold">
-                      {item.company}
-                    </h3>
-
-                    <p className="text-sm opacity-70">
-                      {item.role}
-                    </p>
-
-                    {item.duration && (
-                      <span className="inline-block mt-2 text-xs px-3 py-1 bg-orange-500/20 text-orange-300 rounded-full">
+                  {item.duration && (
+                    <View className="self-start mt-3 px-3 py-1 rounded-full bg-orange-500/20">
+                      <Text className="text-xs font-semibold text-orange-700 dark:text-orange-300">
                         {item.duration}
-                      </span>
-                    )}
-
-                  </div>
-                ))}
-
-              </div>
-
-            </Section>
-          )}
-        </>
-      )}
-
-    </div>
-  </div>
-);
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              ))}
+            </View>
+          </Section>
+        )}
+      </View>
+    </ScrollView>
+  );
 }
 
-/* ================= COMPONENT HELPERS ================= */
+
+// ============================================
+// SECTION COMPONENT
+// ============================================
 
 function Section({ title, icon, children }) {
   return (
-    <div className="bg-white/10 border border-white/10 rounded-3xl p-5">
+    <View className="bg-white/10 border-b border-white/10 p-5">
 
-      <div className="flex items-center gap-3 mb-4">
-        <div className="text-blue-400">{icon}</div>
-        <h2 className="text-lg font-bold">{title}</h2>
-      </div>
+      <View className="flex-row items-center gap-3 mb-5">
+        <View className="w-10 h-10 rounded-xl bg-blue-500/10 items-center justify-center">
+          <Ionicons
+            name={icon}
+            size={23}
+            color="#60A5FA"
+          />
+        </View>
 
-      {children}
-    </div>
+        <Text className="text-lg font-bold text-gray-900 dark:text-white">
+          {title}
+        </Text>
+      </View>
+
+      <View className="gap-4">
+        {children}
+      </View>
+    </View>
   );
 }
 
-function InfoRow({ icon, label, value, editable, onToggle, isVisible }) {
+
+// ============================================
+// INFO ROW COMPONENT
+// ============================================
+
+function InfoRow({
+  icon,
+  label,
+  value,
+  editable = false,
+  onToggle,
+  isVisible,
+}) {
   return (
-    <div className="flex items-start gap-3 mb-3">
+    <View className="flex-row items-start gap-3">
 
-      <div className="bg-white/10 p-2 rounded-xl">
-        {icon}
-      </div>
+      {/* ICON */}
+      <View className="bg-black/5 dark:bg-white/10 p-2 rounded-xl">
+        <Ionicons
+          name={icon}
+          size={19}
+          color="#60A5FA"
+        />
+      </View>
 
-      <div>
-        <p className="text-xs opacity-60">{label}</p>
-        <p className="font-medium">{value || "Not added"}</p>
-      </div>
+      {/* INFORMATION */}
+      <View className="flex-1">
+        <Text className="text-xs text-gray-500 dark:text-gray-400 mb-1">
+          {label}
+        </Text>
 
+        <Text className="font-medium text-gray-900 dark:text-white">
+          {value || "Not added"}
+        </Text>
+      </View>
+
+      {/* VISIBILITY TOGGLE */}
       {editable && (
-        <button onClick={onToggle}>
-          {isVisible ? <Eye className="text-green-500" /> : <EyeOff className="text-red-500" />}
-        </button>
+        <Pressable
+          onPress={onToggle}
+          hitSlop={8}
+          className="p-2"
+        >
+          <Ionicons
+            name={
+              isVisible
+                ? "eye-outline"
+                : "eye-off-outline"
+            }
+            size={21}
+            color={isVisible ? "#22C55E" : "#EF4444"}
+          />
+        </Pressable>
       )}
-    </div>
+    </View>
   );
 }
+
+
+// ============================================
+// LOADING SKELETON
+// ============================================
 
 function Loader() {
   return (
-    <div className="w-full py-4 animate-pulse">
-      <div className="w-full">
-        <div className="w-full bg-gray-500 border border-white/10 rounded-3xl p-5">
-          {/* Header */}
-          <div className="flex items-center flex-wrap gap-3 mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-white/10" />
-            <div className="h-5 w-40 rounded bg-white/10" />
-          </div>
+    <View className="w-full py-4">
+      <View className="w-full bg-gray-500/20 border border-white/10 rounded-3xl p-5">
 
-          {/* Content */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-5">
-            {[1, 2, 3, 4, 5, 6].map((item) => (
-              <div
-                key={item}
-                className="flex items-start gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white/10 flex-shrink-0" />
+        {/* HEADER */}
+        <View className="flex-row items-center gap-3 mb-7">
+          <View className="w-12 h-12 rounded-2xl bg-gray-400/30" />
 
-                <div className="flex-1 space-y-2">
-                  <div className="h-3 w-24 rounded bg-white/10" />
-                  <div className="h-4 w-full rounded bg-white/10" />
-                  <div className="h-4 w-4/5 rounded bg-white/10" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
+          <View className="h-5 w-40 rounded bg-gray-400/30" />
+        </View>
+
+        {/* CONTENT */}
+        <View className="gap-6">
+          {[1, 2, 3, 4, 5, 6].map((item) => (
+            <View
+              key={item}
+              className="flex-row items-start gap-3"
+            >
+              <View className="w-10 h-10 rounded-xl bg-gray-400/30" />
+
+              <View className="flex-1 gap-2">
+                <View className="h-3 w-24 rounded bg-gray-400/30" />
+
+                <View className="h-4 w-full rounded bg-gray-400/30" />
+
+                <View className="h-4 w-4/5 rounded bg-gray-400/30" />
+              </View>
+            </View>
+          ))}
+        </View>
+
+        <View className="items-center mt-5">
+          <ActivityIndicator
+            size="small"
+            color="#60A5FA"
+          />
+        </View>
+      </View>
+    </View>
   );
 }

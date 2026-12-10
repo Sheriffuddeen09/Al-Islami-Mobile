@@ -1,251 +1,455 @@
-import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+
+import React, { useEffect, useState, useCallback, useRef } from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../../Api/axios";
-import CartDelete from "./CartDelete";
-import Toast from "../../../notification/Toast"
+import WishlistDelete from "./WishlistDelete";
 import CheckoutModal from "./CheckoutPage";
 
-// ReadMore component replace
-const ReadMore = ({ text, maxWords = 8 }) => {
-  const words = text.split(" ");
+const symbols = {
+  USD: "$",
+  NGN: "₦",
+  EUR: "€",
+  GBP: "£",
+};
+
+const getImageUrl = (path) => {
+  if (!path) return null;
+
+  if (path.startsWith("http://") || path.startsWith("https://")) {
+    return path;
+  }
+
+  const baseURL =
+    api.defaults.baseURL || "http://127.0.0.1:8000/api";
+
+  const origin = baseURL
+    .replace(/\/api\/?$/, "")
+    .replace(/\/$/, "");
+
+  return `${origin}/storage/${path.replace(/^\/?storage\//, "")}`;
+};
+
+const ReadMore = ({ text = "No description", maxWords = 10 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  if (words.length <= maxWords) return <span>{text}</span>;
+  const words = String(text).trim().split(/\s+/);
+
+  if (words.length <= maxWords) {
+    return (
+      <Text className="text-gray-600 dark:text-gray-300 text-xs leading-5">
+        {text}
+      </Text>
+    );
+  }
+
   return (
-    <span>
-      {isExpanded ? text : words.slice(0, maxWords).join(" ") + "... "}
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="text-blue-600 hover:underline ml-1 text-xs"
+    <View>
+      <Text className="text-gray-600 dark:text-gray-300 text-xs leading-5">
+        {isExpanded
+          ? text
+          : `${words.slice(0, maxWords).join(" ")}...`}
+      </Text>
+
+      <Pressable
+        onPress={() => setIsExpanded(!isExpanded)}
+        className="mt-1"
       >
-        {isExpanded ? "Read less" : "Read more"}
-      </button>
-    </span>
+        <Text className="text-blue-600 text-xs font-semibold">
+          {isExpanded ? "Read less" : "Read more"}
+        </Text>
+      </Pressable>
+    </View>
   );
 };
 
-const WishlistPage = ({savedCount, setSavedCount}) => {
+const WishlistLoading = () => (
+  <View className="mt-8 gap-4">
+    {[1, 2].map((item) => (
+      <View
+        key={item}
+        className="bg-gray-200 dark:bg-gray-800 rounded-xl p-4 gap-3"
+      >
+        <View className="h-24 bg-gray-300 dark:bg-gray-700 rounded-lg" />
+        <View className="h-5 w-3/4 bg-gray-300 dark:bg-gray-700 rounded" />
+        <View className="h-4 w-1/2 bg-gray-300 dark:bg-gray-700 rounded" />
+        <View className="h-8 bg-gray-300 dark:bg-gray-700 rounded" />
+      </View>
+    ))}
+  </View>
+);
+
+const WishlistProductCard = ({
+  item,
+  updateQuantity,
+  moveToCart,
+  loadingItems,
+  loadingMove,
+  handleRemoveItem,
+}) => {
+  const product = item.product || {};
+  const quantity = Number(item.quantity || 1);
+  const currency = product.currency || "USD";
+  const symbol = symbols[currency] || currency;
+  const price = Number(product.price || 0);
+  const imagePath = product.images?.[0]?.image_path;
+  const imageUrl = getImageUrl(imagePath);
+
+  const isUpdating = loadingItems[item.id] === "quantity";
+  const isMoving = loadingMove[item.id] === "cart";
+
+  return (
+    <View className="bg-white dark:bg-gray-900 rounded-xl p-4 mb-4 border border-gray-200 dark:border-gray-700">
+
+      {/* Product information */}
+      <View className="flex-row items-start gap-3">
+        {imageUrl ? (
+          <Image
+            source={{ uri: imageUrl }}
+            className="w-24 h-24 rounded-lg bg-gray-100 dark:bg-gray-800"
+            resizeMode="cover"
+          />
+        ) : (
+          <View className="w-24 h-24 rounded-lg bg-gray-100 dark:bg-gray-800 items-center justify-center">
+            <Ionicons
+              name="image-outline"
+              size={35}
+              color="#9ca3af"
+            />
+          </View>
+        )}
+
+        <View className="flex-1">
+          <Text
+            className="text-gray-900 dark:text-white font-bold text-base"
+            numberOfLines={2}
+          >
+            {product.title || "Untitled product"}
+          </Text>
+
+          <Text className="text-blue-600 font-bold mt-2">
+            {symbol}{price.toFixed(2)}
+          </Text>
+
+          <Text className="text-gray-500 dark:text-gray-400 text-xs mt-1">
+            Subtotal: {symbol}{(price * quantity).toFixed(2)}
+          </Text>
+        </View>
+
+        <WishlistDelete
+          wishlistId={item.id}
+          handleRemoveItem={handleRemoveItem}
+        />
+      </View>
+
+      {/* Description */}
+      <View className="mt-4 pt-3 border-t border-gray-200 dark:border-gray-700">
+        <Text className="text-gray-900 dark:text-white font-semibold text-xs mb-2">
+          Product Description
+        </Text>
+
+        <ReadMore
+          text={product.description || "No description"}
+          maxWords={10}
+        />
+      </View>
+
+      {/* Quantity controls */}
+      <View className="flex-row items-center justify-between mt-4">
+        <Text className="text-gray-700 dark:text-gray-300 font-semibold text-sm">
+          Quantity
+        </Text>
+
+        <View className="flex-row items-center gap-3">
+          <Pressable
+            onPress={() => updateQuantity(item, quantity - 1)}
+            disabled={isUpdating || quantity <= 1}
+            className="w-9 h-9 rounded-lg bg-gray-700 items-center justify-center"
+          >
+            <Ionicons name="remove" size={20} color="#ffffff" />
+          </Pressable>
+
+          <Text className="text-gray-900 dark:text-white font-bold min-w-5 text-center">
+            {quantity}
+          </Text>
+
+          <Pressable
+            onPress={() => updateQuantity(item, quantity + 1)}
+            disabled={isUpdating}
+            className="w-9 h-9 rounded-lg bg-gray-700 items-center justify-center"
+          >
+            <Ionicons name="add" size={20} color="#ffffff" />
+          </Pressable>
+        </View>
+      </View>
+
+      {isUpdating && (
+        <View className="flex-row items-center mt-2">
+          <ActivityIndicator size="small" color="#2563eb" />
+          <Text className="text-blue-500 text-xs ml-2">
+            Updating quantity...
+          </Text>
+        </View>
+      )}
+
+      {/* Move to cart */}
+      <Pressable
+        onPress={() => moveToCart(item)}
+        disabled={isMoving}
+        className="bg-blue-600 active:bg-blue-700 rounded-xl py-3 mt-4 flex-row items-center justify-center"
+      >
+        {isMoving ? (
+          <>
+            <ActivityIndicator size="small" color="#ffffff" />
+            <Text className="text-white font-bold ml-2">
+              Adding...
+            </Text>
+          </>
+        ) : (
+          <>
+            <Ionicons
+              name="cart-outline"
+              size={20}
+              color="#ffffff"
+            />
+
+            <Text className="text-white font-bold ml-2">
+              Add to Cart
+            </Text>
+          </>
+        )}
+      </Pressable>
+    </View>
+  );
+};
+
+const WishlistPage = ({
+  savedCount,
+  setSavedCount,
+  onGoToShop,
+}) => {
   const [wishlist, setWishlist] = useState([]);
   const [loading, setLoading] = useState(true);
   const [toastMessage, setToastMessage] = useState("");
   const [checkoutOpen, setCheckoutOpen] = useState(false);
-  
-  const symbols = { USD: "$", NGN: "₦", EUR: "€", GBP: "£" };
 
+  const [loadingItems, setLoadingItems] = useState({});
+  const [loadingMove, setLoadingMove] = useState({});
 
-  // FETCH WISHLIST
-  const fetchWishlist = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get("/api/wishlist");
-      setWishlist(res.data.wishlist || []);
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
+  const toastTimerRef = useRef(null);
+
+  const showToast = (message) => {
+    setToastMessage(message);
+
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
     }
+
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage("");
+    }, 3000);
   };
 
   useEffect(() => {
-    fetchWishlist();
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
-  // UPDATE QUANTITY
-const [loadingItems, setLoadingItems] = useState({}); 
-const [loadingMove, setLoadingMove] = useState({}); 
+  // Fetch wishlist
+  const fetchWishlist = useCallback(async () => {
+    try {
+      setLoading(true);
 
-const updateQuantity = async (item, quantity) => {
-  if (quantity < 1) return;
-  try {
-    setLoadingItems((prev) => ({ ...prev, [item.id]: "quantity" }));
-    const res = await api.put(`/api/wishlist/${item.id}`, { quantity });
-    setWishlist(res.data.wishlist);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoadingItems((prev) => ({ ...prev, [item.id]: null }));
-  }
-};
+      const res = await api.get("/api/wishlist");
 
-// MOVE TO CART with loading
-const moveToCart = async (item) => {
-  try {
-    setLoadingMove((prev) => ({ ...prev, [item.id]: "cart" }));
-    const res = await api.post(`/api/wishlist/move-to-cart/${item.id}`, {
-      quantity: item.quantity,
-    });
-    setWishlist(res.data.wishlist);
-    setToastMessage("Item moved to cart ✅");
-    setTimeout(() => setToastMessage(""), 3000);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoadingMove((prev) => ({ ...prev, [item.id]: null }));
-  }
-};
+      setWishlist(res.data.wishlist || []);
+    } catch (err) {
+      console.error(
+        "FETCH WISHLIST ERROR:",
+        err.response?.data || err.message
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  // REMOVE ITEM
-  const handleRemoveItem = (updatedWishlist) => {
-    setWishlist(updatedWishlist.wishlist);
-    setToastMessage("Item removed from wishlist 🛒");
-    setTimeout(() => setToastMessage(""), 3000);
+  useEffect(() => {
+    fetchWishlist();
+  }, [fetchWishlist]);
+
+  // Update quantity
+  const updateQuantity = async (item, quantity) => {
+    if (quantity < 1 || loadingItems[item.id] === "quantity") {
+      return;
+    }
+
+    try {
+      setLoadingItems((previous) => ({
+        ...previous,
+        [item.id]: "quantity",
+      }));
+
+      const res = await api.put(`/api/wishlist/${item.id}`, {
+        quantity,
+      });
+
+      setWishlist(res.data.wishlist || []);
+    } catch (err) {
+      console.error(
+        "UPDATE WISHLIST ERROR:",
+        err.response?.data || err.message
+      );
+    } finally {
+      setLoadingItems((previous) => ({
+        ...previous,
+        [item.id]: null,
+      }));
+    }
   };
 
+  // Move wishlist item to cart
+  const moveToCart = async (item) => {
+    if (loadingMove[item.id] === "cart") return;
+
+    try {
+      setLoadingMove((previous) => ({
+        ...previous,
+        [item.id]: "cart",
+      }));
+
+      const res = await api.post(
+        `/api/wishlist/move-to-cart/${item.id}`,
+        {
+          quantity: item.quantity,
+        }
+      );
+
+      setWishlist(res.data.wishlist || []);
+
+      showToast("Item moved to cart ✅");
+    } catch (err) {
+      console.error(
+        "MOVE TO CART ERROR:",
+        err.response?.data || err.message
+      );
+    } finally {
+      setLoadingMove((previous) => ({
+        ...previous,
+        [item.id]: null,
+      }));
+    }
+  };
+
+  // Remove wishlist item
+  const handleRemoveItem = (updatedWishlist) => {
+    setWishlist(updatedWishlist?.wishlist || []);
+
+    showToast("Item removed from wishlist 🛒");
+  };
 
   return (
-    <section className="wishlist py-10 px-4 md:px-4 lg:px-6">
-      {loading ? (
-        <div className="flex flex-col gap-4 mt-14 animate-pulse">
-         {[...Array(2)].map((_, idx) => (
-            <>
-                <div className="flex flex-row flex-wrap gap-3 px-5 w-full">
-                  <div className="w-full flex-1">
-                    <div key={idx} className="h-24 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-12 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-8 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-6 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-3 mb-1 bg-gray-200 rounded-lg" />
-                  </div>
+    <View className="flex-1 bg-gray-50 dark:bg-black">
 
-                  <div className="w-80">
-                    <div key={idx} className="h-24 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-12 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-8 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-6 mb-1 bg-gray-200 rounded-lg" />
-                    <div key={idx} className="h-3 mb-1 bg-gray-200 rounded-lg" />
-                  </div>
-                </div>
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          paddingHorizontal: 16,
+          paddingTop: 24,
+          paddingBottom: 50,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {loading ? (
+          <WishlistLoading />
+        ) : wishlist.length > 0 ? (
+          <>
+            <Text className="text-gray-900 dark:text-white text-xl font-bold text-center mb-5">
+              🛒 Wishlist Products
+            </Text>
 
-            </>
-          ))}
-        </div>
-      ) : wishlist.length > 0 ? (
-        <div className="flex flex-col mt-14 lg:flex-row gap-6">
-          {/* LEFT TABLE / CARDS */}
-          <div className="flex-1">
-            <div className="text-[var(--text-color)]  bg-[var(--bg-color)]  shadow-md rounded-lg py-3 md:p-6 border-green-800 rounded border-t-2 sm:border-b-2 ">
-              <h1 className="text-xl font-semibold mb-4 text-center font-bold">🛒 Wishlist Products</h1>
-            
+            {wishlist.map((item) => (
+              <WishlistProductCard
+                key={item.id}
+                item={item}
+                updateQuantity={updateQuantity}
+                moveToCart={moveToCart}
+                loadingItems={loadingItems}
+                loadingMove={loadingMove}
+                handleRemoveItem={handleRemoveItem}
+              />
+            ))}
+          </>
+        ) : (
+          <View className="flex-1 items-center justify-center py-32">
+            <Ionicons
+              name="heart-outline"
+              size={75}
+              color="#9ca3af"
+            />
 
-              {/* TABLE FOR LARGE SCREENS */}
-               <div className="overflow-x-auto text-[var(--text-color)]  bg-[var(--bg-color)] nge-800 rounded border-b-2 sm:border-0 shadow-md">
-                <table className="min-w-full text-left">
-                  <thead className="text-[var(--text-color)]  bg-[var(--bg-color)]  border-b-2 border-orange-800 rounded my-2 py-3">
-                    <tr>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Delete</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Product Image</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Title</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Price</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Product Description</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Quantity</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">Subtotal</th>
-                      <th className="px-4 py-4 whitespace-nowrap text-sm">To Cart</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {wishlist.map((item) => {
-                      const symbol = symbols[item.product.currency] || item.product.currency;
-                      return (
-                      <tr key={item.id} className="border-b text-black">
-                        <td className="px-4 py-2">
-                          <CartDelete
-                            cartId={item.id}
-                            handleRemoveItem={handleRemoveItem}
-                          />
-                        </td>
-                        <td className="flex items-center gap-2 px-4 py-2">
-                          <img
-                            src={
-                              item.product.images?.[0]?.image_path
-                                ? `http://127.0.0.1:8000/storage/${item.product.images[0].image_path}`
-                                : "/placeholder.png"
-                            }
-                            alt={item.product.title}
-                            className="w-28 h-28 object-cover rounded"
-                          />
-                        </td>
-                        <td className="px-4 py-2 text-sm font-semibold">
-                          {item.product.title}
-                        </td>
-                        <td className="px-4 py-2">
-                          {symbol}{(parseFloat(item.product.price) || 0).toFixed(2)}
-                        </td>
-                        <td className="px-2 py-2 text-xs font-semibold">
-                          <ReadMore
-                            text={item.product.description || "No description"}
-                            maxWords={10}
-                          />
-                        </td>
-                        <td className="px-4 py-2">
-                          <div className="flex items-center gap-2">
-                            <button
-                                onClick={() => updateQuantity(item, item.quantity - 1)}
-                                className="px-2 py-1 bg-gray-600 text-white rounded hover:bg-gray-700"
-                                disabled={loadingItems[item.id] === "quantity"}
-                                >
-                                -
-                                </button>
-                           
-                            <button
-                            onClick={() => updateQuantity(item, item.quantity + 1)}
-                            className="px-2 py-1 bg-gray-600 text-white rounded hover:bg-gray-700"
-                            disabled={loadingItems[item.id] === "quantity"}
-                            >
-                            +
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-4 py-2">
-                          {symbol}
-                          {(
-                            (parseFloat(item.product.price) || 0) *
-                            item.quantity
-                          ).toFixed(2)}
-                        </td>
-                        <td className="px-4 py-2">
-                          <button
-                          onClick={() => moveToCart(item)}
-                          className="bg-blue-600 text-white text-sm px-2 py-2 rounded hover:bg-blue-700 mt-2"
-                          disabled={loadingMove[item.id] === "cart"}>
-                          {loadingMove[item.id] === "cart" ?
-                          <p className="inline-flex items-center gap-2"> 
-                          <Loader2 className="w-4 h-4 animate-spin mx-auto" /> 
-                          Add
-                          </p>
-                          : <p className="inline-flex items-center gap-2"> 
-                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 3h1.386c.51 0 .955.343 1.087.835l.383 1.437M7.5 14.25a3 3 0 0 0-3 3h15.75m-12.75-3h11.218c1.121-2.3 2.1-4.684 2.924-7.138a60.114 60.114 0 0 0-16.536-1.84M7.5 14.25 5.106 5.272M6 20.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Zm12.75 0a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z" />
-                          </svg>
-                          Add </p>}
-                        </button>
-                        </td>
-                      </tr>
-                    )})}
-                  </tbody>
-                </table>
-              </div>
+            <Text className="text-gray-900 dark:text-white text-xl font-bold mt-5">
+              Your wishlist is empty
+            </Text>
 
-            </div>
-          </div>
-        </div>
-      ) : (
-        <p className="text-center flex justify-center items-center flex-col text-xl font-bold mt-40">
-          🛒 Your wishlist is empty
-          <Link to="/shop" className="text-blue-600 hover:underline mt-4">
-            Go to Shop
-          </Link>
-        </p>
+            <Pressable
+              onPress={onGoToShop}
+              disabled={!onGoToShop}
+              className="mt-5 bg-blue-600 rounded-xl px-6 py-3"
+            >
+              <Text className="text-white font-bold">
+                Go to Shop
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </ScrollView>
+
+      {/* Native success notification */}
+      {toastMessage !== "" && (
+        <View className="absolute top-14 left-4 right-4 z-50">
+          <View className="bg-green-600 rounded-xl px-4 py-4 flex-row items-center shadow-lg">
+            <Ionicons
+              name="checkmark-circle"
+              size={23}
+              color="#ffffff"
+            />
+
+            <Text className="text-white font-semibold ml-3 flex-1">
+              {toastMessage}
+            </Text>
+
+            <Pressable onPress={() => setToastMessage("")}>
+              <Ionicons
+                name="close"
+                size={20}
+                color="#ffffff"
+              />
+            </Pressable>
+          </View>
+        </View>
       )}
 
-      {toastMessage && <Toast show={true} message={toastMessage} />}
-
-       <CheckoutModal
-          open={checkoutOpen}
-          setOpen={setCheckoutOpen}
-          cart={wishlist}
-          savedCount={savedCount} setSavedCount={setSavedCount}
-        />
-    </section>
+      {/* Checkout */}
+      <CheckoutModal
+        open={checkoutOpen}
+        setOpen={setCheckoutOpen}
+        cart={wishlist}
+        savedCount={savedCount}
+        setSavedCount={setSavedCount}
+      />
+    </View>
   );
 };
 

@@ -1,681 +1,938 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
+
+import {
+  View,
+  Text,
+  ScrollView,
+  TextInput,
+  Pressable,
+  Image,
+  ActivityIndicator,
+  RefreshControl,
+} from "react-native";
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import { FaStar } from "react-icons/fa";
-import ProductGallery from "./ProductGallery"
-import RecentlyViewed from "./RecentlyViewed"
-import RelatedProducts from "./RelatedProducts"
-import ProductSkeleton from "./ProductSkeleton"
+
+import ProductGallery from "./ProductGallery";
+import RecentlyViewed from "./RecentlyViewed";
+import RelatedProducts from "./RelatedProducts";
+import ProductSkeleton from "./ProductSkeleton";
+
 import { useCart } from "./cart/CartContext";
-import { Star } from "lucide-react";
 import { useWishlist } from "./cart/WishlistContext";
 import { useAuth } from "../../layout/AuthProvider";
 
 
-export default function SingleProduct({products, setProducts}) {
-  const { id } = useParams();
-
+export default function SingleProduct({
+  id,
+  products = [],
+  setProducts = () => {},
+  navigation,
+  onProductPress,
+}) {
   const [product, setProduct] = useState(null);
-  const [mainImage, setMainImage] = useState("");
+
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
+
   const [reviews, setReviews] = useState([]);
-  const [visibleCount, setVisibleCount] = useState(3); // show 3 initially
+  const [visibleCount, setVisibleCount] = useState(3);
+
+  const [loadingProduct, setLoadingProduct] = useState(true);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
 
   const { addToCart, loading } = useCart();
-  const { addToWishlist, loading: wishlistLoading } = useWishlist()
+  const {
+    addToWishlist,
+    loading: wishlistLoading,
+  } = useWishlist();
 
-  const authUser = useAuth()
-  
-  const symbols = { USD: "$", NGN: "₦", EUR: "€", GBP: "£" };
+  const authUser = useAuth();
 
+  const scrollRef = useRef(null);
+  const specificationsY = useRef(0);
+  const keyFeaturesY = useRef(0);
+
+  const symbols = {
+    USD: "$",
+    NGN: "₦",
+    EUR: "€",
+    GBP: "£",
+  };
+
+  const apiBaseURL =
+    api?.defaults?.baseURL || "http://127.0.0.1:8000/api";
+
+  const storageBaseURL = `${apiBaseURL
+    .replace(/\/api\/?$/, "")
+    .replace(/\/$/, "")}/storage/`;
+
+  const getImageUrl = (path) => {
+    if (!path) return null;
+
+    if (
+      path.startsWith("http://") ||
+      path.startsWith("https://")
+    ) {
+      return path;
+    }
+
+    return `${storageBaseURL}${path.replace(/^\/+/, "")}`;
+  };
+
+  const isOwner =
+    product?.user_id === authUser?.user?.id;
+
+  // ------------------------------------------------
+  // FETCH PRODUCT
+  // ------------------------------------------------
+
+  const fetchProduct = useCallback(async () => {
+    if (!id) return;
+
+    try {
+      setLoadingProduct(true);
+
+      const response = await api.get(
+        `/api/products/${id}`
+      );
+
+      setProduct(response.data);
+    } catch (error) {
+      console.error("Failed to fetch product:", error);
+    } finally {
+      setLoadingProduct(false);
+    }
+  }, [id]);
+
+  // ------------------------------------------------
+  // FETCH REVIEWS
+  // ------------------------------------------------
+
+  const fetchReviews = useCallback(async () => {
+    if (!id) return;
+
+    try {
+      setLoadingReviews(true);
+
+      const response = await api.get(
+        `/api/products/${id}/reviews`
+      );
+
+      setReviews(
+        Array.isArray(response.data)
+          ? response.data
+          : []
+      );
+
+      setVisibleCount(3);
+    } catch (error) {
+      console.error("Failed to fetch reviews:", error);
+    } finally {
+      setLoadingReviews(false);
+    }
+  }, [id]);
 
   useEffect(() => {
     fetchProduct();
     fetchReviews();
-  }, []);
+  }, [fetchProduct, fetchReviews]);
 
-  const fetchProduct = async () => {
-    try {
-      const res = await api.get(`/api/products/${id}`);
-      setProduct(res.data);
+  // ------------------------------------------------
+  // RECENTLY VIEWED STORAGE
+  // ------------------------------------------------
 
-      if (res.data.images?.length > 0) {
-        setMainImage(
-          `http://127.0.0.1:8000/storage/${res.data.images[0].image_path}`
+  useEffect(() => {
+    if (!product?.id) return;
+
+    const saveRecentlyViewed = async () => {
+      try {
+        const saved = await AsyncStorage.getItem(
+          "recent_products"
+        );
+
+        let viewed = saved ? JSON.parse(saved) : [];
+
+        viewed = viewed.filter(
+          (productId) =>
+            String(productId) !== String(product.id)
+        );
+
+        viewed.unshift(product.id);
+
+        viewed = viewed.slice(0, 6);
+
+        await AsyncStorage.setItem(
+          "recent_products",
+          JSON.stringify(viewed)
+        );
+      } catch (error) {
+        console.error(
+          "Failed to save recently viewed product:",
+          error
         );
       }
-    } catch (err) {
-      console.error(err);
+    };
+
+    saveRecentlyViewed();
+  }, [product?.id]);
+
+  // ------------------------------------------------
+  // GALLERY IMAGES
+  // ------------------------------------------------
+
+  const galleryImages = product
+    ? [
+        product.front_image,
+        product.back_image,
+        product.side_image,
+        ...(product.images?.map(
+          (image) => image.image_path
+        ) || []),
+      ]
+        .filter(Boolean)
+        .map((path, index) => ({
+          id: index,
+          image_path: path,
+        }))
+    : [];
+
+  // ------------------------------------------------
+  // CURRENCY
+  // ------------------------------------------------
+
+  const conversionRates = {
+    NGN: 1,
+    USD: 0.0013,
+    EUR: 0.0012,
+    GBP: 0.0010,
+  };
+
+  function formatCurrency(amount, currency) {
+    const rate = conversionRates[currency] || 1;
+    const convertedAmount = Number(amount || 0) * rate;
+
+    try {
+      return new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: currency || "NGN",
+        minimumFractionDigits: 2,
+      }).format(convertedAmount);
+    } catch {
+      return `${symbols[currency] || currency || ""} ${convertedAmount.toFixed(2)}`;
+    }
+  }
+
+  const symbol =
+    symbols[product?.currency] || product?.currency || "";
+
+  // ------------------------------------------------
+  // SUBMIT REVIEW
+  // ------------------------------------------------
+
+  const submitReview = async () => {
+    if (!rating || !comment.trim()) {
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+
+      await api.post(
+        `/api/products/${id}/reviews`,
+        {
+          rating,
+          comment,
+        }
+      );
+
+      setRating(0);
+      setComment("");
+
+      await fetchReviews();
+    } catch (error) {
+      console.error("Failed to submit review:", error);
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const fetchReviews = async () => {
-  setLoadingReviews(true);
-  try {
-    const res = await api.get(`/api/products/${id}/reviews`);
-    setReviews(res.data);
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoadingReviews(false);
-  }
-};
+  // ------------------------------------------------
+  // LOAD MORE REVIEWS
+  // ------------------------------------------------
 
-const loadMoreRef = useRef(null);
-
-useEffect(() => {
-  if (!loadMoreRef.current) return;
-
-  const observer = new IntersectionObserver(
-    ([entry]) => {
-      if (entry.isIntersecting && visibleCount < reviews.length) {
-        setVisibleCount((prev) => prev + 3);
-      }
-    },
-    {
-      root: null,
-      rootMargin: '0px',
-      threshold: 1.0, // trigger when fully visible
+  const handleLoadMoreReviews = () => {
+    if (
+      loadingMoreReviews ||
+      visibleCount >= reviews.length
+    ) {
+      return;
     }
-  );
 
-  observer.observe(loadMoreRef.current);
+    setLoadingMoreReviews(true);
 
-  return () => observer.disconnect();
-}, [reviews, visibleCount]);
-
-
-  const submitReview = async () => {
-  if (!rating || !comment) return; // optional validation
-  setSubmitting(true);
-  try {
-    await api.post(`/api/products/${id}/reviews`, { rating, comment });
-    setRating(0);
-    setComment("");
-    fetchReviews();
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setSubmitting(false);
-  }
-};
-
-  useEffect(()=>{
-
-  if(product){
-
-    let viewed =
-      JSON.parse(localStorage.getItem("recent_products")) || [];
-
-    viewed = viewed.filter(p => p !== product.id);
-
-    viewed.unshift(product.id);
-
-    viewed = viewed.slice(0,6);
-
-    localStorage.setItem(
-      "recent_products",
-      JSON.stringify(viewed)
+    setVisibleCount((previous) =>
+      Math.min(previous + 3, reviews.length)
     );
 
+    setLoadingMoreReviews(false);
+  };
+
+  // ------------------------------------------------
+  // SCROLL TO SECTIONS
+  // ------------------------------------------------
+
+  const scrollToSpecifications = () => {
+    scrollRef.current?.scrollTo({
+      y: Math.max(specificationsY.current - 20, 0),
+      animated: true,
+    });
+  };
+
+  const scrollToKeyFeatures = () => {
+    scrollRef.current?.scrollTo({
+      y: Math.max(keyFeaturesY.current - 20, 0),
+      animated: true,
+    });
+  };
+
+  // ------------------------------------------------
+  // REFRESH
+  // ------------------------------------------------
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+
+    await Promise.all([
+      fetchProduct(),
+      fetchReviews(),
+    ]);
+
+    setRefreshing(false);
+  };
+
+  // ------------------------------------------------
+  // PRODUCT DETAILS COMPONENT
+  // ------------------------------------------------
+
+  const ProductDetails = () => (
+    <View className="border border-blue-500 p-5 rounded-xl bg-white dark:bg-gray-900 shadow-sm">
+      <Text className="text-2xl font-bold mb-5 pb-3 border-b border-gray-300 dark:border-gray-700 text-gray-900 dark:text-white">
+        Product Details
+      </Text>
+
+      <View className="gap-4">
+        <DetailRow
+          label="Location"
+          value={product.location || "No Available"}
+        />
+
+        <DetailRow
+          label="Brand"
+          value={product.brand_name || "No Available"}
+        />
+
+        <View className="flex-row flex-wrap">
+          <Text className="font-semibold text-gray-800 dark:text-gray-200">
+            Availability:{" "}
+          </Text>
+
+          <Text
+            className={
+              product.stock > 0
+                ? "text-green-600"
+                : "text-red-500"
+            }
+          >
+            {product.stock > 0
+              ? "In Stock"
+              : "Out of Stock"}
+          </Text>
+        </View>
+
+        <DetailRow
+          label="Stock"
+          value={product.stock ?? 0}
+        />
+
+        {product.company_type && (
+          <DetailRow
+            label="Company Type"
+            value={product.company_type}
+          />
+        )}
+
+        {product.sale_type && (
+          <DetailRow
+            label="Sale Type"
+            value={
+              product.sale_type === "online"
+                ? "Online Download"
+                : product.sale_type.replaceAll("_", " ")
+            }
+          />
+        )}
+
+        {product.downloadable && (
+          <DetailRow
+            label="Downloadable"
+            value={product.downloadable.replaceAll("_", " ")}
+          />
+        )}
+
+        {product.delivery_method && (
+          <DetailRow
+            label="Delivery Method"
+            value={product.delivery_method.replaceAll("_", " ")}
+          />
+        )}
+      </View>
+
+      <View className="mt-8 gap-3">
+        {product.specifications?.length > 0 && (
+          <Pressable
+            onPress={scrollToSpecifications}
+            className="border border-gray-400 rounded-lg px-4 py-3"
+          >
+            <Text className="font-medium text-gray-800 dark:text-white">
+              Specifications Details
+            </Text>
+          </Pressable>
+        )}
+
+        {product.key_features?.length > 0 && (
+          <Pressable
+            onPress={scrollToKeyFeatures}
+            className="border border-gray-400 rounded-lg px-4 py-3"
+          >
+            <Text className="font-medium text-gray-800 dark:text-white">
+              Key Features Details
+            </Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* WISHLIST BUTTON */}
+      <Pressable
+        disabled={
+          product.stock <= 0 ||
+          wishlistLoading ||
+          isOwner
+        }
+        onPress={() => addToWishlist(product)}
+        className={`mt-8 p-3 rounded-lg items-center justify-center ${
+          product.stock <= 0 ||
+          wishlistLoading ||
+          isOwner
+            ? "bg-gray-500 opacity-60"
+            : "bg-gray-800"
+        }`}
+      >
+        {wishlistLoading ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Text className="text-white font-semibold">
+            {isOwner
+              ? "Your Product"
+              : "Add To Wishlist"}
+          </Text>
+        )}
+      </Pressable>
+    </View>
+  );
+
+  // ------------------------------------------------
+  // LOADING
+  // ------------------------------------------------
+
+  if (loadingProduct) {
+    return <ProductSkeleton />;
   }
 
-},[product])
+  if (!product) {
+    return (
+      <View className="flex-1 items-center justify-center bg-white dark:bg-gray-950 p-6">
+        <Ionicons
+          name="alert-circle-outline"
+          size={55}
+          color="#9CA3AF"
+        />
 
+        <Text className="text-gray-600 dark:text-gray-300 mt-4 text-center">
+          Unable to load this product.
+        </Text>
 
-const galleryImages = product
-  ? [
-      product.front_image,
-      product.back_image,
-      product.side_image,
-      ...(product.images?.map((img) => img.image_path) || []),
-    ]
-      .filter(Boolean)
-      .map((path, index) => ({
-        id: index,
-        image_path: path,
-      }))
-  : [];
+        <Pressable
+          onPress={fetchProduct}
+          className="bg-orange-600 px-6 py-3 rounded-lg mt-5"
+        >
+          <Text className="text-white font-semibold">
+            Try Again
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
 
+  // ------------------------------------------------
+  // MAIN UI
+  // ------------------------------------------------
 
-const conversionRates = {
-  NGN: 1,
-  USD: 0.0013, // 1 NGN ≈ 0.0013 USD
-  EUR: 0.0012, // 1 NGN ≈ 0.0012 EUR
-  GBP: 0.0010, // 1 NGN ≈ 0.0010 GBP
-};
+  return (
+    <ScrollView
+      ref={scrollRef}
+      className="flex-1 bg-white dark:bg-gray-950"
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={handleRefresh}
+        />
+      }
+      onScroll={({ nativeEvent }) => {
+        const {
+          layoutMeasurement,
+          contentOffset,
+          contentSize,
+        } = nativeEvent;
 
-function formatCurrency(amount, currency) {
-  const rate = conversionRates[currency] || 1;
-  const convertedAmount = amount * rate;
+        const distanceFromBottom =
+          contentSize.height -
+          (layoutMeasurement.height + contentOffset.y);
 
-  // Use Intl.NumberFormat for proper formatting user_id
-  return new Intl.NumberFormat("en-US", { 
-    style: "currency",
-    currency: currency,
-    minimumFractionDigits: 2,
-  }).format(convertedAmount);
+        if (
+          distanceFromBottom < 150 &&
+          visibleCount < reviews.length &&
+          !loadingReviews
+        ) {
+          handleLoadMoreReviews();
+        }
+      }}
+      scrollEventThrottle={400}
+    >
+      <View className="w-full px-3 pt-5 pb-10">
+
+        {/* TOP SECTION */}
+        <View className="gap-6">
+
+          {/* PRODUCT GALLERY */}
+          <ProductGallery
+            images={galleryImages}
+            product={product}
+            isOwner={isOwner}
+          />
+
+          {/* PRODUCT SUMMARY */}
+          <View className="gap-3 px-1">
+
+            <Text className="text-2xl font-bold text-gray-900 dark:text-white">
+              {product.title}
+            </Text>
+
+            {/* RATINGS */}
+            <View className="flex-row items-center gap-2">
+              <View className="flex-row">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Ionicons
+                    key={star}
+                    name="star"
+                    size={19}
+                    color="#F59E0B"
+                  />
+                ))}
+              </View>
+
+              <Text className="text-sm text-gray-500 dark:text-gray-400">
+                ({product.reviews_count || 0} reviews)
+              </Text>
+            </View>
+
+            {/* PRICE */}
+            <Text className="text-2xl font-bold text-gray-900 dark:text-white">
+              {symbol} {product.price}
+            </Text>
+
+            {/* TRUST INFORMATION */}
+            <View className="border-t border-gray-300 dark:border-gray-700 py-3 mt-2 gap-2">
+              <TrustRow text="Track Product" />
+              <TrustRow text="Secure checkout" />
+              <TrustRow text="30-day return policy" />
+            </View>
+
+            {/* ADD TO CART */}
+            <Pressable
+              disabled={
+                product.stock <= 0 ||
+                loading ||
+                isOwner
+              }
+              onPress={() => addToCart(product)}
+              className={`rounded-lg py-3 items-center justify-center ${
+                product.stock <= 0 ||
+                loading ||
+                isOwner
+                  ? "bg-orange-400 opacity-60"
+                  : "bg-orange-600"
+              }`}
+            >
+              {loading ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text className="text-white font-bold text-base">
+                  {isOwner
+                    ? "Your Product"
+                    : product.stock <= 0
+                    ? "Out of Stock"
+                    : "Add to Cart"}
+                </Text>
+              )}
+            </Pressable>
+          </View>
+
+          {/* PRODUCT DESCRIPTION */}
+          <View className="mt-3 px-1">
+            <Text className="text-2xl font-bold mb-3 text-gray-900 dark:text-white">
+              Product Description
+            </Text>
+
+            <Text className="text-base leading-7 text-gray-700 dark:text-gray-300">
+              {product.description ||
+                "No description available."}
+            </Text>
+          </View>
+
+          {/* PRODUCT DETAILS */}
+          <ProductDetails />
+
+          {/* SPECIFICATIONS */}
+          {product.specifications?.length > 0 && (
+            <View
+              onLayout={(event) => {
+                specificationsY.current =
+                  event.nativeEvent.layout.y;
+              }}
+              className="mt-3"
+            >
+              <Text className="text-2xl font-bold mb-4 text-gray-900 dark:text-white">
+                Specifications
+              </Text>
+
+              <View className="border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
+                {product.specifications.map(
+                  (specification, index) => (
+                    <View
+                      key={index}
+                      className={`flex-row p-3 ${
+                        index !== 0
+                          ? "border-t border-gray-200 dark:border-gray-700"
+                          : ""
+                      }`}
+                    >
+                      <Text className="w-[40%] font-semibold text-gray-800 dark:text-gray-200">
+                        {specification.key}
+                      </Text>
+
+                      <Text className="flex-1 text-gray-700 dark:text-gray-300">
+                        {specification.value}
+                      </Text>
+                    </View>
+                  )
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* KEY FEATURES */}
+          {product.key_features?.length > 0 && (
+            <View
+              onLayout={(event) => {
+                keyFeaturesY.current =
+                  event.nativeEvent.layout.y;
+              }}
+              className="mt-3"
+            >
+              <Text className="text-2xl font-bold mb-4 text-gray-900 dark:text-white">
+                Key Features
+              </Text>
+
+              <View className="border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
+                {product.key_features.map(
+                  (feature, index) => (
+                    <View
+                      key={index}
+                      className={`flex-row p-3 ${
+                        index !== 0
+                          ? "border-t border-gray-200 dark:border-gray-700"
+                          : ""
+                      }`}
+                    >
+                      <Text className="w-[40%] font-semibold text-gray-800 dark:text-gray-200">
+                        {feature.key}
+                      </Text>
+
+                      <Text className="flex-1 text-gray-700 dark:text-gray-300">
+                        {feature.value}
+                      </Text>
+                    </View>
+                  )
+                )}
+              </View>
+            </View>
+          )}
+
+          {/* CUSTOMER REVIEWS */}
+          <View className="mt-6">
+
+            <Text className="text-2xl font-bold mb-5 text-gray-900 dark:text-white">
+              Customer Reviews
+            </Text>
+
+            {/* REVIEW FORM */}
+            <View className="border border-gray-200 dark:border-gray-700 rounded-xl p-4 mb-7">
+
+              <Text className="font-semibold text-gray-800 dark:text-white mb-3">
+                Rate this product
+              </Text>
+
+              <View className="flex-row items-center gap-2 mb-5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable
+                    key={star}
+                    onPress={() => setRating(star)}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name={
+                        rating >= star
+                          ? "star"
+                          : "star-outline"
+                      }
+                      size={30}
+                      color="#FBBF24"
+                    />
+                  </Pressable>
+                ))}
+              </View>
+
+              <TextInput
+                value={comment}
+                onChangeText={setComment}
+                placeholder="Write your review"
+                placeholderTextColor="#9CA3AF"
+                multiline
+                textAlignVertical="top"
+                className="border border-gray-300 dark:border-gray-700 rounded-lg p-3 min-h-[120px] text-gray-800 dark:text-white mb-4"
+              />
+
+              <Pressable
+                onPress={submitReview}
+                disabled={submitting}
+                className={`bg-orange-500 rounded-lg py-3 items-center justify-center ${
+                  submitting ? "opacity-60" : ""
+                }`}
+              >
+                {submitting ? (
+                  <View className="flex-row items-center gap-2">
+                    <ActivityIndicator color="#FFFFFF" />
+
+                    <Text className="text-white font-semibold">
+                      Submitting
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-white font-semibold">
+                    Submit Review
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+
+            {/* REVIEW LIST */}
+            <View className="gap-4">
+
+              {loadingReviews ? (
+                [1, 2, 3].map((item) => (
+                  <View
+                    key={item}
+                    className="flex-row gap-3 border border-gray-200 dark:border-gray-700 rounded-xl p-4"
+                  >
+                    <View className="w-11 h-11 rounded-full bg-gray-200 dark:bg-gray-700" />
+
+                    <View className="flex-1 gap-3">
+                      <View className="h-3 w-1/3 rounded bg-gray-200 dark:bg-gray-700" />
+                      <View className="h-3 w-1/2 rounded bg-gray-200 dark:bg-gray-700" />
+                      <View className="h-3 w-full rounded bg-gray-200 dark:bg-gray-700" />
+                    </View>
+                  </View>
+                ))
+              ) : reviews.length > 0 ? (
+                <>
+                  {reviews
+                    .slice(0, visibleCount)
+                    .map((review) => {
+                      const firstName =
+                        review.user?.first_name || "U";
+
+                      return (
+                        <View
+                          key={review.id}
+                          className="flex-row gap-3 border border-gray-200 dark:border-gray-700 rounded-xl p-4"
+                        >
+                          {/* AVATAR */}
+                          <View className="w-11 h-11 rounded-full bg-orange-500 items-center justify-center">
+                            <Text className="text-white font-bold text-lg">
+                              {firstName.charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+
+                          {/* REVIEW CONTENT */}
+                          <View className="flex-1">
+                            <Text className="font-semibold text-gray-900 dark:text-white">
+                              {firstName}{" "}
+                              {review.user?.last_name
+                                ? `${review.user.last_name.charAt(0)}.`
+                                : ""}
+                            </Text>
+
+                            <View className="flex-row mt-2">
+                              {[1, 2, 3, 4, 5].map(
+                                (star) => (
+                                  <Ionicons
+                                    key={star}
+                                    name={
+                                      star <= review.rating
+                                        ? "star"
+                                        : "star-outline"
+                                    }
+                                    size={16}
+                                    color="#FBBF24"
+                                  />
+                                )
+                              )}
+                            </View>
+
+                            <Text className="mt-2 leading-6 text-gray-700 dark:text-gray-300">
+                              {review.comment}
+                            </Text>
+                          </View>
+                        </View>
+                      );
+                    })}
+
+                  {/* LOAD MORE */}
+                  {visibleCount < reviews.length && (
+                    <Pressable
+                      onPress={handleLoadMoreReviews}
+                      disabled={loadingMoreReviews}
+                      className="items-center py-4"
+                    >
+                      {loadingMoreReviews ? (
+                        <ActivityIndicator color="#F97316" />
+                      ) : (
+                        <Text className="text-orange-600 font-semibold">
+                          Load More Reviews
+                        </Text>
+                      )}
+                    </Pressable>
+                  )}
+
+                  {visibleCount >= reviews.length && (
+                    <Text className="text-center text-xs text-gray-500 py-3">
+                      All reviews loaded.
+                    </Text>
+                  )}
+                </>
+              ) : (
+                <Text className="italic text-gray-500 dark:text-gray-400">
+                  No reviews yet. Be the first to review this product!
+                </Text>
+              )}
+            </View>
+          </View>
+
+          {/* RELATED PRODUCTS */}
+          <RelatedProducts
+            products={products}
+            onProductPress={(relatedProduct) => {
+              if (onProductPress) {
+                onProductPress(relatedProduct);
+              } else if (navigation) {
+                navigation.push("ProductDetails", {
+                  id: relatedProduct.id,
+                });
+              }
+            }}
+          />
+
+          {/* RECENTLY VIEWED */}
+          <RecentlyViewed
+            products={products}
+            setProducts={setProducts}
+            onProductPress={(recentProduct) => {
+              if (onProductPress) {
+                onProductPress(recentProduct);
+              } else if (navigation) {
+                navigation.push("ProductDetails", {
+                  id: recentProduct.id,
+                });
+              }
+            }}
+          />
+        </View>
+      </View>
+    </ScrollView>
+  );
 }
 
 
+// ------------------------------------------------
+// REUSABLE DETAIL ROW
+// ------------------------------------------------
 
-const specificationsRef = useRef(null);
-const keyFeaturesRef = useRef(null);
-
-const isOwner = product?.user_id === authUser?.user?.id;
-
-  if (!product) return <ProductSkeleton />;
-
-  const symbol = symbols[product.currency] || product.currency;
-
+function DetailRow({ label, value }) {
   return (
-    <div className="max-w-7xl mx-auto sm:p-6 p-2 bg-{var(--bg-color)] text-{var(--text-color)] ">
+    <View className="flex-row flex-wrap">
+      <Text className="font-semibold text-gray-800 dark:text-gray-200">
+        {label}:{" "}
+      </Text>
 
-      {/* TOP SECTION */}
-      <div className="grid mt-16 py-2 md:grid-cols-3 gap-8 lg:gap-28">
-
-        {/* LEFT SIDE */}
-        <div className="md:col-span-2">
-
-          {/* Main Image */}
-
-          <ProductGallery images={galleryImages} product={product} isOwner={isOwner} />
-
-          <div className="sm:hidden flex mt-6 px-2 flex-col gap-3">
-
-              {/* TITLE */}
-              <h1 className="text-2xl font-semibold leading-tight">
-                {product.title}
-              </h1>
-
-              {/* RATING */}
-              <div className="flex items-center gap-2">
-
-                {/* 5 Stars */}
-                <div className="flex text-orange-500">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} size={18} fill="currentColor" />
-                  ))}
-                </div>
-
-                {/* REVIEW COUNT */}
-                <span className="whitespace-nowrap text-sm">
-                  ({product.reviews_count} reviews)
-                </span>
-
-              </div>
-
-              {/* PRICE */}
-              <div className="flex items-center gap-2">
-                <span className="text-2xl font-bold">
-                  {symbol} {product.price}
-                </span>
-              </div>
-
-              {/* EXTRA UI (optional but looks better) */}
-              <div className="border-t-2 py-3 whitespace-nowrap px-2 text-sm">
-                <p>✔ Track Product</p>
-                <p>✔ Secure checkout</p>
-                <p>✔ 30-day return policy</p>
-              </div>
-
-               <button
-          className={`mt-2 w-full bg-orange-600 text-white py-2 rounded-lg font-semibold 
-            transition flex items-center justify-center
-            ${
-              product.stock <= 0 || loading || isOwner
-                ? "opacity-50 cursor-not-allowed"
-                : "hover:bg-orange-700"
-            }`}
-          disabled={product.stock <= 0 || loading || isOwner}
-          onClick={() => addToCart(product)}
-        >
-          {isOwner ? (
-            "Your Product"
-          ) : loading ? (
-            <svg
-              className="animate-spin h-5 w-5 text-white"
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              ></circle>
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v8H4z"
-              ></path>
-            </svg>
-          ) : (
-            "Add to Cart"
-          )}
-        </button>
-          </div>
-
-          {/* PRODUCT TITLE */}
-
-          {/* PRODUCT DESCRIPTION */}
-<div className="mt-6 px-3">
-  <h2 className="text-2xl font-bold mb-3">Product Description</h2>
-  <p className="leading-relaxed text-base">{product.description || "No description available."}</p>
-</div>
-
-<div className="border p-6 sm:hidden block bg-{var(--bg-color)] text-{var(--text-color)] mt-4 rounded-lg border-blue-500 sm:w-80 w-full flex 
-flex-col justify-between shadow-2xl">
-      
-      {/* PRODUCT DETAILS MOBILE VIEW */}
-      <div>
-        <h2 className="text-2xl font-bold mb-6 border-b border-gray-700 pb-2">
-          Product Details
-        </h2>
-
-        <div className="space-y-4 text-sm">
-          <p>
-            <span className="font-semibold">Location:</span> {product.location || "No Available"}
-          </p>
-          <p>
-            <span className="font-semibold">Brand:</span> {product.brand_name || "No Available"}
-          </p>
-          <p>
-            <span className="font-semibold">Availability: </span>
-            <span className={product.stock > 0 ? "text-green-400" : "text-red-500"}>
-              {product.stock > 0 ? "In Stock" : "Out of Stock"}
-            </span>
-          </p>
-          <p>
-            <span className="font-semibold">Stock:</span> {product.stock}
-          </p>
-          
-          {
-            product.company_type && (
-            <p>
-              <span className="font-semibold">Company Type:</span> {product.company_type || "-"}
-            </p>
-            )
-          }
-          {product.sale_type && (
-            <p className="capitalize">
-              <span className="font-semibold">Sale Type:</span>{" "}
-              {product.sale_type === "online"
-                ? "Online Download"
-                : product.sale_type.replace("_", " ")}
-            </p>
-          )}
-          {
-            product.downloadable && (
-            <p className="capitalize">
-            <span className="font-semibold capitalise">Downloadable:</span> {product.downloadable ? product.downloadable.replace("_", " ") : "Not Available"}
-            </p>
-            )
-          }
-          {
-            product.delivery_method && (
-          <p className="capitalize">
-            <span className="font-semibold capitalise">Delivery Method:</span> {product.delivery_method ? product.delivery_method.replace("_", " ") : "Not Available"}
-          </p>
-            )
-          }
-      
-        </div>
-      </div>
+      <Text className="flex-1 text-gray-700 dark:text-gray-300">
+        {String(value ?? "No Available")}
+      </Text>
+    </View>
+  );
+}
 
 
-      <div className="space-y-2 mt-16">
-      {product.specifications?.length > 0 && (
-        <button
-          onClick={() => specificationsRef.current.scrollIntoView({ behavior: "smooth" })}
-          className=" px-6 text-left px-3 py-2 border-2 round rounded-md font-medium transition"
-        >
-          Specifications Details
-        </button>
-      )}
-      {product.key_features?.length > 0 && (
-        <button
-          onClick={() => keyFeaturesRef.current.scrollIntoView({ behavior: "smooth" })}
-          className=" px-6 text-left px-3 py-2 border-2 round rounded-md font-medium transition"
-        >
-          Key Features Details
-        </button>
-      )}
-    </div>
+// ------------------------------------------------
+// REUSABLE TRUST ROW
+// ------------------------------------------------
 
-      {/* ADD TO CART BUTTON  {key.replace("_", " ")}*/}
-      
-      <button
-      className={`bg-gray-800 p-2 rounded shadow mt-10 transition
-        ${
-          product.stock <= 0 || wishlistLoading || isOwner
-            ? "opacity-50 cursor-not-allowed"
-            : "hover:bg-gray-600"
-        }`}
-      disabled={product.stock <= 0 || wishlistLoading || isOwner}
-      onClick={() => addToWishlist(product)}
-    >
-      {isOwner ? (
-        <span className="text-sm px-4 text-white">Your Product</span>
-      ) : wishlistLoading ? (
-        <svg
-          className="animate-spin h-5 w-5 text-white"
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-        >
-          <circle
-            className="opacity-25"
-            cx="12"
-            cy="12"
-            r="10"
-            stroke="currentColor"
-            strokeWidth="4"
-          ></circle>
-          <path
-            className="opacity-75"
-            fill="currentColor"
-            d="M4 12a8 8 0 018-8v8H4z"
-          ></path>
-        </svg>
-      ) : (
-        "Add To Wishlist"
-      )}
-    </button>
-      
+function TrustRow({ text }) {
+  return (
+    <View className="flex-row items-center gap-2">
+      <Ionicons
+        name="checkmark-circle"
+        size={17}
+        color="#16A34A"
+      />
 
-    </div>
-
-
-{/* SPECIFICATIONS */}
-{product.specifications && product.specifications.length > 0 && (
-  <div ref={specificationsRef} className="mt-8 px-3">
-    <h2 className="text-2xl font-bold mb-4">Specifications</h2>
-    <div className="overflow-x-auto border rounded-lg shadow-sm">
-      <table className="w-full text-left divide-y divide-gray-200">
-        <tbody className="bg-{var(--bg-color)] text-{var(--text-color)] divide-y divide-gray-200">
-          {product.specifications.map((spec, idx) => (
-            <tr key={idx} className="border-t">
-              <td className="px-4 py-2 font-medium">{spec.key}</td>
-              <td className="px-4 py-2">{spec.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  </div>
-)}
-
-{/* Key Features */}
-
-{product.key_features && product.key_features.length > 0 && (
-  <div ref={keyFeaturesRef} className="mt-8 px-3">
-    <h2 className="text-2xl font-bold mb-4">Key Features</h2>
-    <div className="overflow-x-auto border rounded-lg shadow-sm">
-      <table className="w-full text-left divide-y divide-gray-200">
-        <tbody className="bg-{var(--bg-color)] text-{var(--text-color)] divide-y divide-gray-200">
-          {product.key_features.map((spec, idx) => (
-            <tr key={idx} className="border-t">
-              <td className="px-4 py-2 font-medium">{spec.key}</td>
-              <td className="px-4 py-2">{spec.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  </div>
-)}
-
-
-{/* REVIEWS */}
-<div className="mt-10 px-3 bg-{var(--bg-color)] text-{var(--text-color)]">
-  <h2 className="text-2xl font-bold mb-5">Customer Reviews</h2>
-
-  {/* Review Input */}
-  <div className="border rounded-lg p-5 shadow-sm mb-8 bg-{var(--bg-color)] text-{var(--text-color)]">
-    <div className="flex items-center gap-2 mb-4">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <FaStar
-          key={star}
-          onClick={() => setRating(star)}
-          className={`cursor-pointer text-2xl ${
-            rating >= star ? "text-yellow-400" : ""
-          }`}
-        />
-      ))}
-    </div>
-    <textarea
-      className="w-full border rounded-md p-3 mb-4 text-gray-700 focus:ring-2 focus:ring-orange-400 focus:outline-none
-       scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-      placeholder="Write your review"
-      value={comment}
-      onChange={(e) => setComment(e.target.value)}
-    />
-    <button
-  onClick={submitReview}
-  disabled={submitting}
-  className={`bg-orange-500 hover:bg-orange-600 text-white font-medium px-6 py-2 rounded-md transition flex items-center justify-center ${
-    submitting ? "opacity-70 cursor-not-allowed" : ""
-  }`}
->
-  {submitting ? (
-    <svg
-      className="animate-spin h-5 w-5 mr-2 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v8z"
-      ></path>
-    </svg>
-  ) : null}
-  {submitting ? "Submitting" : "Submit Review"}
-</button>
-  </div>
-
-  {/* Reviews List */}
-  <div className="space-y-5 px-3">
-  {loadingReviews ? (
-    // Skeleton while loading
-    Array(3)
-      .fill(0)
-      .map((_, i) => (
-        <div key={i} className="border rounded-lg p-4 bg-white shadow-sm animate-pulse flex gap-4">
-          <div className="w-10 h-10 rounded-full bg-gray-300"></div>
-          <div className="flex-1 space-y-2">
-            <div className="h-4 bg-gray-300 rounded w-1/4"></div>
-            <div className="h-3 bg-gray-300 rounded w-1/2"></div>
-            <div className="h-3 bg-gray-300 rounded w-full"></div>
-          </div>
-        </div>
-      ))
-  ) : reviews.length > 0 ? (
-    <>
-      {reviews.slice(0, visibleCount).map((rev) => (
-        <div key={rev.id} className="border rounded-lg p-4 bg-{var(--bg-color)] text-{var(--text-color)] shadow-sm flex gap-4">
-          {/* Avatar */}
-          <div className="w-10 h-10 rounded-full bg-orange-500 flex items-center justify-center text-white font-bold text-lg">
-            {rev.user.first_name[0]}
-          </div>
-
-          {/* Review Content */}
-          <div className="flex-1">
-            <p className="font-medium">
-              {rev.user.first_name} {rev.user.last_name?.[0]}.
-            </p>
-
-            <div className="flex items-center gap-1 mt-1">
-              {[...Array(rev.rating)].map((_, i) => (
-                <FaStar key={i} className="text-yellow-400 text-lg" />
-              ))}
-            </div>
-
-            <p className="mt-2">{rev.comment}</p>
-          </div>
-        </div>
-      ))}
-
-      {/* Invisible div to trigger infinite scroll */}
-      <div ref={loadMoreRef}></div>
-
-      {/* Message when all reviews are loaded */}
-      {visibleCount >= reviews.length && (
-        <p className="text-center mt-4 text-xs">All reviews loaded.</p>
-      )}
-    </>
-  ) : (
-    <p className="italic">
-      No reviews yet. Be the first to review this product!
-    </p>
-  )}
-</div>
-
-
-</div>
-
-  <RelatedProducts products={products} />
-  <RecentlyViewed products={products} setProducts={setProducts} />
-        </div>
-
-
-        {/* RIGHT SIDEBAR */}
-      <div className="border p-6 sm:block hidden rounded-lg h-full sm:h-[530px] bg-{var(--bg-color)] text-{var(--text-color)] 
-      sm:w-80 w-full flex flex-col justify-between shadow-lg">
-      
-      {/* PRODUCT DETAILS */}
-      <div>
-        <h2 className="text-2xl font-bold mb-6 border-b border-gray-700 pb-2">
-          Product Details
-        </h2>
-
-        <div className="space-y-4 text-sm">
-          <p>
-            <span className="font-semibold">Location:</span> {product.location || "No Available"}
-          </p>
-          <p>
-            <span className="font-semibold">Brand:</span> {product.brand_name || "No Available"}
-          </p>
-          <p>
-            <span className="font-semibold">Availability: </span>
-            <span className={product.stock > 0 ? "text-green-400" : "text-red-500"}>
-              {product.stock > 0 ? "In Stock" : "Out of Stock"}
-            </span>
-          </p>
-          <p>
-            <span className="font-semibold">Stock:</span> {product.stock}
-          </p>
-          {
-            product.company_type && (
-            <p>
-              <span className="font-semibold">Company Type:</span> {product.company_type || "-"}
-            </p>
-            )
-          }
-          {product.sale_type && (
-            <p className="capitalize">
-              <span className="font-semibold">Sale Type:</span>{" "}
-              {product.sale_type === "online"
-                ? "Online Download"
-                : product.sale_type.replace("_", " ")}
-            </p>
-          )}
-          {
-            product.downloadable && (
-            <p className="capitalize">
-            <span className="font-semibold capitalise">Downloadable:</span> {product.downloadable ? product.downloadable.replace("_", " ") : "Not Available"}
-            </p>
-            )
-          }
-          {
-            product.delivery_method && (
-          <p className="capitalize">
-            <span className="font-semibold capitalise">Delivery Method:</span> {product.delivery_method ? product.delivery_method.replace("_", " ") : "Not Available"}
-          </p>
-            )
-          }
-      
-        </div>
-      </div>
-
-
-      <div className="mt-4 space-y-2 mt-10">
-      {product.specifications?.length > 0 && (
-        <button
-          onClick={() => specificationsRef.current.scrollIntoView({ behavior: "smooth" })}
-          className=" px-6 text-left px-3 py-2 border-2 round rounded-md font-medium transition"
-        >
-          Specifications Details
-        </button>
-      )}
-      {product.key_features?.length > 0 && (
-        <button
-          onClick={() => keyFeaturesRef.current.scrollIntoView({ behavior: "smooth" })}
-          className=" px-6 text-left px-3 py-2 border-2 round rounded-md font-medium transition"
-        >
-          Key Features Details
-        </button>
-      )}
-    </div>
-
-      {/* ADD TO CART BUTTON  {key.replace("_", " ")}*/}
-      
-      <button
-  className={`bg-gray-800 p-2 rounded shadow mt-10 transition
-    ${
-      product.stock <= 0 || wishlistLoading || isOwner
-        ? "opacity-50 cursor-not-allowed"
-        : "hover:bg-gray-600"
-    }`}
-  disabled={product.stock <= 0 || wishlistLoading || isOwner}
-  onClick={() => addToWishlist(product)}
->
-  {isOwner ? (
-    <span className="text-sm px-4 text-white">Your Product</span>
-  ) : wishlistLoading ? (
-    <svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v8H4z"
-      ></path>
-    </svg>
-  ) : (
-   " Add To Wishlist "
-  )}
-</button>
-    </div>
-
-      </div>
-    </div>
+      <Text className="text-sm text-gray-700 dark:text-gray-300">
+        {text}
+      </Text>
+    </View>
   );
 }

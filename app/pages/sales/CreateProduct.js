@@ -1,1096 +1,1551 @@
-import { useState, useEffect, useMemo } from "react";
-import { useDropzone } from "react-dropzone";
-import Notification from "../../notification/Notification";
-import api from "../../Api/axios";
-import Select from "react-select";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  ScrollView,
+  Image,
+  Modal,
+  FlatList,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import countryList from "react-select-country-list";
+import api from "../../Api/axios";
 
+// --------------------------------------------------
+// Reusable native select modal
+// --------------------------------------------------
 
-export default function CreateProduct() {
-  const [form, setForm] = useState({
-  type: "",
-  category_id: "",
-  title: "",
-  author: "",
-  description: "",
-  price: "",
-  currency: "",
-  stock: "",
-  discount:0,
-  charges:5,
-  // company info
-  company_type: "",
-  brand_name: "",
-  location: "",
-  delivery_time: "",
-  delivery_method: "",
-  company_available: "",
+function SelectModal({
+  visible,
+  title,
+  options = [],
+  selectedValue,
+  onSelect,
+  onClose,
+  searchable = false,
+}) {
+  const [search, setSearch] = useState("");
 
-  // book fields
-  sale_type: "",
-  downloadable: "",
-  is_digital: false,
-  delivery_price: "",
-  category_id: "",
-  category_slug: "",
+  useEffect(() => {
+    if (visible) setSearch("");
+  }, [visible]);
 
-  address: "",
-});
+  const filteredOptions = useMemo(() => {
+    if (!searchable || !search.trim()) return options;
 
-const countries = useMemo(() => countryList().getData(), []);
- 
+    return options.filter((item) =>
+      String(item.label || item.name || "")
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    );
+  }, [options, search, searchable]);
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 justify-end bg-black/60">
+        <View className="bg-white rounded-t-3xl max-h-[80%]">
+          <View className="flex-row items-center justify-between p-4 border-b border-gray-200">
+            <Text className="text-lg font-bold text-gray-900">{title}</Text>
+
+            <Pressable onPress={onClose} className="p-2">
+              <Ionicons name="close" size={24} color="#374151" />
+            </Pressable>
+          </View>
+
+          {searchable && (
+            <View className="px-4 pt-3">
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Search..."
+                placeholderTextColor="#9CA3AF"
+                className="border border-gray-300 rounded-xl px-4 py-3 text-gray-900"
+              />
+            </View>
+          )}
+
+          <FlatList
+            data={filteredOptions}
+            keyExtractor={(item, index) =>
+              String(item.id ?? item.value ?? index)
+            }
+            keyboardShouldPersistTaps="handled"
+            renderItem={({ item }) => {
+              const value = item.id ?? item.value;
+              const label = item.label ?? item.name;
+              const selected = String(value) === String(selectedValue);
+
+              return (
+                <Pressable
+                  onPress={() => {
+                    onSelect(item);
+                    onClose();
+                  }}
+                  className="px-5 py-4 border-b border-gray-100 flex-row items-center justify-between"
+                >
+                  <Text className="text-gray-800 flex-1">{label}</Text>
+
+                  {selected && (
+                    <Ionicons name="checkmark-circle" size={21} color="#2563EB" />
+                  )}
+                </Pressable>
+              );
+            }}
+            ListEmptyComponent={
+              <Text className="text-center text-gray-500 py-8">
+                No results found.
+              </Text>
+            }
+          />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// --------------------------------------------------
+// Reusable form components
+// --------------------------------------------------
+
+function FieldLabel({ children }) {
+  return (
+    <Text className="text-sm font-semibold text-gray-800 mb-2">
+      {children}
+    </Text>
+  );
+}
+
+function FormInput({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  keyboardType,
+  multiline = false,
+  editable = true,
+}) {
+  return (
+    <View className="mb-4">
+      {label ? <FieldLabel>{label}</FieldLabel> : null}
+
+      <TextInput
+        value={String(value ?? "")}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor="#9CA3AF"
+        keyboardType={keyboardType || "default"}
+        multiline={multiline}
+        editable={editable}
+        textAlignVertical={multiline ? "top" : "center"}
+        className={`border border-gray-300 rounded-xl px-4 py-3 text-gray-900 bg-white ${
+          multiline ? "min-h-[110px]" : "min-h-[50px]"
+        } ${!editable ? "bg-gray-100" : ""}`}
+      />
+    </View>
+  );
+}
+
+function SelectField({ label, value, placeholder, onPress }) {
+  return (
+    <View className="mb-4">
+      {label ? <FieldLabel>{label}</FieldLabel> : null}
+
+      <Pressable
+        onPress={onPress}
+        className="border border-gray-300 rounded-xl px-4 py-3 min-h-[50px] bg-white flex-row items-center justify-between"
+      >
+        <Text className={value ? "text-gray-900" : "text-gray-400"}>
+          {value || placeholder || "Select"}
+        </Text>
+
+        <Ionicons name="chevron-down" size={19} color="#6B7280" />
+      </Pressable>
+    </View>
+  );
+}
+
+function ActionButton({
+  title,
+  onPress,
+  color = "bg-blue-600",
+  disabled = false,
+  loading = false,
+  icon,
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled || loading}
+      className={`${color} rounded-xl py-3.5 px-4 flex-row items-center justify-center ${
+        disabled || loading ? "opacity-60" : ""
+      }`}
+    >
+      {loading ? (
+        <ActivityIndicator color="#FFFFFF" />
+      ) : (
+        <>
+          {icon ? (
+            <Ionicons name={icon} size={19} color="#FFFFFF" />
+          ) : null}
+          <Text className="text-white font-bold text-base ml-2">
+            {title}
+          </Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+// --------------------------------------------------
+// Main component
+// --------------------------------------------------
+
+export default function CreateProduct({ onProductCreated }) {
+  const initialForm = {
+    type: "",
+    category_id: "",
+    title: "",
+    author: "",
+    description: "",
+    price: "",
+    currency: "",
+    stock: "",
+    discount: 0,
+    charges: 5,
+
+    company_type: "",
+    brand_name: "",
+    location: "",
+    delivery_time: "",
+    delivery_method: "",
+    company_available: "",
+
+    sale_type: "",
+    downloadable: "",
+    is_digital: false,
+    delivery_price: "",
+    category_slug: "",
+    address: "",
+    quantity: "1",
+    total_price: "0.00",
+  };
+
+  const [form, setForm] = useState(initialForm);
+
+  const countries = useMemo(() => countryList().getData(), []);
 
   const [step, setStep] = useState(1);
+
   const [front, setFront] = useState(null);
   const [back, setBack] = useState(null);
   const [side, setSide] = useState(null);
   const [gallery, setGallery] = useState([]);
   const [pdf, setPdf] = useState(null);
+
   const [loading, setLoading] = useState(false);
   const [notify, setNotify] = useState({ message: "", type: "" });
-  const [categories, setCategories] = useState([]); // fetched from backend
+
+  const [categories, setCategories] = useState([]);
   const [selectedParent, setSelectedParent] = useState(null);
   const [selectedChild, setSelectedChild] = useState(null);
   const [newParent, setNewParent] = useState("");
   const [newSubcategory, setNewSubcategory] = useState("");
- 
 
   const [keyFeatures, setKeyFeatures] = useState([
-    { key: "", value: "" }
+    { key: "", value: "" },
   ]);
 
   const [specifications, setSpecifications] = useState([
-    { key: "", value: "" }
+    { key: "", value: "" },
   ]);
 
-  // Add field
-const addField = (type) => {
-  if (type === "features") {
-    setKeyFeatures([...keyFeatures, { key: "", value: "" }]);
-  } else {
-    setSpecifications([...specifications, { key: "", value: "" }]);
-  }
-};
+  const [selectState, setSelectState] = useState({
+    visible: false,
+    title: "",
+    options: [],
+    selectedValue: "",
+    onSelect: null,
+    searchable: false,
+  });
 
-// Remove field
-const removeField = (index, type) => {
-  if (type === "features") {
-    const updated = [...keyFeatures];
-    updated.splice(index, 1);
-    setKeyFeatures(updated);
-  } else {
-    const updated = [...specifications];
-    updated.splice(index, 1);
-    setSpecifications(updated);
-  }
-};
+  const notificationTimer = useRef(null);
 
-// Update field
-const updateField = (index, field, value, type) => {
-  if (type === "features") {
-    const updated = [...keyFeatures];
-    updated[index][field] = value;
-    setKeyFeatures(updated);
-  } else {
-    const updated = [...specifications];
-    updated[index][field] = value;
-    setSpecifications(updated);
-  }
-};
+  // --------------------------------------------------
+  // Notification
+  // --------------------------------------------------
 
   const showNotification = (message, type = "success") => {
+    if (notificationTimer.current) {
+      clearTimeout(notificationTimer.current);
+    }
+
     setNotify({ message, type });
-    setTimeout(() => setNotify({ message: "", type: "" }), 5000);
+
+    notificationTimer.current = setTimeout(() => {
+      setNotify({ message: "", type: "" });
+    }, 4000);
   };
 
+  useEffect(() => {
+    return () => {
+      if (notificationTimer.current) {
+        clearTimeout(notificationTimer.current);
+      }
+    };
+  }, []);
 
+  // --------------------------------------------------
+  // Price calculation
+  // --------------------------------------------------
 
+  useEffect(() => {
+    const price = Number(form.price) || 0;
 
+    // The original web form calculates using quantity.
+    // Stock is kept separately as the available inventory.
+    const quantity = Number(form.quantity) || 1;
+    const discount = Number(form.discount) || 0;
+    const chargePercent = Number(form.charges) || 0;
 
-  useEffect(()=>{
+    const subtotal = price * quantity;
+    const discountAmount = subtotal * (discount / 100);
+    const afterDiscount = subtotal - discountAmount;
+    const chargeAmount = afterDiscount * (chargePercent / 100);
+    const total = afterDiscount + chargeAmount;
 
-      const price = Number(form.price) || 0;
-      const qty = Number(form.quantity) || 0;
-      const discount = Number(form.discount) || 0;
-      const chargePercent = Number(form.charges) || 0;
+    setForm((previous) => ({
+      ...previous,
+      total_price: total.toFixed(2),
+    }));
+  }, [form.price, form.quantity, form.discount, form.charges]);
 
-      const subtotal = price * qty;
+  // --------------------------------------------------
+  // Categories
+  // --------------------------------------------------
 
-      const discountAmount = subtotal * (discount/100);
-      const afterDiscount = subtotal - discountAmount;
+  useEffect(() => {
+    let mounted = true;
 
-      const chargeAmount = afterDiscount * (chargePercent/100);
+    const fetchCategories = async () => {
+      try {
+        const response = await api.get("/api/categories");
 
-      const total = afterDiscount + chargeAmount;
+        if (mounted) {
+          setCategories(Array.isArray(response.data) ? response.data : []);
+        }
+      } catch (error) {
+        console.error("Unable to fetch categories:", error);
+        showNotification("Unable to load categories.", "error");
+      }
+    };
 
-      setForm(prev=>({...prev,total_price:total.toFixed(2)}));
+    fetchCategories();
 
-      },[form.price,form.quantity,form.discount]);
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
-
-  // Image gallery dropzone
-  const onDrop = (acceptedFiles) => {
-    const files = acceptedFiles.map(file =>
-      Object.assign(file, { preview: URL.createObjectURL(file) })
-    );
-    setGallery(prev => [...prev, ...files]);
+  const openSelect = ({
+    title,
+    options,
+    selectedValue,
+    onSelect,
+    searchable = false,
+  }) => {
+    setSelectState({
+      visible: true,
+      title,
+      options,
+      selectedValue,
+      onSelect,
+      searchable,
+    });
   };
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: { "image/*": [] }
-  });
+
+  const closeSelect = () => {
+    setSelectState((previous) => ({
+      ...previous,
+      visible: false,
+    }));
+  };
+
+  const selectOption = (item) => {
+    selectState.onSelect?.(item);
+  };
+
+  const selectParent = (parent) => {
+    if (parent.value === "new") {
+      setSelectedParent(null);
+      setSelectedChild(null);
+      setNewParent("");
+      setNewSubcategory("");
+
+      setForm((previous) => ({
+        ...previous,
+        category_id: "",
+        category_slug: "",
+      }));
+
+      return;
+    }
+
+    setSelectedParent(parent);
+    setSelectedChild(null);
+    setNewParent("");
+    setNewSubcategory("");
+
+    setForm((previous) => ({
+      ...previous,
+      category_id: "",
+      category_slug: parent.slug || "",
+    }));
+  };
+
+  const selectChild = (child) => {
+    if (child.value === "new") {
+      setSelectedChild(null);
+      setNewSubcategory("");
+
+      setForm((previous) => ({
+        ...previous,
+        category_id: "",
+      }));
+
+      return;
+    }
+
+    setSelectedChild(child);
+
+    setForm((previous) => ({
+      ...previous,
+      category_id: child.id,
+      category_slug: child.slug || "",
+    }));
+  };
+
+  const parentOptions = [
+    ...categories.map((category) => ({
+      ...category,
+      label: category.name,
+      value: category.id,
+    })),
+    { label: "+ Add New Parent", value: "new" },
+  ];
+
+  const childOptions = [
+    ...(selectedParent?.children || []).map((child) => ({
+      ...child,
+      label: child.name,
+      value: child.id,
+    })),
+    { label: "+ Add New Subcategory", value: "new" },
+  ];
+
+  const parentSlug = selectedParent?.slug || "";
+  const slugSort = parentSlug;
+
+  // --------------------------------------------------
+  // Features and specifications
+  // --------------------------------------------------
+
+  const addField = (type) => {
+    if (type === "features") {
+      setKeyFeatures((previous) => [
+        ...previous,
+        { key: "", value: "" },
+      ]);
+    } else {
+      setSpecifications((previous) => [
+        ...previous,
+        { key: "", value: "" },
+      ]);
+    }
+  };
+
+  const removeField = (index, type) => {
+    if (type === "features") {
+      setKeyFeatures((previous) =>
+        previous.filter((_, i) => i !== index)
+      );
+    } else {
+      setSpecifications((previous) =>
+        previous.filter((_, i) => i !== index)
+      );
+    }
+  };
+
+  const updateField = (index, field, value, type) => {
+    if (type === "features") {
+      setKeyFeatures((previous) =>
+        previous.map((item, i) =>
+          i === index ? { ...item, [field]: value } : item
+        )
+      );
+    } else {
+      setSpecifications((previous) =>
+        previous.map((item, i) =>
+          i === index ? { ...item, [field]: value } : item
+        )
+      );
+    }
+  };
+
+  // --------------------------------------------------
+  // Image selection
+  // --------------------------------------------------
+
+  const requestImagePermission = async () => {
+    const permission =
+      await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      showNotification(
+        "Please allow photo library access to select images.",
+        "error"
+      );
+
+      return false;
+    }
+
+    return true;
+  };
+
+  const pickSingleImage = async (setter) => {
+    const permitted = await requestImagePermission();
+    if (!permitted) return;
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        quality: 0.85,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const asset = result.assets[0];
+
+      setter({
+        uri: asset.uri,
+        name: asset.fileName || `product-${Date.now()}.jpg`,
+        type: asset.mimeType || "image/jpeg",
+      });
+    } catch (error) {
+      console.error(error);
+      showNotification("Unable to select image.", "error");
+    }
+  };
+
+  const pickGalleryImages = async () => {
+    const permitted = await requestImagePermission();
+    if (!permitted) return;
+
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        quality: 0.85,
+        selectionLimit: 10,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const selectedImages = result.assets.map((asset, index) => ({
+        uri: asset.uri,
+        name:
+          asset.fileName ||
+          `gallery-${Date.now()}-${index}.jpg`,
+        type: asset.mimeType || "image/jpeg",
+      }));
+
+      setGallery((previous) => [...previous, ...selectedImages]);
+    } catch (error) {
+      console.error(error);
+      showNotification("Unable to select gallery images.", "error");
+    }
+  };
 
   const removeImage = (index) => {
-    const newGallery = [...gallery];
-    newGallery.splice(index, 1);
-    setGallery(newGallery);
+    setGallery((previous) =>
+      previous.filter((_, i) => i !== index)
+    );
   };
 
-  // PDF dropzone for books
-  const { getRootProps: getPdfRootProps, getInputProps: getPdfInputProps, isDragActive: isPdfDragActive } = useDropzone({
-    onDrop: (acceptedFiles) => {
-      if (acceptedFiles.length > 0) setPdf(acceptedFiles[0]);
-    },
-    accept: { 'application/pdf': [] },
-    multiple: false
-  });
+  // --------------------------------------------------
+  // PDF selection
+  // --------------------------------------------------
 
-  const submit = async (e) => {
-  e.preventDefault();
-  setLoading(true);
+  const pickPdf = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/pdf",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
 
-  try {
-    const data = new FormData();
+      if (result.canceled || !result.assets?.length) return;
 
-    // Append form fields safely
-    Object.keys(form).forEach((key) => {
-      if (form[key] !== null && form[key] !== undefined) {
-        data.append(key, form[key]);
-      }
+      const asset = result.assets[0];
+
+      setPdf({
+        uri: asset.uri,
+        name: asset.name || `book-${Date.now()}.pdf`,
+        type: asset.mimeType || "application/pdf",
+        size: asset.size || 0,
+      });
+    } catch (error) {
+      console.error(error);
+      showNotification("Unable to select PDF.", "error");
+    }
+  };
+
+  // --------------------------------------------------
+  // Form helpers
+  // --------------------------------------------------
+
+  const updateForm = (field, value) => {
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
+  };
+
+  const appendFile = (data, fieldName, file) => {
+    if (!file?.uri) return;
+
+    data.append(fieldName, {
+      uri: file.uri,
+      name: file.name || `${fieldName}.jpg`,
+      type: file.type || "application/octet-stream",
     });
+  };
 
-    // Force correct data types
-    data.set("currency", String(form.currency));
-    data.set("quantity", parseInt(form.quantity || 1));
-    data.set("total_price", parseFloat(form.total_price || 0));
+  // --------------------------------------------------
+  // Submit
+  // --------------------------------------------------
 
-    // Convert array → object
-    const featuresObject = {};
-    keyFeatures.forEach(item => {
-      if (item.key) featuresObject[item.key] = item.value;
-    });
+  const submit = async () => {
+    if (loading) return;
 
-    const specsObject = {};
-    specifications.forEach(item => {
-      if (item.key) specsObject[item.key] = item.value;
-    });
+    if (!form.title.trim()) {
+      showNotification("Please enter a product title.", "error");
+      return;
+    }
 
-    // Append to FormData
-    keyFeatures.forEach((item, index) => {
-        if (item.key && item.value) {
+    if (!form.currency) {
+      showNotification("Please select a currency.", "error");
+      return;
+    }
+
+    if (!form.price || Number(form.price) <= 0) {
+      showNotification("Please enter a valid product price.", "error");
+      return;
+    }
+
+    if (!form.category_id && !newSubcategory.trim()) {
+      showNotification("Please select or create a subcategory.", "error");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const data = new FormData();
+
+      // Append ordinary form fields.
+      Object.keys(form).forEach((key) => {
+        const value = form[key];
+
+        if (value !== null && value !== undefined) {
+          data.append(
+            key,
+            typeof value === "boolean" ? (value ? "1" : "0") : String(value)
+          );
+        }
+      });
+
+      data.append("currency", String(form.currency));
+      data.append("quantity", String(parseInt(form.quantity || "1", 10)));
+      data.append("total_price", String(parseFloat(form.total_price || "0")));
+
+      // Features.
+      keyFeatures.forEach((item, index) => {
+        if (item.key.trim() && item.value.trim()) {
           data.append(`key_features[${index}][key]`, item.key);
           data.append(`key_features[${index}][value]`, item.value);
         }
       });
 
+      // Specifications.
       specifications.forEach((item, index) => {
-        if (item.key && item.value) {
+        if (item.key.trim() && item.value.trim()) {
           data.append(`specifications[${index}][key]`, item.key);
           data.append(`specifications[${index}][value]`, item.value);
         }
       });
 
-    // Images
-    if (front instanceof File) data.append("front_image", front);
-    if (back instanceof File) data.append("back_image", back);
-    if (side instanceof File) data.append("side_image", side);
+      // Product images.
+      appendFile(data, "front_image", front);
+      appendFile(data, "back_image", back);
+      appendFile(data, "side_image", side);
 
-     if (newParent) data.append("new_parent", newParent);
-    if (newSubcategory) data.append("new_subcategory", newSubcategory);
-    if (selectedParent?.id) data.append("parent_id", selectedParent.id);
-    if (selectedChild?.id) data.append("category_id", selectedChild.id);
+      // New categories.
+      if (newParent.trim()) {
+        data.append("new_parent", newParent.trim());
+      }
 
-    if (!form.category_id && !newSubcategory) {
-      showNotification("Please select a category", "error");
+      if (newSubcategory.trim()) {
+        data.append("new_subcategory", newSubcategory.trim());
+      }
+
+      if (selectedParent?.id) {
+        data.append("parent_id", String(selectedParent.id));
+      }
+
+      if (selectedChild?.id) {
+        data.append("category_id", String(selectedChild.id));
+      }
+
+      if (form.category_id) {
+        data.append("category_id", String(form.category_id));
+      }
+
+      // PDF and digital product flag.
+      if (pdf?.uri) {
+        appendFile(data, "pdf_file", pdf);
+      }
+
+      data.append("is_digital", pdf && form.is_digital ? "1" : "0");
+
+      // Gallery.
+      gallery.forEach((image) => {
+        appendFile(data, "images[]", image);
+      });
+
+      // Preserve the original Sanctum request flow.
+      await api.get("/sanctum/csrf-cookie", {
+        withCredentials: true,
+      });
+
+      await api.post("/api/products", data, {
+        withCredentials: true,
+        headers: {
+          Accept: "application/json",
+        },
+      });
+
+      showNotification("Product created successfully!", "success");
+
+      setForm(initialForm);
+      setFront(null);
+      setBack(null);
+      setSide(null);
+      setGallery([]);
+      setPdf(null);
+      setSelectedParent(null);
+      setSelectedChild(null);
+      setNewParent("");
+      setNewSubcategory("");
+      setKeyFeatures([{ key: "", value: "" }]);
+      setSpecifications([{ key: "", value: "" }]);
+      setStep(1);
+
+      onProductCreated?.();
+    } catch (error) {
+      console.error(
+        "Create product error:",
+        error?.response?.data || error
+      );
+
+      const message =
+        error?.response?.data?.message ||
+        "Error creating product!";
+
+      showNotification(message, "error");
+    } finally {
       setLoading(false);
-      return;
     }
-
-    if (form.category_id) {
-        data.append("category_id", form.category_id);
-      }
-    // PDF
-    if (pdf instanceof File) {
-      data.append("pdf_file", pdf);
-    }
-
-    if (pdf) {
-      data.append("is_digital", form.is_digital ? 1 : 0);
-    } else {
-      data.append("is_digital", 0);
-    }
-
-    // Gallery images
-    gallery.forEach((img) => {
-      if (img instanceof File) {
-        data.append("images[]", img);
-      }
-    });
-
-   await api.get("/sanctum/csrf-cookie", { withCredentials: true });
-
-    await api.post("/api/products", data, {
-      withCredentials: true, // important
-      headers: { "Content-Type": "multipart/form-data" }, // no Authorization
-    });
-
-    
-    showNotification("Product created successfully!", "success");
-
-    // Reset form properly
-    setForm({
-      type: "",
-      title: "",
-      author: "",
-      description: "",
-      price: "",
-      currency: "",
-      stock: "",
-      delivery_time: "",
-      sale_type: "",
-    });
-
-    setFront(null);
-    setBack(null);
-    setSide(null);
-    setGallery([]);
-    setPdf(null);
-    setStep(1)
-
-  } catch (err) {
-    console.error(err);
-    showNotification("Error creating product!", "error");
-  } finally {
-    setLoading(false);
-  }
-};
-
-useEffect(() => {
-  const fetchCategories = async () => {
-    const res = await api.get("/api/categories");
-    setCategories(res.data);
   };
 
-  fetchCategories();
-}, []);
+  // --------------------------------------------------
+  // Dynamic feature/specification section
+  // --------------------------------------------------
 
+  const renderDynamicFields = (type) => {
+    const isFeatures = type === "features";
+    const items = isFeatures ? keyFeatures : specifications;
+    const heading = isFeatures ? "Key Features" : "Specifications";
 
-const slugSort = selectedParent?.slug;
+    return (
+      <View className="border border-gray-200 rounded-2xl p-4 mb-5">
+        <Text className="text-lg font-bold text-gray-900 mb-4">
+          {heading}
+        </Text>
 
+        {items.map((item, index) => (
+          <View key={`${type}-${index}`} className="mb-4">
+            <FormInput
+              placeholder={isFeatures ? "Key (e.g Model)" : "Key (e.g SKU)"}
+              value={item.key}
+              onChangeText={(value) =>
+                updateField(index, "key", value, type)
+              }
+            />
 
+            <FormInput
+              placeholder={isFeatures ? "Value (e.g LP Smart TV)" : "Value"}
+              value={item.value}
+              onChangeText={(value) =>
+                updateField(index, "value", value, type)
+              }
+            />
 
-const toSlug = (text) =>
-  text
-    ?.toLowerCase()
-    .trim()
-    .replace(/\s+/g, "-");
+            <Pressable
+              onPress={() => removeField(index, type)}
+              className="self-end bg-red-50 px-4 py-2 rounded-lg flex-row items-center"
+            >
+              <Ionicons name="trash-outline" size={17} color="#DC2626" />
+              <Text className="text-red-600 font-semibold ml-2">Remove</Text>
+            </Pressable>
+          </View>
+        ))}
 
+        <Pressable
+          onPress={() => addField(type)}
+          className="bg-gray-900 rounded-xl py-3 flex-row justify-center items-center"
+        >
+          <Ionicons name="add-circle-outline" size={19} color="#FFFFFF" />
+          <Text className="text-white font-semibold ml-2">
+            Add More {heading}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  };
 
-  const parentSlug =
-  selectedParent?.slug || toSlug(newParent);
-
-
+  // --------------------------------------------------
+  // Screen
+  // --------------------------------------------------
 
   return (
-    <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] shadow-md  rounded-xl sm:p-8 lg:ml-64">
-      <div className="max-w-6xl mx-auto bg-[var(--bg-color)] text-[var(--text-color)] border border-green-500 shadow-2xl rounded-xl sm:p-8 p-3">
-        <h2 className="text-3xl font-bold mb-8 border-b-2 pb-3 border-blue-500">
-          Create New Product
-        </h2>
-     {step === 1 && (
-  <form onSubmit={submit} className="space-y-6">
-
-    {/* Product Type */}
-     <div>
-  <label className="block text-sm font-semibold mb-1">
-    Product Category
-  </label>
-
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-    {/* ---------------- Parent Category ---------------- */}
-    <div className="flex flex-col">
-      <select
-        className="border p-3 rounded-lg w-full text-base text-black" // match input height
-        value={selectedParent?.id || (newParent ? "new" : "")}
-        onChange={(e) => {
-          if (e.target.value === "new") {
-            setSelectedParent(null);
-            setSelectedChild(null);
-            setForm({ ...form, category_id: "", category_slug: "" });
-            return;
-          }
-
-          const parent = categories?.find((c) => c.id == e.target.value);
-          setSelectedParent(parent || null);
-          setSelectedChild(null);
-
-          setForm({ ...form, category_id: "", category_slug: parent?.slug || "" });
-        }}
+    <View className="flex-1 bg-gray-50">
+      <KeyboardAvoidingView
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <option value="">Select Category</option>
-        {categories?.map((cat) => (
-          <option key={cat.id} value={cat.id}>
-            {cat.name}
-          </option>
-        ))}
-        <option value="new">+ Add New Parent</option>
-      </select>
-
-      {/* Input for adding new parent */}
-      {!selectedParent && (
-        <input
-          type="text"
-          placeholder="Add new parent category (e.g Electronics)"
-          className="border p-3 rounded-lg w-full mt-2 text-base text-black"
-          value={newParent}
-          onChange={(e) => setNewParent(e.target.value)}
-        />
-      )}
-    </div>
-
-    {/* ---------------- Child Category ---------------- */}
-    <div className="flex flex-col">
-      {(selectedParent || newParent) && (
-        <>
-          <select
-            className="border p-3 rounded-lg w-full text-base text-black"
-            value={selectedChild?.id || (newSubcategory ? "new" : "")}
-            onChange={(e) => {
-              if (e.target.value === "new") {
-                setSelectedChild(null);
-                setForm({ ...form, category_id: "" });
-                return;
-              }
-
-              const child = selectedParent?.children?.find(
-                (c) => c.id == e.target.value
-              );
-
-              setSelectedChild(child);
-              setForm({
-                ...form,
-                category_id: child?.id,
-                category_slug: child?.slug,
-              });
-            }}
-          >
-            <option value="">Select Subcategory</option>
-            {selectedParent?.children?.map((child) => (
-              <option key={child.id} value={child.id}>
-                {child.name}
-              </option>
-            ))}
-            <option value="new">+ Add New Subcategory</option>
-          </select>
-
-          {/* Input for adding new subcategory */}
-          {!selectedChild && (
-            <input
-              type="text"
-              placeholder="Add new subcategory (e.g Smart TV)"
-              className="border p-3 rounded-lg w-full mt-2 text-base text-black"
-              value={newSubcategory}
-              onChange={(e) => setNewSubcategory(e.target.value)}
-            />
-          )}
-        </>
-      )}
-    </div>
-  </div>
-
-  {/* ---------------- Product Title & Stock  ---------------- */}
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-    <div>
-      <label className="block text-sm font-semibold mb-1">
-        Product Title
-      </label>
-      <input
-        placeholder="Enter product title"
-        className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-base text-black"
-        value={form.title}
-        onChange={(e) => setForm({ ...form, title: e.target.value })}
-      />
-    </div>
-    <div>
-      <label className="block text-sm font-semibold mb-1">
-        Stock
-      </label>
-      <input
-        placeholder="Stock"
-        type="text"
-        className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-base text-black"
-        value={form.stock}
-        onChange={(e) => setForm({ ...form, stock: e.target.value })}
-      />
-    </div>
-  </div>
-</div>
-
-    {/* Currency, Price, Quantity */}
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-      <div>
-        <label className="block text-sm font-semibold mb-1">
-          Currency
-        </label>
-        <select
-          value={form.currency}
-          onChange={(e) => setForm({ ...form, currency: e.target.value })}
-          className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-black"
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ padding: 16, paddingBottom: 45 }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <option value="">Currency</option>
-          <option value="USD">USD</option>
-          <option value="EUR">EUR</option>
-          <option value="NGN">NGN</option>
-        </select>
-      </div>
+          <View className="bg-white rounded-2xl border border-gray-200 p-4">
+            <Text className="text-2xl font-bold text-gray-900 mb-2">
+              Create New Product
+            </Text>
 
-      <div>
-        <label className="block text-sm font-semibold mb-1">
-          Price
-        </label>
-        <input
-          type="text"
-          placeholder="Product price"
-          value={form.price}
-          onChange={e => setForm({ ...form, price: e.target.value })}
-          className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-black"
-        />
-      </div>
+            <Text className="text-gray-500 mb-5">
+              Complete the product information below.
+            </Text>
 
-    </div>
-
-    {/* Discount / Charge / Total */}
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
-      <div>
-        <label className="block text-sm font-semibold mb-1">
-          Discount (%)
-        </label>
-        <input
-          type="text"
-          placeholder="Discount percentage"
-          className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-black"
-          value={form.discount}
-          onChange={e => setForm({ ...form, discount: e.target.value })}
-        />
-      </div>
-
-      <div>
-        <label className="block text-sm font-semibold mb-1">
-          Platform Charge (5%)
-        </label>
-        <input
-          type="text"
-          className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-black"
-          value={form.charges}
-          disabled
-        />
-      </div>
-
-    </div>
-
-    {/* Description */}
-    <div>
-      <label className="block text-sm font-semibold mb-1">
-        Product Description
-      </label>
-      <textarea
-        placeholder="Write product description"
-        className="border w-full p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 text-black
-         scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-        rows="4"
-        value={form.description}
-        onChange={e => setForm({ ...form, description: e.target.value })}
-      />
-    </div>
-
-          {/* Book Fields */}
-          {selectedParent?.slug === "islamic-content" && (
-            <>
-              <input
-                placeholder="Author"
-                className="border p-3 rounded-lg shadow-sm focus:ring-2 focus:ring-blue-400 w-full text-black"
-                value={form.author}
-                onChange={e => setForm({ ...form, author: e.target.value })}
+            {/* Step indicator */}
+            <View className="flex-row items-center mb-6">
+              <View
+                className={`flex-1 h-2 rounded-full ${
+                  step >= 1 ? "bg-blue-600" : "bg-gray-200"
+                }`}
               />
+              <View className="w-3" />
+              <View
+                className={`flex-1 h-2 rounded-full ${
+                  step >= 2 ? "bg-blue-600" : "bg-gray-200"
+                }`}
+              />
+            </View>
 
-              {/* PDF Drag & Drop */}
-              <div className="mt-4">
-                <label className="block mb-2 font-medium">Upload PDF</label>
-                <div
-                  {...getPdfRootProps()}
-                  className={`border-2 border-dashed p-6 rounded-lg text-center cursor-pointer transition
-                    ${isPdfDragActive ? "border-blue-500 " : "border-gray-300"}`}
-                >
-                  <input {...getPdfInputProps()} />
-                  {pdf ? (
-                    <div className="flex items-center justify-between mt-2 p-3 rounded-lg shadow-sm">
-                      <div className="flex items-center gap-3">
-                        <svg
-                          xmlns="http://www.w3.org/2000/svg"
-                          className="h-6 w-6 text-red-600"
-                          fill="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path d="M19 2H8c-1.1 0-2 .9-2 2v4h2V4h11v16H8v-4H6v4c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z" />
-                          <path d="M10 12h4v2h-4z" />
-                        </svg>
-                        <div className="flex flex-col">
-                          <span className= "font-medium truncate">{pdf.name}</span>
-                          <span className="text-sm">{(pdf.size / 1024).toFixed(2)} KB</span>
-                        </div>
-                      </div>
-                      <button type="button" className="text-red-500 font-bold px-2 hover:text-red-700" onClick={() => setPdf(null)}>✕</button>
-                    </div>
-                  ) : (
-                    <p className="font-medium">Drag & drop a PDF here, or click to select</p>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
+            {step === 1 && (
+              <View>
+                <Text className="text-lg font-bold text-gray-900 mb-4">
+                  Product Information
+                </Text>
 
-          
+                {/* Parent category */}
+                <SelectField
+                  label="Product Category"
+                  value={
+                    selectedParent?.name ||
+                    (newParent ? "New parent category" : "")
+                  }
+                  placeholder="Select Category"
+                  onPress={() =>
+                    openSelect({
+                      title: "Select Parent Category",
+                      options: parentOptions,
+                      selectedValue: selectedParent?.id || "",
+                      onSelect: selectParent,
+                    })
+                  }
+                />
 
+                {!selectedParent && (
+                  <FormInput
+                    placeholder="Add new parent category (e.g Electronics)"
+                    value={newParent}
+                    onChangeText={setNewParent}
+                  />
+                )}
 
-          {/* Images (Front/Back/Side) */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[{ label: "Front Image", setter: setFront, file: front },
-              { label: "Back Image", setter: setBack, file: back },
-              { label: "Side Image", setter: setSide, file: side }].map((item, idx) => (
-              <div key={idx} className="flex flex-col items-center">
-                <p className="font-medium mb-2">{item.label}</p>
-                <label className="w-full p-4 border-2 border-blue-600 border-dashed rounded-lg text-center cursor-pointer hover:border-blue-500 transition">
-                  {item.file ? (
-                    <img src={URL.createObjectURL(item.file)} className="h-32 mx-auto object-cover rounded" />
-                  ) : (
-                    <span className="text-sm font-semibold">Upload {item.label}</span>
-                  )}
-                  <input type="file" className="hidden" onChange={e => item.setter(e.target.files[0])} />
-                </label>
-              </div>
-            ))}
-          </div>
+                {(selectedParent || newParent.trim()) && (
+                  <>
+                    <SelectField
+                      label="Subcategory"
+                      value={
+                        selectedChild?.name ||
+                        (newSubcategory ? "New subcategory" : "")
+                      }
+                      placeholder="Select Subcategory"
+                      onPress={() =>
+                        openSelect({
+                          title: "Select Subcategory",
+                          options: childOptions,
+                          selectedValue: selectedChild?.id || "",
+                          onSelect: selectChild,
+                        })
+                      }
+                    />
 
-          {/* Drag & Drop Gallery */}
-          <div>
-            <p className="font-semibold mb-2">Product Gallery</p>
-            <div
-              {...getRootProps()}
-              className={`border-2 border-dashed p-8 rounded-lg text-center cursor-pointer transition
-                ${isDragActive ? "border-blue-500 " : "border-gray-300"}`}
-            >
-              <input {...getInputProps()} />
-              <p className="font-medium">
-                Drag & drop images here or click to upload
-              </p>
-            </div>
-          </div>
+                    {!selectedChild && (
+                      <FormInput
+                        placeholder="Add new subcategory (e.g Smart TV)"
+                        value={newSubcategory}
+                        onChangeText={setNewSubcategory}
+                      />
+                    )}
+                  </>
+                )}
 
-          {/* Gallery Preview */}
-          {gallery.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 mt-4">
-              {gallery.map((img, index) => (
-                <div key={index} className="relative rounded-lg shadow overflow-hidden">
-                  <img src={img.preview} className="h-28 w-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => removeImage(index)}
-                    className="absolute top-1 right-1 bg-red-500 text-white rounded-full px-2 shadow"
+                <FormInput
+                  label="Product Title"
+                  placeholder="Enter product title"
+                  value={form.title}
+                  onChangeText={(value) => updateForm("title", value)}
+                />
+
+                <FormInput
+                  label="Stock"
+                  placeholder="Available stock"
+                  value={form.stock}
+                  keyboardType="numeric"
+                  onChangeText={(value) => updateForm("stock", value)}
+                />
+
+                <SelectField
+                  label="Currency"
+                  value={form.currency}
+                  placeholder="Select Currency"
+                  onPress={() =>
+                    openSelect({
+                      title: "Select Currency",
+                      options: [
+                        { label: "USD", value: "USD" },
+                        { label: "EUR", value: "EUR" },
+                        { label: "NGN", value: "NGN" },
+                      ],
+                      selectedValue: form.currency,
+                      onSelect: (item) => updateForm("currency", item.value),
+                    })
+                  }
+                />
+
+                <FormInput
+                  label="Price"
+                  placeholder="Product price"
+                  keyboardType="decimal-pad"
+                  value={form.price}
+                  onChangeText={(value) => updateForm("price", value)}
+                />
+
+                <FormInput
+                  label="Quantity used for price calculation"
+                  placeholder="1"
+                  keyboardType="numeric"
+                  value={form.quantity}
+                  onChangeText={(value) => updateForm("quantity", value)}
+                />
+
+                <FormInput
+                  label="Discount (%)"
+                  placeholder="Discount percentage"
+                  keyboardType="decimal-pad"
+                  value={String(form.discount)}
+                  onChangeText={(value) => updateForm("discount", value)}
+                />
+
+                <FormInput
+                  label="Platform Charge (%)"
+                  value={String(form.charges)}
+                  editable={false}
+                />
+
+                <View className="bg-blue-50 border border-blue-100 rounded-xl p-4 mb-5">
+                  <Text className="text-gray-600 text-sm">
+                    Calculated Total
+                  </Text>
+                  <Text className="text-2xl font-bold text-blue-700 mt-1">
+                    {form.currency || ""} {form.total_price}
+                  </Text>
+                </View>
+
+                <FormInput
+                  label="Product Description"
+                  placeholder="Write product description"
+                  value={form.description}
+                  multiline
+                  onChangeText={(value) =>
+                    updateForm("description", value)
+                  }
+                />
+
+                {/* Islamic content / books */}
+                {slugSort === "islamic-content" && (
+                  <View className="mb-5">
+                    <FormInput
+                      label="Author"
+                      placeholder="Enter author name"
+                      value={form.author}
+                      onChangeText={(value) =>
+                        updateForm("author", value)
+                      }
+                    />
+
+                    <Text className="font-semibold text-gray-800 mb-2">
+                      Upload PDF
+                    </Text>
+
+                    <Pressable
+                      onPress={pickPdf}
+                      className="border-2 border-dashed border-red-300 rounded-xl p-5 items-center"
+                    >
+                      <MaterialCommunityIcons
+                        name="file-pdf-box"
+                        size={42}
+                        color="#DC2626"
+                      />
+
+                      <Text className="text-gray-800 font-semibold mt-2">
+                        {pdf ? pdf.name : "Select PDF book"}
+                      </Text>
+
+                      <Text className="text-gray-500 text-sm mt-1">
+                        Tap to browse your files
+                      </Text>
+                    </Pressable>
+
+                    {pdf && (
+                      <View className="flex-row justify-between items-center mt-3 bg-gray-50 p-3 rounded-lg">
+                        <Text className="text-gray-600 flex-1">
+                          {pdf.size
+                            ? `${(pdf.size / 1024).toFixed(2)} KB`
+                            : "PDF selected"}
+                        </Text>
+
+                        <Pressable onPress={() => setPdf(null)}>
+                          <Ionicons
+                            name="trash-outline"
+                            size={21}
+                            color="#DC2626"
+                          />
+                        </Pressable>
+                      </View>
+                    )}
+
+                    {pdf && (
+                      <Pressable
+                        onPress={() =>
+                          updateForm("is_digital", !form.is_digital)
+                        }
+                        className="flex-row items-center mt-4"
+                      >
+                        <Ionicons
+                          name={
+                            form.is_digital
+                              ? "checkbox"
+                              : "square-outline"
+                          }
+                          size={23}
+                          color="#2563EB"
+                        />
+                        <Text className="text-gray-800 ml-2">
+                          This is a digital downloadable product
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+
+                {/* Front / back / side images */}
+                <Text className="font-bold text-gray-900 mb-3">
+                  Product Images
+                </Text>
+
+                {[
+                  {
+                    label: "Front Image",
+                    file: front,
+                    setter: setFront,
+                  },
+                  {
+                    label: "Back Image",
+                    file: back,
+                    setter: setBack,
+                  },
+                  {
+                    label: "Side Image",
+                    file: side,
+                    setter: setSide,
+                  },
+                ].map((item) => (
+                  <View key={item.label} className="mb-4">
+                    <Text className="font-semibold text-gray-700 mb-2">
+                      {item.label}
+                    </Text>
+
+                    <Pressable
+                      onPress={() => pickSingleImage(item.setter)}
+                      className="border-2 border-dashed border-blue-300 rounded-xl p-3 items-center"
+                    >
+                      {item.file?.uri ? (
+                        <Image
+                          source={{ uri: item.file.uri }}
+                          className="w-full h-40 rounded-lg"
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View className="items-center py-5">
+                          <Ionicons
+                            name="cloud-upload-outline"
+                            size={34}
+                            color="#2563EB"
+                          />
+                          <Text className="text-blue-700 font-semibold mt-2">
+                            Upload {item.label}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+
+                    {item.file && (
+                      <Pressable
+                        onPress={() => item.setter(null)}
+                        className="self-end mt-2"
+                      >
+                        <Text className="text-red-600 font-semibold">
+                          Remove image
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ))}
+
+                {/* Gallery */}
+                <View className="mt-2 mb-5">
+                  <Text className="font-bold text-gray-900 mb-3">
+                    Product Gallery
+                  </Text>
+
+                  <Pressable
+                    onPress={pickGalleryImages}
+                    className="border-2 border-dashed border-gray-300 rounded-xl p-6 items-center"
                   >
-                    ✕
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    <Ionicons
+                      name="images-outline"
+                      size={35}
+                      color="#2563EB"
+                    />
+                    <Text className="text-gray-700 font-semibold mt-2">
+                      Select Gallery Images
+                    </Text>
+                    <Text className="text-gray-500 text-sm mt-1">
+                      You can select multiple images
+                    </Text>
+                  </Pressable>
 
+                  {gallery.length > 0 && (
+                    <View className="flex-row flex-wrap mt-3">
+                      {gallery.map((item, index) => (
+                        <View
+                          key={`${item.uri}-${index}`}
+                          className="w-[31%] aspect-square mr-[2%] mb-3 relative"
+                        >
+                          <Image
+                            source={{ uri: item.uri }}
+                            className="w-full h-full rounded-xl"
+                            resizeMode="cover"
+                          />
 
+                          <Pressable
+                            onPress={() => removeImage(index)}
+                            className="absolute top-1 right-1 bg-red-600 rounded-full p-1.5"
+                          >
+                            <Ionicons
+                              name="close"
+                              size={15}
+                              color="#FFFFFF"
+                            />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                </View>
 
-            <button
-              type="button"
-              onClick={() => setStep(2)}
-              className="w-full bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-lg font-semibold shadow-lg transition"
-              >
-              Next
-              </button>
-        </form>
-        )}
+                <ActionButton
+                  title="Next"
+                  onPress={() => {
+                    if (!selectedParent && !newParent.trim()) {
+                      showNotification(
+                        "Please select or enter a parent category.",
+                        "error"
+                      );
+                      return;
+                    }
 
-        {step === 2 && (
+                    if (!selectedChild && !newSubcategory.trim()) {
+                      showNotification(
+                        "Please select or enter a subcategory.",
+                        "error"
+                      );
+                      return;
+                    }
 
-        
-          <div className="space-y-6">
+                    setStep(2);
+                  }}
+                  icon="arrow-forward"
+                />
+              </View>
+            )}
 
-          <h3 className="text-xl font-bold border-b pb-2">
-          Company / Delivery Information
-          </h3>
-        
+            {/* --------------------------------------------------
+                STEP 2
+            -------------------------------------------------- */}
 
-          <input
-          placeholder="Brand Name"
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.brand_name}
-          onChange={e=>setForm({...form,brand_name:e.target.value})}
-          />
+            {step === 2 && (
+              <View>
+                <Text className="text-lg font-bold text-gray-900 mb-4">
+                  Company / Delivery Information
+                </Text>
 
+                <FormInput
+                  label="Brand Name"
+                  placeholder="Enter brand name"
+                  value={form.brand_name}
+                  onChangeText={(value) =>
+                    updateForm("brand_name", value)
+                  }
+                />
 
-         
+                <SelectField
+                  label="Location / Country"
+                  value={form.location}
+                  placeholder="Select Location"
+                  onPress={() =>
+                    openSelect({
+                      title: "Select Country",
+                      options: countries,
+                      selectedValue:
+                        countries.find(
+                          (item) => item.label === form.location
+                        )?.value || "",
+                      searchable: true,
+                      onSelect: (item) =>
+                        updateForm("location", item.label),
+                    })
+                  }
+                />
 
-    <Select
-        options={countries}
-        value={
-            countries.find(
-                option =>
-                    option.label === form.location
-            ) || null
-        }
-        onChange={(selected) => {
+                <FormInput
+                  label="Full Address"
+                  placeholder="Enter your full address"
+                  value={form.address}
+                  onChangeText={(value) => updateForm("address", value)}
+                />
 
-            setForm({
-                ...form,
-                location:
-                    selected?.label || ""
-            });
+                <SelectField
+                  label="Product Availability"
+                  value={
+                    form.company_available === "available"
+                      ? "Available"
+                      : form.company_available === "out_of_stock"
+                      ? "Out of Stock"
+                      : ""
+                  }
+                  placeholder="Select Availability"
+                  onPress={() =>
+                    openSelect({
+                      title: "Product Availability",
+                      options: [
+                        { label: "Available", value: "available" },
+                        {
+                          label: "Out of Stock",
+                          value: "out_of_stock",
+                        },
+                      ],
+                      selectedValue: form.company_available,
+                      onSelect: (item) =>
+                        updateForm("company_available", item.value),
+                    })
+                  }
+                />
 
-        }}
-        placeholder="Select Location"
-        isSearchable
-        menuPortalTarget={document.body}
-        className="cursor-pointer"
-        styles={{
-            control: (base) => ({
-                ...base,
-                minHeight: 48,
-                paddingTop: "0.25rem",
-                paddingBottom: "0.25rem",
-                borderRadius: "0.5rem",
-            }),
+                {/* Electronics */}
+                {slugSort === "electronic" && (
+                  <>
+                    <SelectField
+                      label="Company Type"
+                      value={form.company_type}
+                      placeholder="Select Company Type"
+                      onPress={() =>
+                        openSelect({
+                          title: "Company Type",
+                          options: [
+                            {
+                              label: "Manufacturer",
+                              value: "manufacturer",
+                            },
+                            {
+                              label: "Reseller",
+                              value: "reseller",
+                            },
+                          ],
+                          selectedValue: form.company_type,
+                          onSelect: (item) =>
+                            updateForm("company_type", item.value),
+                        })
+                      }
+                    />
 
-            singleValue: (base) => ({
-                ...base,
-                color: "#000",
-            }),
+                    <FormInput
+                      label="Delivery Method"
+                      placeholder="Shipping, Courier, or Pickup Station"
+                      value={form.delivery_method}
+                      onChangeText={(value) =>
+                        updateForm("delivery_method", value)
+                      }
+                    />
 
-            input: (base) => ({
-                ...base,
-                color: "#000",
-            }),
+                    {renderDynamicFields("features")}
+                    {renderDynamicFields("specs")}
+                  </>
+                )}
 
-            placeholder: (base) => ({
-                ...base,
-                color: "#6b7280",
-            }),
+                {/* Clothes / shoes / other non-book categories */}
+                {slugSort !== "electronic" &&
+                  slugSort !== "islamic-content" && (
+                    <>
+                      <SelectField
+                        label="Company Type"
+                        value={form.company_type}
+                        placeholder="Select Company Type"
+                        onPress={() =>
+                          openSelect({
+                            title: "Company Type",
+                            options: [
+                              {
+                                label: "Manufacturer",
+                                value: "manufacturer",
+                              },
+                              {
+                                label: "Reseller",
+                                value: "reseller",
+                              },
+                            ],
+                            selectedValue: form.company_type,
+                            onSelect: (item) =>
+                              updateForm("company_type", item.value),
+                          })
+                        }
+                      />
 
-            option: (base, state) => ({
-                ...base,
-                color: "#000",
-                backgroundColor:
-                    state.isSelected
-                        ? "#e5e7eb"
-                        : state.isFocused
-                        ? "#f3f4f6"
-                        : "#fff",
-            }),
+                      <FormInput
+                        label="Delivery Method"
+                        placeholder="Shipping, Courier, or Pickup Station"
+                        value={form.delivery_method}
+                        onChangeText={(value) =>
+                          updateForm("delivery_method", value)
+                        }
+                      />
 
-            menuPortal: (base) => ({
-                ...base,
-                zIndex: 9999,
-            }),
-        }}
-    />
+                      {renderDynamicFields("specs")}
+                    </>
+                  )}
 
-      <input
-              type="text"
-              placeholder="Enter your full address"
-              className="
-                  border
-                  p-3
-                  rounded-lg
-                  w-full
-                  text-black
-              "
-              value={form.address}
-              onChange={(e) =>
-                  setForm({
-                      ...form,
-                      address: e.target.value
-                  })
-              }
-          />
-          <select
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.company_available}
-          onChange={e=>setForm({...form,company_available:e.target.value})}
-          >
-          <option value="">Product Availability</option>
-          <option value="available">Available</option>
-          <option value="out_of_stock">Out of Stock</option>
-          </select>
+                {/* Islamic books */}
+                {slugSort === "islamic-content" && (
+                  <>
+                    <SelectField
+                      label="Sales Type"
+                      value={
+                        form.sale_type === "online"
+                          ? "Online Download"
+                          : form.sale_type === "physical"
+                          ? "Physical Book"
+                          : ""
+                      }
+                      placeholder="Select Sales Type"
+                      onPress={() =>
+                        openSelect({
+                          title: "Sales Type",
+                          options: [
+                            {
+                              label: "Online Download",
+                              value: "online",
+                            },
+                            {
+                              label: "Physical Book",
+                              value: "physical",
+                            },
+                          ],
+                          selectedValue: form.sale_type,
+                          onSelect: (item) => {
+                            setForm((previous) => ({
+                              ...previous,
+                              sale_type: item.value,
+                              delivery_method:
+                                item.value === "online" &&
+                                previous.downloadable === "yes"
+                                  ? "Downloadable Book"
+                                  : previous.delivery_method,
+                            }));
+                          },
+                        })
+                      }
+                    />
 
-        
+                    <SelectField
+                      label="Downloadable"
+                      value={
+                        form.downloadable === "yes"
+                          ? "Yes"
+                          : form.downloadable === "no"
+                          ? "No"
+                          : ""
+                      }
+                      placeholder="Is this book downloadable?"
+                      onPress={() =>
+                        openSelect({
+                          title: "Downloadable",
+                          options: [
+                            { label: "Yes", value: "yes" },
+                            { label: "No", value: "no" },
+                          ],
+                          selectedValue: form.downloadable,
+                          onSelect: (item) => {
+                            setForm((previous) => ({
+                              ...previous,
+                              downloadable: item.value,
+                              ...(item.value === "yes"
+                                ? { delivery_method: "" }
+                                : {}),
+                            }));
+                          },
+                        })
+                      }
+                    />
 
-          {slugSort === "electronic" && (
-       <>
+                    {form.downloadable !== "yes" && (
+                      <FormInput
+                        label="Delivery Method"
+                        placeholder="Shipping, Courier, or Pickup Station"
+                        value={form.delivery_method}
+                        onChangeText={(value) =>
+                          updateForm("delivery_method", value)
+                        }
+                      />
+                    )}
 
-          <select
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.company_type}
-          onChange={e=>setForm({...form, company_type:e.target.value})}
-          >
-          <option value="">Company Type</option>
-          <option value="manufacturer">Manufacturer</option>
-          <option value="reseller">Reseller</option>
-          </select>
+                    {renderDynamicFields("specs")}
+                  </>
+                )}
 
+                {/* Navigation */}
+                <View className="flex-row mt-3">
+                  <View className="flex-1 mr-2">
+                    <ActionButton
+                      title="Back"
+                      color="bg-gray-500"
+                      onPress={() => setStep(1)}
+                      icon="arrow-back"
+                    />
+                  </View>
 
-          <input
-          placeholder="Delivery Method (Shipping, Courier, or Pickup Station)"
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.delivery_method}
-          onChange={e=>setForm({...form, delivery_method:e.target.value})}
-          />
+                  <View className="flex-1 ml-2">
+                    <ActionButton
+                      title="Create Product"
+                      color="bg-green-600"
+                      onPress={submit}
+                      loading={loading}
+                      disabled={loading}
+                      icon="checkmark-circle-outline"
+                    />
+                  </View>
+                </View>
+              </View>
+            )}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
+      {/* Searchable selection modal */}
+      <SelectModal
+        visible={selectState.visible}
+        title={selectState.title}
+        options={selectState.options}
+        selectedValue={selectState.selectedValue}
+        searchable={selectState.searchable}
+        onSelect={selectOption}
+        onClose={closeSelect}
+      />
 
-    {/* KEY FEATURES */}
-    <div className="p-4 rounded-xl shadow space-y-3">
-      <h2 className="font-bold text-lg">Key Features</h2>
-
-      {keyFeatures.map((item, index) => (
-        <div key={index} className="flex gap-2">
-          <input
-            placeholder="Key (e.g Model)"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.key}
-            onChange={(e) =>
-              updateField(index, "key", e.target.value, "features")
-            }
-          />
-
-          <input
-            placeholder="Value (e.g LP Smart TV)"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.value}
-            onChange={(e) =>
-              updateField(index, "value", e.target.value, "features")
-            }
-          />
-
-          <button
-            type="button"
-            onClick={() => removeField(index, "features")}
-            className="bg-red-500 text-white px-2 rounded"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        onClick={() => addField("features")}
-        className="bg-black text-white px-4 py-2 rounded"
-      >
-        + Add More Features
-      </button>
-    </div>
-
-    {/* SPECIFICATIONS */}
-    <div className="p-4 rounded-xl shadow space-y-3 mt-5">
-      <h2 className="font-bold text-lg">Specifications</h2>
-
-      {specifications.map((item, index) => (
-        <div key={index} className="flex gap-2">
-          <input
-            placeholder="Key (e.g SKU)"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.key}
-            onChange={(e) =>
-              updateField(index, "key", e.target.value, "specs")
-            }
-          />
-
-          <input
-            placeholder="Value"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.value}
-            onChange={(e) =>
-              updateField(index, "value", e.target.value, "specs")
-            }
-          />
-
-          <button
-            type="button"
-            onClick={() => removeField(index, "specs")}
-            className="bg-red-500 text-white px-2 rounded"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        onClick={() => addField("specs")}
-        className="bg-black text-white px-4 py-2 rounded"
-      >
-        + Add More Specifications
-      </button>
-    </div>
-  </>
-)}
-
-          {/* CLOTHES / SHOES */}
-
-         {slugSort !== "electronic" && slugSort !== "islamic-content"   && (
-
-          <>
-
-          <select
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.company_type}
-          onChange={e=>setForm({...form,company_type:e.target.value})}
-          >
-          <option value="">Company Type</option>
-          <option value="manufacturer">Manufacturer</option>
-          <option value="reseller">Reseller</option>
-          </select>
-
-
-          <input
-          placeholder="Delivery Method (Shipping, Courier, or Pickup Station)"
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.delivery_method}
-          onChange={e=>setForm({...form, delivery_method:e.target.value})}
-          />
-          
-    {/* SPECIFICATIONS */}
-    <div className="p-4 rounded-xl shadow space-y-3 mt-5">
-      <h2 className="font-bold text-lg">Specifications</h2>
-
-      {specifications.map((item, index) => (
-        <div key={index} className="flex gap-2">
-          <input
-            placeholder="Key (e.g SKU)"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.key}
-            onChange={(e) =>
-              updateField(index, "key", e.target.value, "specs")
-            }
-          />
-
-          <input
-            placeholder="Value"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.value}
-            onChange={(e) =>
-              updateField(index, "value", e.target.value, "specs")
-            }
-          />
-
-          <button
-            type="button"
-            onClick={() => removeField(index, "specs")}
-            className="bg-red-500 text-white px-2 rounded"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        onClick={() => addField("specs")}
-        className="bg-black text-white px-4 py-2 rounded"
-      >
-        + Add More Specifications
-      </button>
-    </div>
-
-          </>
-
-          )}
-
-
-          {/* BOOK upload */}
-
-          {slugSort === "islamic-content" && (
-
-          <>
-
-          <select
-            value={form.sale_type}
-            className="border p-3 rounded-lg w-full text-black"
-            onChange={(e) => {
-              const value = e.target.value;
-
-              setForm((prev) => ({
-                ...prev,
-                sale_type: value,
-                delivery_method:
-                  value === "online" && prev.downloadable === "yes"
-                    ? "Downloadable Book"
-                    : prev.delivery_method,
-              }));
-            }}
-          >
-            <option value="">Sales Type</option>
-            <option value="online">Online Download</option>
-            <option value="physical">Physical Book</option>
-          </select>
-
-
-          <select
-          className="border p-3 rounded-lg w-full text-black"
-          value={form.downloadable}
-          onChange={(e) => {
-            const value = e.target.value;
-
-            setForm((prev) => ({
-              ...prev,
-              downloadable: value,
-
-              // ✅ clear delivery when downloadable
-              ...(value === "yes" && { delivery_method: "" }),
-            }));
-          }}
+      {/* Notification */}
+      {notify.message ? (
+        <View
+          className={`absolute top-12 left-4 right-4 rounded-xl p-4 flex-row items-center shadow-lg ${
+            notify.type === "error" ? "bg-red-600" : "bg-green-600"
+          }`}
         >
-          <option value="">Downloadable</option>
-          <option value="yes">Yes</option>
-          <option value="no">No</option>
-        </select>
-
-
-        {/* ✅ SHOW DELIVERY PRICE */}
-        
-          {form.downloadable !== "yes" && (
-          <input
-            placeholder="Delivery Method (Shipping, Courier, or Pickup Station)"
-            className="border p-3 rounded-lg w-full text-black"
-            value={form.delivery_method}
-            onChange={(e) =>
-              setForm({ ...form, delivery_method: e.target.value })
+          <Ionicons
+            name={
+              notify.type === "error"
+                ? "alert-circle"
+                : "checkmark-circle"
             }
-          />
-        )}
-
-
-          {/* SPECIFICATIONS */}
-    <div className="bg-white p-4 rounded-xl shadow space-y-3 mt-5">
-      <h2 className="font-bold text-lg">Specifications</h2>
-
-      {specifications.map((item, index) => (
-        <div key={index} className="flex gap-2">
-          <input
-            placeholder="Key (e.g SKU)"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.key}
-            onChange={(e) =>
-              updateField(index, "key", e.target.value, "specs")
-            }
+            size={22}
+            color="#FFFFFF"
           />
 
-          <input
-            placeholder="Value"
-            className="border p-2 w-1/2 rounded text-black"
-            value={item.value}
-            onChange={(e) =>
-              updateField(index, "value", e.target.value, "specs")
-            }
-          />
+          <Text className="text-white font-semibold ml-3 flex-1">
+            {notify.message}
+          </Text>
 
-          <button
-            type="button"
-            onClick={() => removeField(index, "specs")}
-            className="bg-red-500 text-white px-2 rounded"
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-
-      <button
-        type="button"
-        onClick={() => addField("specs")}
-        className="bg-black text-white px-4 py-2 rounded"
-      >
-        + Add More Specifications
-      </button>
-    </div>
-
-
-          </>
-
-          )}
-
-
-
-
-          <div className="flex gap-4">
-
-          <button
-          onClick={()=>setStep(1)}
-          className="w-1/2 bg-gray-400 hover:bg-gray-500 text-white py-3 rounded-lg"
-          >
-          Back
-          </button>
-
-
-          <button
-          onClick={submit}
-          disabled={loading}
-          className="w-1/2 bg-green-600 hover:bg-green-700 text-white py-3 rounded-lg font-semibold"
-          >
-          {loading ? <p className="inline-flex items-center sm:gap-4 gap-1 "><svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg> Creating</p> : "Create Product"}
-          </button>
-
-          </div>
-
-          </div>
-
-          )}
-
-
-
-      </div>
-
-      {notify.message && (
-        <Notification
-          message={notify.message}
-          type={notify.type} // "success" = green, "error" = red
-          onClose={() => setNotify({ message: "", type: "" })}
-        />
-      )}
-    </div>
+          <Pressable onPress={() => setNotify({ message: "", type: "" })}>
+            <Ionicons name="close" size={20} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
   );
 }

@@ -1,84 +1,124 @@
+
 import React from "react";
-import { CheckCircle, ShoppingCart, Save } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "../../../layout/AuthProvider";
 
 export default function SuccessModal({
   onClose,
-  type = "order", // order | save | payment
+  type = "order",
   message = "Action completed successfully!",
+  onViewOrders,
+  onContinueShopping,
 }) {
-  const navigate = useNavigate();
-
-  const {user} = useAuth()
-
-   const dashboardLink =
-  user?.role === "admin" ? "/admin/dashboard" : "/student/dashboard";
-
+  const authContext = useAuth();
+  const user = authContext?.user ?? authContext ?? null;
 
   const config = {
     order: {
       title: "Order Successful 🎉",
-      icon: <ShoppingCart className="text-green-600 w-10 h-10" />,
+      icon: "cart-outline",
+      iconColor: "#16A34A",
       primaryBtn: "View Orders",
-      primaryRoute: dashboardLink,
       secondaryBtn: "Continue Shopping",
-      secondaryRoute: "/online-sale",
     },
     save: {
       title: "Saved Successfully 💾",
-      icon: <Save className="text-blue-600 w-10 h-10" />,
+      icon: "save-outline",
+      iconColor: "#2563EB",
       primaryBtn: "View Drafts",
-      primaryRoute: dashboardLink,
       secondaryBtn: "Continue Shopping",
-      secondaryRoute: "/online-sale",
-    }
+    },
+    payment: {
+      title: "Payment Successful 🎉",
+      icon: "checkmark-circle-outline",
+      iconColor: "#16A34A",
+      primaryBtn: "View Orders",
+      secondaryBtn: "Continue Shopping",
+    },
   };
 
   const current = config[type] || config.order;
 
+  const handlePrimary = () => {
+    if (onViewOrders) {
+      onViewOrders({
+        role: user?.role,
+        destination:
+          user?.role === "admin"
+            ? "AdminDashboard"
+            : "StudentDashboard",
+        type,
+      });
+    }
+
+    onClose?.();
+  };
+
+  const handleSecondary = () => {
+    if (onContinueShopping) {
+      onContinueShopping();
+    }
+
+    onClose?.();
+  };
+
   return (
-    <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 animate-fadeIn">
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <View className="flex-1 bg-black/90 justify-center items-center px-5">
+        <View className="w-full max-w-md bg-white dark:bg-gray-900 rounded-3xl p-6 items-center shadow-2xl">
+          {/* ICON */}
+          <View className="bg-green-100 dark:bg-green-950 w-24 h-24 rounded-full items-center justify-center mb-5">
+            <Ionicons
+              name={current.icon}
+              size={48}
+              color={current.iconColor}
+            />
+          </View>
 
-      <div className="text-[var(--text-color)]  bg-[var(--bg-color)]  rounded-3xl shadow-2xl 
-      max-w-md w-full p-8 text-center relative">
+          {/* TITLE */}
+          <Text className="text-2xl font-bold text-center text-gray-900 dark:text-white mb-3">
+            {current.title}
+          </Text>
 
-        {/* ICON */}
-        <div className="flex justify-center mb-4">
-          <div className="bg-green-100 p-4 rounded-full animate-bounce">
-            {current.icon}
-          </div>
-        </div>
+          {/* MESSAGE */}
+          <Text className="text-sm text-center text-gray-600 dark:text-gray-300 mb-7">
+            {message}
+          </Text>
 
-        {/* TITLE */}
-        <h2 className="text-2xl font-bold mb-2">
-          {current.title}
-        </h2>
+          {/* ACTION BUTTONS */}
+          <View className="w-full gap-3">
+            <Pressable
+              onPress={handlePrimary}
+              className="w-full bg-blue-600 py-4 rounded-xl items-center active:bg-blue-700"
+            >
+              <Text className="text-white font-bold text-sm">
+                {current.primaryBtn}
+              </Text>
+            </Pressable>
 
-        {/* MESSAGE */}
-        <p className="mb-6">
-          {message}
-        </p>
-
-        {/* ACTION BUTTONS */}
-        <div className="flex gap-3">
-
-          <button
-            onClick={() => navigate(current.primaryRoute)}
-            className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-semibold hover:bg-blue-700 transition"
-          >
-            {current.primaryBtn}
-          </button>
-
-          <button
-            onClick={() => navigate(current.secondaryRoute)}
-            className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-semibold hover:bg-gray-200 transition"
-          >
-            {current.secondaryBtn}
-          </button>
-
-        </div>
-      </div>
-    </div>
+            <Pressable
+              onPress={handleSecondary}
+              className="w-full bg-gray-100 dark:bg-gray-800 py-4 rounded-xl items-center"
+            >
+              <Text className="text-gray-800 dark:text-white font-bold text-sm">
+                {current.secondaryBtn}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

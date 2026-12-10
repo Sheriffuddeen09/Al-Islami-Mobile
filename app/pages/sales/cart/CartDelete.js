@@ -1,87 +1,183 @@
-import React, { useState } from "react";
-import { Trash2, X, Loader2 } from "lucide-react";
+
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../../Api/axios";
-import Toast from "../../../notification/Toast";
 
 const CartDelete = ({ cartId, handleRemoveItem }) => {
   const [showModal, setShowModal] = useState(false);
   const [showToast, setShowToast] = useState(false);
-  const [loading, setLoading] = useState(false); // ✅ loading state
+  const [loading, setLoading] = useState(false);
+
+  const toastTimer = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    };
+  }, []);
 
   const handleDelete = async () => {
+    if (loading) return;
+
     try {
-      setLoading(true); 
+      setLoading(true);
+
       const response = await api.delete(`/api/cart/${cartId}`);
 
-      handleRemoveItem(response.data);
-      setShowModal(false);
+      handleRemoveItem?.(response.data);
 
-      // ✅ show toast
+      setShowModal(false);
       setShowToast(true);
 
-      // auto hide after 3s
-      setTimeout(() => setShowToast(false), 3000);
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+
+      toastTimer.current = setTimeout(() => {
+        setShowToast(false);
+        toastTimer.current = null;
+      }, 3000);
+
     } catch (error) {
-      console.error("Failed to delete item:", error.message);
+      console.error(
+        "Failed to delete cart item:",
+        error.response?.data || error.message
+      );
     } finally {
-      setLoading(false); // stop loading
+      setLoading(false);
     }
   };
 
   return (
-    <>
-      {/* Delete Button */}
-      <button
-        onClick={() => setShowModal(true)}
-        className="p-1 hover:bg-gray-700 rounded"
+    <View>
+      {/* Delete button */}
+      <Pressable
+        onPress={() => setShowModal(true)}
+        disabled={loading}
+        className="p-2 rounded-lg active:bg-gray-700"
+        accessibilityRole="button"
+        accessibilityLabel="Delete cart item"
       >
-        <Trash2 className="w-5 h-5 text-[var(--text-color)] " />
-      </button>
+        <Ionicons
+          name="trash-outline"
+          size={21}
+          color="#ef4444"
+        />
+      </Pressable>
 
-      {/* Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40">
-          <div className="bg-[var(--bg-color)] text-[var(--text-color)]   w-[90%] max-w-sm rounded-xl p-6 shadow-lg relative">
-            <button
-              onClick={() => setShowModal(false)}
-              className="absolute top-3 right-3"
-            >
-              <X className="w-5 h-5 text-[var(--text-color)] " />
-            </button>
+      {/* Confirmation modal */}
+      <Modal
+        visible={showModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!loading) setShowModal(false);
+        }}
+      >
+        <View className="flex-1 bg-black/50 items-center justify-center px-5">
+          <View className="w-full max-w-sm rounded-2xl bg-white dark:bg-gray-900 p-6">
+            {/* Close button */}
+            <View className="flex-row justify-end">
+              <Pressable
+                onPress={() => setShowModal(false)}
+                disabled={loading}
+                className="p-1"
+              >
+                <Ionicons
+                  name="close"
+                  size={23}
+                  color="#9ca3af"
+                />
+              </Pressable>
+            </View>
 
-            <h3 className="text-lg font-bold text-center mb-4">
+            {/* Title */}
+            <Text className="text-gray-900 dark:text-white text-lg font-bold text-center mb-4">
               Delete Cart Item
-            </h3>
+            </Text>
 
-            <p className=" text-center mb-6">
+            {/* Description */}
+            <Text className="text-gray-600 dark:text-gray-300 text-center mb-7">
               Are you sure you want to delete this item?
-            </p>
+            </Text>
 
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowModal(false)}
-                className="w-full py-2 bg-gray-200 rounded-lg"
-                disabled={loading} // disable while loading
+            {/* Buttons */}
+            <View className="flex-row gap-3">
+              <Pressable
+                onPress={() => setShowModal(false)}
+                disabled={loading}
+                className="flex-1 py-3 rounded-xl bg-gray-200 dark:bg-gray-700 items-center justify-center"
               >
-                Cancel
-              </button>
+                <Text className="font-semibold text-gray-800 dark:text-white">
+                  Cancel
+                </Text>
+              </Pressable>
 
-              <button
-                onClick={handleDelete}
-                className="w-full py-2 bg-red-600 text-white rounded-lg flex items-center justify-center gap-2"
-                disabled={loading} // disable while loading
+              <Pressable
+                onPress={handleDelete}
+                disabled={loading}
+                className={`flex-1 py-3 rounded-xl bg-red-600 flex-row items-center justify-center gap-2 ${
+                  loading ? "opacity-60" : ""
+                }`}
               >
-                {loading && <Loader2 className="w-5 h-5 animate-spin" />}
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+                {loading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color="#ffffff"
+                  />
+                ) : (
+                  <Ionicons
+                    name="trash-outline"
+                    size={17}
+                    color="#ffffff"
+                  />
+                )}
+
+                <Text className="text-white font-semibold">
+                  {loading ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Success toast */}
+      {showToast && (
+        <View className="absolute bottom-8 left-4 right-4 z-[9999]">
+          <View className="bg-green-600 rounded-xl px-4 py-3 flex-row items-center shadow-lg">
+            <Ionicons
+              name="checkmark-circle"
+              size={21}
+              color="#ffffff"
+            />
+
+            <Text className="text-white font-medium ml-2 flex-1">
+              Item removed from cart 🛒
+            </Text>
+
+            <Pressable onPress={() => setShowToast(false)}>
+              <Ionicons
+                name="close"
+                size={20}
+                color="#ffffff"
+              />
+            </Pressable>
+          </View>
+        </View>
       )}
-
-      {/* ✅ Toast */}
-      <Toast message="Item removed from cart 🛒" show={showToast} />
-    </>
+    </View>
   );
 };
 

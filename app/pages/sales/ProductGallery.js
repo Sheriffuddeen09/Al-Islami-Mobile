@@ -1,192 +1,298 @@
-import { useState } from "react";
-import InnerImageZoom from "react-inner-image-zoom";
-import "react-inner-image-zoom/lib/styles.min.css";
-import "swiper/css";
-import { Star } from "lucide-react";
-import { useCart } from "./cart/CartContext";
 
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  Image,
+  ScrollView,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  Dimensions,
+} from "react-native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useCart } from "./cart/CartContext";
+import api from "../../Api/axios";
 
 export default function ProductGallery({ images, isOwner, product }) {
+  const { addToCart, loading } = useCart();
 
-   const { addToCart, loading } = useCart();
-   const [showPreview, setShowPreview] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  const [active, setActive] = useState(0);
 
-  const baseURL = "http://127.0.0.1:8000/storage/";
-  const [active,setActive] = useState(0);
+  const symbols = {
+    USD: "$",
+    NGN: "₦",
+    EUR: "€",
+    GBP: "£",
+  };
 
-   const symbols = { USD: "$", NGN: "₦", EUR: "€", GBP: "£" };
+  const symbol = symbols[product?.currency] || product?.currency || "";
 
-  const symbol = symbols[product.currency] || product.currency;
+  // Derive the storage URL from the configured API URL.
+  // For a physical device, configure Axios with your computer's LAN IP
+  // or your deployed backend URL instead of 127.0.0.1.
+  const apiBaseURL = api?.defaults?.baseURL || "http://127.0.0.1:8000/api";
 
+  const storageBaseURL = `${apiBaseURL
+    .replace(/\/api\/?$/, "")
+    .replace(/\/$/, "")}/storage/`;
 
-  if(!images || images.length === 0){
-    return <img src="/placeholder.png" alt="No product"/>
+  const getImageUrl = (path) => {
+    if (!path) return null;
+
+    if (path.startsWith("http://") || path.startsWith("https://")) {
+      return path;
+    }
+
+    return `${storageBaseURL}${path.replace(/^\/+/, "")}`;
+  };
+
+  const validImages = Array.isArray(images) ? images : [];
+  const currentImage = validImages[active];
+
+  const imageUrl = getImageUrl(currentImage?.image_path);
+
+  const screenWidth = Dimensions.get("window").width;
+
+  const handleAddToCart = () => {
+    if (product?.stock <= 0 || loading || isOwner) return;
+    addToCart(product);
+  };
+
+  const closePreview = () => {
+    setShowPreview(false);
+  };
+
+  const previousImage = () => {
+    setActive((prev) => Math.max(0, prev - 1));
+  };
+
+  const nextImage = () => {
+    setActive((prev) => Math.min(validImages.length - 1, prev + 1));
+  };
+
+  if (validImages.length === 0) {
+    return (
+      <View className="w-full items-center justify-center bg-gray-100 rounded-xl p-10">
+        <Ionicons name="image-outline" size={55} color="#9CA3AF" />
+        <Text className="text-gray-500 mt-2">No product image</Text>
+      </View>
+    );
   }
 
-
   return (
-
-    <div className="w-full text-[var(--text-color)] overflow-hidden">
-
+    <View className="w-full overflow-hidden">
       {/* MAIN IMAGE */}
+      <View className="w-full">
+        <Pressable
+          onPress={() => setShowPreview(true)}
+          className="w-full items-center justify-center bg-gray-50 rounded-xl overflow-hidden"
+        >
+          <Image
+            source={{ uri: imageUrl }}
+            style={{
+              width: "100%",
+              height: Math.min(screenWidth * 0.9, 420),
+            }}
+            resizeMode="contain"
+          />
 
-<div className="max-w-md sm:max-w-xl inline-flex gap-6">
+          <View className="absolute bottom-3 right-3 bg-black/60 rounded-full p-2">
+            <Ionicons name="expand-outline" size={20} color="white" />
+          </View>
+        </Pressable>
 
-  <InnerImageZoom
-    src={`${baseURL}${images[active].image_path}`}
-    zoomSrc={`${baseURL}${images[active].image_path}`}
-    zoomType="hover"
-  />
+        {/* PRODUCT INFO */}
+        <View className="mt-5 gap-3">
+          {/* TITLE */}
+          <Text className="text-2xl font-bold text-gray-900">
+            {product?.title}
+          </Text>
 
-  {/* PRODUCT INFO */}
-  <div className="hidden sm:flex mt-6 flex-col gap-3">
+          {/* RATING */}
+          <View className="flex-row items-center gap-2">
+            <View className="flex-row">
+              {[...Array(5)].map((_, i) => (
+                <Ionicons
+                  key={i}
+                  name="star"
+                  size={18}
+                  color="#F97316"
+                />
+              ))}
+            </View>
 
-    {/* TITLE */}
-    <h1 className="text-2xl font-semibold text-black-[var(--text-black-color)] leading-tight">
-      {product.title}
-    </h1>
+            <Text className="text-sm text-gray-600">
+              ({product?.reviews_count || 0} reviews)
+            </Text>
+          </View>
 
-    {/* RATING */}
-    <div className="flex items-center gap-2">
+          {/* PRICE */}
+          <Text className="text-2xl font-bold text-gray-900">
+            {symbol} {product?.price}
+          </Text>
 
-      {/* 5 Stars */}
-      <div className="flex text-orange-500">
-        {[...Array(5)].map((_, i) => (
-          <Star key={i} size={18} fill="currentColor" />
-        ))}
-      </div>
+          {/* EXTRA INFORMATION */}
+          <View className="border-t border-gray-200 py-3 px-2 gap-2">
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="checkmark-circle" size={17} color="#16A34A" />
+              <Text className="text-sm text-gray-700">Track Product</Text>
+            </View>
 
-      {/* REVIEW COUNT */}
-      <span className=" whitespace-nowrap text-sm">
-        ({product.reviews_count} reviews)
-      </span>
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="checkmark-circle" size={17} color="#16A34A" />
+              <Text className="text-sm text-gray-700">Secure checkout</Text>
+            </View>
 
-    </div>
+            <View className="flex-row items-center gap-2">
+              <Ionicons name="checkmark-circle" size={17} color="#16A34A" />
+              <Text className="text-sm text-gray-700">
+                30-day return policy
+              </Text>
+            </View>
+          </View>
 
-    {/* PRICE */}
-    <div className="flex items-center gap-2">
-      <span className="text-2xl font-bold ">
-        {symbol} {product.price}
-      </span>
-    </div>
-
-    {/* EXTRA UI (optional but looks better) */}
-    <div className="border-t-2 py-3 whitespace-nowrap px-2 text-sm">
-      <p>✔ Track Product</p>
-      <p>✔ Secure checkout</p>
-      <p>✔ 30-day return policy</p>
-    </div>
-
-     <button
-        className={`mt-2 w-full bg-orange-600 text-white py-2 rounded-lg font-semibold transition flex items-center justify-center
-          ${
-            product.stock <= 0 || loading || isOwner
-              ? "opacity-50 cursor-not-allowed"
-              : "hover:bg-orange-700"
-          }`}
-        disabled={product.stock <= 0 || loading || isOwner}
-        onClick={() => addToCart(product)}
-      >
-        {isOwner ? (
-          "Your Product"
-        ) : loading ? (
-          <svg
-            className="animate-spin h-5 w-5 text-white"
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
+          {/* ADD TO CART */}
+          <Pressable
+            onPress={handleAddToCart}
+            disabled={product?.stock <= 0 || loading || isOwner}
+            className={`mt-2 w-full py-3 rounded-lg flex-row items-center justify-center ${
+              product?.stock <= 0 || loading || isOwner
+                ? "bg-orange-300"
+                : "bg-orange-600"
+            }`}
           >
-            <circle
-              className="opacity-25"
-              cx="12"
-              cy="12"
-              r="10"
-              stroke="currentColor"
-              strokeWidth="4"
-            ></circle>
-            <path
-              className="opacity-75"
-              fill="currentColor"
-              d="M4 12a8 8 0 018-8v8H4z"
-            ></path>
-          </svg>
-        ) : (
-          "Add to Cart"
-        )}
-      </button>
-      </div>
+            {isOwner ? (
+              <Text className="text-white font-bold">Your Product</Text>
+            ) : loading ? (
+              <ActivityIndicator color="white" />
+            ) : product?.stock <= 0 ? (
+              <Text className="text-white font-bold">Out of Stock</Text>
+            ) : (
+              <Text className="text-white font-bold">Add to Cart</Text>
+            )}
+          </Pressable>
+        </View>
+      </View>
 
-
-      </div>
       {/* THUMBNAILS */}
-     <div className="w-80 sm:w-96 mx-auto sm:mx-0 no-scrollbar overflow-x-auto mt-4">
-  <div className="flex gap-2 w-max">
-    {images.map((img, i) => {
-      const url = `${baseURL}${img.image_path}`;
-
-      return (
-        <img
-          key={img.id}
-          src={url}
-          alt=""
-          onClick={() => {
-            setActive(i);
-            setShowPreview(true);
-          }}
-          className={`w-20 h-20 object-cover rounded cursor-pointer border-2 transition
-          ${active === i ? "border-orange-500" : "border-gray-200"}`}
-        />
-      );
-    })}
-  </div>
-</div>
-
-{showPreview && (
-  <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50">
-
-    {/* Close Button */}
-    <button
-      onClick={() => setShowPreview(false)}
-      className="absolute top-5 right-5 text-white text-3xl font-bold hover:text-gray-300"
-    >
-      ✕
-    </button>
-
-    {/* Previous Button */}
-    {active > 0 && (
-      <button
-        onClick={() => setActive((prev) => prev - 1)}
-        className="absolute left-5 text-white text-3xl bg-black/50 p-1 rounded-full hover:bg-black/70"
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        className="mt-5"
+        contentContainerStyle={{ gap: 10 }}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
-      </svg>
+        {validImages.map((img, index) => {
+          const thumbnailUrl = getImageUrl(img.image_path);
 
-      </button>
-    )}
+          return (
+            <Pressable
+              key={img.id ?? index}
+              onPress={() => {
+                setActive(index);
+                setShowPreview(true);
+              }}
+              className={`rounded-lg overflow-hidden border-2 ${
+                active === index
+                  ? "border-orange-500"
+                  : "border-gray-200"
+              }`}
+            >
+              <Image
+                source={{ uri: thumbnailUrl }}
+                className="w-20 h-20"
+                resizeMode="cover"
+              />
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-    {/* Image */}
-    <img
-      src={`${baseURL}${images[active]?.image_path}`}
-      className="max-w-[90%] max-h-[80%] rounded-lg shadow-lg transition"
-    />
-
-    {/* Next Button */}
-    {active < images.length - 1 && (
-      <button
-        onClick={() => setActive((prev) => prev + 1)}
-        className="absolute right-6 text-white text-3xl bg-black/50 p-1 rounded-full hover:bg-black/70"
+      {/* FULL-SCREEN IMAGE PREVIEW */}
+      <Modal
+        visible={showPreview}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closePreview}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
-        <path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5" />
-      </svg>
+        <View className="flex-1 bg-black/95 items-center justify-center">
+          {/* CLOSE BUTTON */}
+          <Pressable
+            onPress={closePreview}
+            className="absolute top-12 right-5 z-20 p-3"
+          >
+            <Ionicons name="close" size={32} color="white" />
+          </Pressable>
 
-      </button>
-    )}
+          {/* IMAGE COUNTER */}
+          <View className="absolute top-14 left-5 z-20">
+            <Text className="text-white text-sm">
+              {active + 1} / {validImages.length}
+            </Text>
+          </View>
 
-  </div>
-)}
-    </div>
+          {/* IMAGE */}
+          <Image
+            source={{ uri: getImageUrl(currentImage?.image_path) }}
+            style={{
+              width: "90%",
+              height: "75%",
+            }}
+            resizeMode="contain"
+          />
 
-  )
+          {/* PREVIOUS BUTTON */}
+          {active > 0 && (
+            <Pressable
+              onPress={previousImage}
+              className="absolute left-3 bg-black/50 rounded-full p-3"
+            >
+              <Ionicons name="chevron-back" size={28} color="white" />
+            </Pressable>
+          )}
+
+          {/* NEXT BUTTON */}
+          {active < validImages.length - 1 && (
+            <Pressable
+              onPress={nextImage}
+              className="absolute right-3 bg-black/50 rounded-full p-3"
+            >
+              <Ionicons name="chevron-forward" size={28} color="white" />
+            </Pressable>
+          )}
+
+          {/* PREVIEW THUMBNAILS */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="absolute bottom-8"
+            contentContainerStyle={{
+              gap: 8,
+              paddingHorizontal: 15,
+            }}
+          >
+            {validImages.map((img, index) => (
+              <Pressable
+                key={img.id ?? index}
+                onPress={() => setActive(index)}
+                className={`rounded-md overflow-hidden border-2 ${
+                  active === index
+                    ? "border-orange-500"
+                    : "border-white/30"
+                }`}
+              >
+                <Image
+                  source={{ uri: getImageUrl(img.image_path) }}
+                  className="w-14 h-14"
+                  resizeMode="cover"
+                />
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </Modal>
+    </View>
+  );
 }

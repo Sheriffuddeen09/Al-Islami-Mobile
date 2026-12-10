@@ -1,3 +1,4 @@
+
 import React, {
     useCallback,
     useEffect,
@@ -7,1607 +8,1180 @@ import React, {
 } from "react";
 
 import {
-    X,
-    Heart,
-    Send,
-    ArrowLeft,
-    ArrowRight, Smile
-} from "lucide-react";
-  import api from "../../Api/axios";
+    View,
+    Text,
+    Image,
+    Pressable,
+    TextInput,
+    ScrollView,
+    Modal,
+    ActivityIndicator,
+    KeyboardAvoidingView,
+    Platform,
+} from "react-native";
+
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { VideoView, useVideoPlayer } from "expo-video";
+
+import api from "../../Api/axios";
 import ReelOptionPreview from "./ReelOptionPreview";
-import EmojiPicker from "emoji-picker-react";
+
+const EMOJIS = [
+    "😀", "😂", "🥰", "😍", "😘", "😊",
+    "😎", "😭", "😢", "😡", "😮", "🤔",
+    "❤️", "💕", "💖", "🔥", "👍", "👎",
+    "👏", "🙏", "🎉", "🥳", "💯", "✨",
+    "🤗", "😇", "🙌", "💔", "🤣", "😁",
+];
+
+const getApiOrigin = () => {
+    const base = api.defaults.baseURL || "http://127.0.0.1:8000";
+
+    return base
+        .replace(/\/api\/?$/, "")
+        .replace(/\/$/, "");
+};
+
+const resolveMediaUrl = (url) => {
+    if (!url) return "";
+
+    if (/^https?:\/\//i.test(url)) {
+        return url;
+    }
+
+    const origin = getApiOrigin();
+
+    if (url.startsWith("/")) {
+        return `${origin}${url}`;
+    }
+
+    if (url.startsWith("storage/")) {
+        return `${origin}/${url}`;
+    }
+
+    return `${origin}/storage/${url}`;
+};
+
+const formatInitial = (value) => {
+    return String(value || "?").charAt(0).toUpperCase();
+};
+
+/**
+ * Separate video component so useVideoPlayer is never
+ * called conditionally inside the main component.
+ */
+function ReelVideoContent({
+    uri,
+    shouldPlay,
+    onProgress,
+    onEnded,
+    onReady,
+}) {
+    const player = useVideoPlayer(uri, (instance) => {
+        instance.loop = false;
+        instance.muted = true;
+        instance.timeUpdateEventInterval = 0.1;
+        instance.play();
+    });
+
+    useEffect(() => {
+        if (!player) return;
+
+        if (shouldPlay) {
+            player.play();
+        } else {
+            player.pause();
+        }
+    }, [player, shouldPlay]);
+
+    useEffect(() => {
+        if (!player) return;
+
+        const timeSubscription = player.addListener(
+            "timeUpdate",
+            (event) => {
+                const currentTime = event.currentTime ?? player.currentTime;
+                const duration = event.duration ?? player.duration;
+
+                if (!duration || !Number.isFinite(duration)) {
+                    return;
+                }
+
+                onProgress?.(
+                    Math.min((currentTime / duration) * 100, 100)
+                );
+            }
+        );
+
+        const endSubscription = player.addListener(
+            "playToEnd",
+            () => onEnded?.()
+        );
+
+        const statusSubscription = player.addListener(
+            "statusChange",
+            (event) => {
+                if (event.status === "readyToPlay") {
+                    onReady?.();
+                }
+            }
+        );
+
+        return () => {
+            timeSubscription.remove();
+            endSubscription.remove();
+            statusSubscription.remove();
+        };
+    }, [player, onProgress, onEnded, onReady]);
+
+    return (
+        <VideoView
+            player={player}
+            style={{ width: "100%", height: "100%" }}
+            contentFit="contain"
+            nativeControls={false}
+            allowsFullscreen
+        />
+    );
+}
 
 export default function ReelViewerModal({
     user,
     reel,
-
     onClose,
     onPrevious,
-
     chats,
-
     message,
     setMessage,
-
     sending,
-
     currentUserIndex,
     reelUsers,
     mediaIndex,
     setMediaIndex,
-
     progress,
     setProgress,
-
     setReaction,
-
     setReelUsers,
-
     nextReel,
-    markReelViewed, setSending, selectedReel, setMyReels, open, setOpen, shares, setShares, showImagePicker,
-    setShowImagePicker, messageOpenShare, setMessageOpenShare, openReport, setOpenReport
+    markReelViewed,
+    setSending,
+    selectedReel,
+    setMyReels,
+    open,
+    setOpen,
+    shares,
+    setShares,
+    showImagePicker,
+    setShowImagePicker,
+    messageOpenShare,
+    setMessageOpenShare,
+    openReport,
+    setOpenReport,
+    onOpenProfile,
 }) {
-
-    const videoRef = useRef(null);
-
-    const [createdTime, setCreatedTime] = useState("");
-
     const timerRef = useRef(null);
-    
-    const [mediaReady, setMediaReady] = useState(true);
-
-    const [showFullDescription, setShowFullDescription] =
-    useState(false);
-
-    const [showEmojiPicker, setShowEmojiPicker] =
-    useState(false);
-
-    const messageRef = useRef("");
-    const openRef = useRef(false);
-
     const timerStartRef = useRef(null);
     const elapsedBeforePauseRef = useRef(0);
 
-    useEffect(() => {
-    openRef.current = open;
-    }, [open]);
+    const messageRef = useRef(message || "");
+    const openRef = useRef(open);
+    const markedViewedRef = useRef(new Set());
+    const previousUserIndexRef = useRef(null);
+
+    const [createdTime, setCreatedTime] = useState("");
+    const [mediaReady, setMediaReady] = useState(true);
+    const [showFullDescription, setShowFullDescription] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
     useEffect(() => {
-        messageRef.current = message;
+        messageRef.current = message || "";
     }, [message]);
 
+    useEffect(() => {
+        openRef.current = open;
+    }, [open]);
 
     const isProgressPaused =
-    message.trim().length > 0 || open;
+        String(message || "").trim().length > 0 || open;
 
-const allUserReels =
-    reelUsers?.[currentUserIndex]?.reels || [];
+    const allUserReels =
+        reelUsers?.[currentUserIndex]?.reels || [];
 
-const reelItems = useMemo(() => {
-    const items = [];
+    const reelItems = useMemo(() => {
+        const items = [];
 
-    allUserReels
-        .slice()
-        .sort(
-            (a, b) =>
-                new Date(a.created_at) -
-                new Date(b.created_at)
-        )
-        .forEach((reelItem) => {
-
-            // TEXT / CONTENT
-            if (
-                typeof reelItem.content === "string" &&
-                reelItem.content.trim()
-            ) {
-                items.push({
-                    type: "content",
-
-                    id: `content-${reelItem.id}`,
-
-                    // No media for content
-                    mediaId: null,
-
-                    reelId: reelItem.id,
-
-                    content: reelItem.content,
-
-                    created_at: reelItem.created_at,
-
-                    // Reel-level fallback
-                    user_reaction:
-                        reelItem.user_reaction || null,
-
-                    has_viewed:
-                        reelItem.has_viewed === true,
-                });
-            }
-
-            // MEDIA
-            if (Array.isArray(reelItem.media)) {
-
-                reelItem.media
-                    .slice()
-                    .sort(
-                        (a, b) =>
-                            Number(a.order || 0) -
-                            Number(b.order || 0)
-                    )
-                    .forEach((mediaItem) => {
-
-                        items.push({
-
-                            ...mediaItem,
-
-                            // VERY IMPORTANT
-                            mediaId: Number(mediaItem.id),
-
-                            reelId: Number(reelItem.id),
-
-                            created_at:
-                                reelItem.created_at,
-
-                            // These should come from backend
-                            user_reaction:
-                                mediaItem.user_reaction || null,
-
-                            has_viewed:
-                                mediaItem.has_viewed === true,
-
-                            message_count:
-                                mediaItem.message_count || 0,
-                        });
-
+        allUserReels
+            .slice()
+            .sort(
+                (a, b) =>
+                    new Date(a.created_at) - new Date(b.created_at)
+            )
+            .forEach((reelItem) => {
+                if (
+                    typeof reelItem.content === "string" &&
+                    reelItem.content.trim()
+                ) {
+                    items.push({
+                        type: "content",
+                        id: `content-${reelItem.id}`,
+                        mediaId: null,
+                        reelId: reelItem.id,
+                        content: reelItem.content,
+                        created_at: reelItem.created_at,
+                        user_reaction: reelItem.user_reaction || null,
+                        has_viewed: reelItem.has_viewed === true,
                     });
-            }
-        });
+                }
 
-    return items;
-
-}, [allUserReels]);
-
-
-const currentItem =
-    reelItems[mediaIndex] || null;
-
-    const currentReaction =
-    currentItem?.user_reaction || "";
-
-
-    const onReaction = async (value) => {
-    if (!selectedReel || !currentItem) {
-        return;
-    }
-
-    const reelId = Number(
-        currentItem.reelId || selectedReel.id
-    );
-
-    const mediaId = currentItem.mediaId
-        ? Number(currentItem.mediaId)
-        : null;
-
-    
-    setReaction(value || "");
-
-    // -----------------------------------------
-    // UPDATE REEL USERS
-    // -----------------------------------------
-    setReelUsers(prev =>
-        prev.map(userGroup => ({
-            ...userGroup,
-
-            reels: Array.isArray(userGroup.reels)
-                ? userGroup.reels.map(reel => {
-
-                    if (
-                        Number(reel.id) !==
-                        reelId
-                    ) {
-                        return reel;
-                    }
-
-                    // -------------------------
-                    // CONTENT ITEM
-                    // -------------------------
-                    if (!mediaId) {
-                        return {
-                            ...reel,
-                            user_reaction:
-                                value || null,
-                        };
-                    }
-
-                    // -------------------------
-                    // MEDIA ITEM
-                    // -------------------------
-                    return {
-                        ...reel,
-
-                        media:
-                            Array.isArray(
-                                reel.media
-                            )
-                                ? reel.media.map(
-                                    media => {
-
-                                        if (
-                                            Number(
-                                                media.id
-                                            ) !==
-                                            mediaId
-                                        ) {
-                                            return media;
-                                        }
-
-                                        return {
-                                            ...media,
-                                            user_reaction:
-                                                value ||
-                                                null,
-                                        };
-                                    }
-                                )
-                                : reel.media,
-                    };
-                })
-                : userGroup.reels,
-        }))
-    );
-
-    // -----------------------------------------
-    // UPDATE MY REELS TOO
-    // -----------------------------------------
-    setMyReels(prev =>
-        prev.map(reel => {
-
-            if (
-                Number(reel.id) !== reelId
-            ) {
-                return reel;
-            }
-
-            // CONTENT
-            if (!mediaId) {
-                return {
-                    ...reel,
-                    user_reaction:
-                        value || null,
-                };
-            }
-
-            // MEDIA
-            return {
-                ...reel,
-
-                media:
-                    Array.isArray(reel.media)
-                        ? reel.media.map(media =>
-                            Number(media.id) ===
-                            mediaId
-                                ? {
-                                    ...media,
-                                    user_reaction:
-                                        value ||
-                                        null,
-                                }
-                                : media
+                if (Array.isArray(reelItem.media)) {
+                    reelItem.media
+                        .slice()
+                        .sort(
+                            (a, b) =>
+                                Number(a.order || 0) -
+                                Number(b.order || 0)
                         )
-                        : reel.media,
-            };
-        })
-    );
+                        .forEach((mediaItem) => {
+                            items.push({
+                                ...mediaItem,
+                                mediaId: Number(mediaItem.id),
+                                reelId: Number(reelItem.id),
+                                created_at: reelItem.created_at,
+                                user_reaction:
+                                    mediaItem.user_reaction || null,
+                                has_viewed:
+                                    mediaItem.has_viewed === true,
+                                message_count:
+                                    mediaItem.message_count || 0,
+                            });
+                        });
+                }
+            });
 
-    // -----------------------------------------
-    // SEND TO BACKEND
-    // -----------------------------------------
-    try {
+        return items;
+    }, [allUserReels]);
 
-        await api.post(
-            `/api/reels/${reelId}/reaction`,
-            {
-                reaction: value,
+    const currentItem = reelItems[mediaIndex] || null;
+    const currentReaction = currentItem?.user_reaction || "";
 
-                // null for text/content
-                media_id: mediaId,
-            }
-        );
+    const getContentDuration = (content) => {
+        if (!content) return 5;
 
-    } catch (error) {
+        const seconds = Math.ceil(content.trim().length / 15);
 
-        console.error(
-            "REACTION ERROR:",
-            error
-        );
+        return Math.min(Math.max(seconds, 5), 30);
+    };
 
-        // You can refetch here if needed
-    }
-};
+    const currentItemDuration = useMemo(() => {
+        if (!currentItem) return 5;
 
-   const onSendMessage = async () => {
-    if (
-        !message.trim() ||
-        sending ||
-        !currentItem
-    ) {
-        return;
-    }
+        if (currentItem.type === "content") {
+            return getContentDuration(currentItem.content);
+        }
 
-    try {
-        setSending(true);
+        if (currentItem.type === "image") {
+            return 30;
+        }
 
-        // The post that owns the CURRENT item
-        const postId = Number(
-            currentItem.reelId
-        );
+        if (currentItem.type === "video") {
+            return null;
+        }
 
-        // Content has no post_media_id
-        // Media has its own post_media_id
-        const mediaId =
-            currentItem.type === "content"
-                ? null
-                : Number(
-                    currentItem.mediaId
-                );
-
-        await api.post(
-            `/api/reels/${postId}/message`,
-            {
-                message: message.trim(),
-
-                post_media_id: mediaId,
-            }
-        );
-
-        setMessage("");
-
-    } catch (error) {
-
-        console.error(
-            "MESSAGE ERROR:",
-            error.response?.data || error
-        );
-
-    } finally {
-
-        setSending(false);
-
-    }
-};
-
-
-useEffect(() => {
-
-    // Stop previous timer
-    if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-    }
-
-    setProgress(0);
-
-    if (!currentItem) {
-        setMediaReady(false);
-        return;
-    }
-
-    if (isProgressPaused) {
-        return;
-    }
-
-    // IMAGE must wait for loading
-    if (currentItem.type === "image") {
-        setMediaReady(false);
-        return;
-    }
-
-    // CONTENT and VIDEO are immediately ready
-    setMediaReady(true);
-
-}, [
-    currentItem?.id,
-    currentItem?.type
-]);
-
-
-
-const getContentDuration = (text) => {
-
-    if (!text) {
         return 5;
-    }
+    }, [currentItem]);
 
-    const length = text.trim().length;
-
-    const seconds = Math.ceil(length / 15);
-
-    return Math.min(
-        Math.max(seconds, 5),
-        30
-    );
-};
-
-const currentItemDuration = useMemo(() => {
-
-    if (!currentItem) {
-        return 5;
-    }
-
-    if (currentItem.type === "content") {
-        return getContentDuration(
-            currentItem.content
-        );
-    }
-
-    if (currentItem.type === "image") {
-        return 30;
-    }
-
-    // Video is controlled by the <video>
-    if (currentItem.type === "video") {
-        return null;
-    }
-
-    return 5;
-
-}, [currentItem]);
-
-
-   useEffect(() => {
-
-    // Clear previous timer
-    if (timerRef.current) {
-        clearInterval(timerRef.current);
-        timerRef.current = null;
-    }
-
-    if (!currentItem) {
-        return;
-    }
-
-    // Video has its own progress
-    if (currentItem.type === "video") {
-        return;
-    }
-
-    // Wait until image is ready
-    if (!mediaReady) {
-        return;
-    }
-
-    const duration =
-        currentItemDuration || 5;
-
-    // Reset only when a NEW media item starts
-    setProgress(0);
-
-    elapsedBeforePauseRef.current = 0;
-    timerStartRef.current = Date.now();
-
-    timerRef.current = setInterval(() => {
-
-        /*
-        |--------------------------------------------------------------------------
-        | PAUSE WHEN MESSAGE OR OPTIONS ARE OPEN
-        |--------------------------------------------------------------------------
-        */
-
-        const shouldPause =
-            messageRef.current.trim().length > 0 ||
-            openRef.current === true;
-
-        if (shouldPause) {
-
-            // Save elapsed time only once
-            if (timerStartRef.current) {
-
-                elapsedBeforePauseRef.current +=
-                    (
-                        Date.now() -
-                        timerStartRef.current
-                    ) / 1000;
-
-                timerStartRef.current = null;
-            }
-
+    const handleNextMedia = useCallback(() => {
+        if (!reelItems.length) {
+            onClose?.();
             return;
         }
 
+        const nextIndex = mediaIndex + 1;
 
-        /*
-        |--------------------------------------------------------------------------
-        | RESUME
-        |--------------------------------------------------------------------------
-        */
-
-        if (!timerStartRef.current) {
-            timerStartRef.current = Date.now();
+        if (nextIndex < reelItems.length) {
+            setProgress(0);
+            setMediaIndex(nextIndex);
+            return;
         }
 
+        setProgress(100);
 
-        const elapsed =
-            elapsedBeforePauseRef.current +
-            (
-                Date.now() -
-                timerStartRef.current
-            ) / 1000;
+        const nextUserIndex = currentUserIndex + 1;
 
+        if (nextUserIndex < (reelUsers?.length || 0)) {
+            setMediaIndex(0);
+            setProgress(0);
+            nextReel?.();
+            return;
+        }
 
-        const percent =
-            Math.min(
+        onClose?.();
+    }, [
+        reelItems.length,
+        mediaIndex,
+        currentUserIndex,
+        reelUsers?.length,
+        nextReel,
+        onClose,
+        setMediaIndex,
+        setProgress,
+    ]);
+
+    const handleVideoProgress = useCallback(
+        (percent) => {
+            if (messageRef.current?.trim()) return;
+
+            setProgress(Math.min(percent, 100));
+        },
+        [setProgress]
+    );
+
+    const handleVideoEnded = useCallback(() => {
+        setProgress(100);
+        handleNextMedia();
+    }, [setProgress, handleNextMedia]);
+
+    const handleVideoReady = useCallback(() => {
+        setProgress(0);
+        setMediaReady(true);
+    }, [setProgress]);
+
+    // Reset readiness when the current item changes.
+    useEffect(() => {
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+
+        setProgress(0);
+        setShowFullDescription(false);
+
+        elapsedBeforePauseRef.current = 0;
+        timerStartRef.current = null;
+
+        if (!currentItem) {
+            setMediaReady(false);
+            return;
+        }
+
+        if (currentItem.type === "image") {
+            setMediaReady(false);
+            return;
+        }
+
+        setMediaReady(true);
+    }, [
+        currentItem?.id,
+        currentItem?.type,
+        setProgress,
+    ]);
+
+    // Timed progress for image and text items.
+    useEffect(() => {
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+
+        if (!currentItem || currentItem.type === "video") {
+            return;
+        }
+
+        if (!mediaReady) {
+            return;
+        }
+
+        const duration = currentItemDuration || 5;
+
+        setProgress(0);
+        elapsedBeforePauseRef.current = 0;
+        timerStartRef.current = Date.now();
+
+        timerRef.current = setInterval(() => {
+            const shouldPause =
+                messageRef.current?.trim().length > 0 ||
+                openRef.current === true;
+
+            if (shouldPause) {
+                if (timerStartRef.current) {
+                    elapsedBeforePauseRef.current +=
+                        (Date.now() - timerStartRef.current) / 1000;
+
+                    timerStartRef.current = null;
+                }
+
+                return;
+            }
+
+            if (!timerStartRef.current) {
+                timerStartRef.current = Date.now();
+            }
+
+            const elapsed =
+                elapsedBeforePauseRef.current +
+                (Date.now() - timerStartRef.current) / 1000;
+
+            const percent = Math.min(
                 (elapsed / duration) * 100,
                 100
             );
 
+            setProgress(percent);
 
-        setProgress(percent);
+            if (percent >= 100) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+                timerStartRef.current = null;
 
+                handleNextMedia();
+            }
+        }, 50);
 
-        /*
-        |--------------------------------------------------------------------------
-        | NEXT MEDIA
-        |--------------------------------------------------------------------------
-        */
-
-        if (percent >= 100) {
-
-            clearInterval(
-                timerRef.current
-            );
-
-            timerRef.current = null;
+        return () => {
+            if (timerRef.current) {
+                clearInterval(timerRef.current);
+                timerRef.current = null;
+            }
 
             timerStartRef.current = null;
+        };
+    }, [
+        mediaIndex,
+        currentItem?.id,
+        currentItem?.type,
+        currentItemDuration,
+        mediaReady,
+        handleNextMedia,
+        setProgress,
+    ]);
 
-            handleNextMedia();
-        }
-
-    }, 50);
-
-
-    return () => {
-
-        if (timerRef.current) {
-
-            clearInterval(
-                timerRef.current
-            );
-
-            timerRef.current = null;
-        }
-
-        timerStartRef.current = null;
-    };
-
-}, [
-    mediaIndex,
-    currentItem?.id,
-    currentItem?.type,
-    currentItemDuration,
-    mediaReady
-]);
-        
-  useEffect(() => {
-    if (!reel?.created_at) {
-        setCreatedTime("");
-        return;
-    }
-
-    const updateCreatedTime = () => {
-        const created =
-            new Date(reel.created_at).getTime();
-
-        const now = Date.now();
-
-        const difference = Math.max(
-            0,
-            now - created
-        );
-
-        const totalSeconds = Math.floor(
-            difference / 1000
-        );
-
-        if (totalSeconds < 60) {
-            setCreatedTime(
-                `${totalSeconds}s`
-            );
+    // Created time label.
+    useEffect(() => {
+        if (!reel?.created_at) {
+            setCreatedTime("");
             return;
         }
 
-        const totalMinutes = Math.floor(
-            totalSeconds / 60
-        );
+        const updateCreatedTime = () => {
+            const created = new Date(reel.created_at).getTime();
+            const difference = Math.max(0, Date.now() - created);
+            const seconds = Math.floor(difference / 1000);
 
-        if (totalMinutes < 60) {
-            setCreatedTime(
-                `${totalMinutes}m`
-            );
+            if (seconds < 60) {
+                setCreatedTime(`${seconds}s`);
+                return;
+            }
+
+            const minutes = Math.floor(seconds / 60);
+
+            if (minutes < 60) {
+                setCreatedTime(`${minutes}m`);
+                return;
+            }
+
+            setCreatedTime(`${Math.floor(minutes / 60)}h`);
+        };
+
+        updateCreatedTime();
+
+        const interval = setInterval(updateCreatedTime, 1000);
+
+        return () => clearInterval(interval);
+    }, [reel?.created_at]);
+
+    // Mark each content/media item as viewed only once per viewer session.
+    useEffect(() => {
+        if (!currentItem) return;
+
+        const reelId = Number(currentItem.reelId);
+
+        if (!reelId) return;
+
+        if (currentItem.type === "content") {
+            const key = `reel-content-${reelId}`;
+
+            if (markedViewedRef.current.has(key)) return;
+
+            markedViewedRef.current.add(key);
+            markReelViewed?.(reelId, null);
+
             return;
         }
 
-        const totalHours = Math.floor(
-            totalMinutes / 60
+        const mediaId = Number(currentItem.mediaId);
+
+        if (!mediaId) return;
+
+        const key = `media-${mediaId}`;
+
+        if (markedViewedRef.current.has(key)) return;
+
+        markedViewedRef.current.add(key);
+        markReelViewed?.(reelId, mediaId);
+    }, [
+        currentItem?.id,
+        currentItem?.type,
+        currentItem?.mediaId,
+        currentItem?.reelId,
+        markReelViewed,
+    ]);
+
+    const getFirstUnviewedIndex = useCallback(() => {
+        if (!reelItems.length) return 0;
+
+        const index = reelItems.findIndex(
+            (item) => item.has_viewed !== true
         );
 
-        setCreatedTime(
-            `${totalHours}h`
-        );
-    };
+        return index >= 0 ? index : 0;
+    }, [reelItems]);
 
-    updateCreatedTime();
-
-    // Update every second so 59s -> 1m, etc.
-    const interval = setInterval(
-        updateCreatedTime,
-        1000
-    );
-
-    return () => {
-        clearInterval(interval);
-    };
-
-}, [reel?.created_at]);
-
-    
-       const markedViewedRef = useRef(new Set());
-
-useEffect(() => {
-
-    if (!currentItem) {
-        return;
-    }
-
-    // =========================================
-    // CONTENT
-    // =========================================
-    if (
-        currentItem.type === "content"
-    ) {
-
-        const reelId =
-            Number(currentItem.reelId);
-
-        if (!reelId) {
-            return;
-        }
-
-        const viewedKey =
-            `reel-content-${reelId}`;
-
+    // Initialize the first unviewed item when switching users.
+    useEffect(() => {
         if (
-            markedViewedRef.current.has(
-                viewedKey
-            )
+            currentUserIndex == null ||
+            !reelItems.length ||
+            previousUserIndexRef.current === currentUserIndex
         ) {
             return;
         }
 
-        markedViewedRef.current.add(
-            viewedKey
-        );
+        previousUserIndexRef.current = currentUserIndex;
 
-        markReelViewed?.(
-            reelId,
-            null
-        );
-
-        return;
-    }
-
-    // =========================================
-    // IMAGE / VIDEO
-    // =========================================
-    const mediaId =
-        Number(currentItem.mediaId);
-
-    const reelId =
-        Number(currentItem.reelId);
-
-    if (!reelId || !mediaId) {
-        return;
-    }
-
-    const viewedKey =
-        `media-${mediaId}`;
-
-    if (
-        markedViewedRef.current.has(
-            viewedKey
-        )
-    ) {
-        return;
-    }
-
-    markedViewedRef.current.add(
-        viewedKey
-    );
-
-    markReelViewed?.(
-        reelId,
-        mediaId
-    );
-
-}, [
-    currentItem?.id,
-    currentItem?.type,
-    currentItem?.mediaId,
-    currentItem?.reelId,
-    markReelViewed
-]);
-
-
-   const getFirstUnviewedIndex = useCallback(() => {
-    if (!reelItems.length) {
-        return 0;
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Find first item that has NOT been viewed
-    |--------------------------------------------------------------------------
-    |
-    | IMPORTANT:
-    | We check flattened reelItems, not only allUserReels.
-    | This allows:
-    |
-    | content
-    | image
-    | video
-    |
-    | to each be treated as separate items.
-    |
-    */
-
-    const index = reelItems.findIndex(item => {
-        return item.has_viewed !== true;
-    });
-
-    return index >= 0 ? index : 0;
-
-}, [reelItems]);
-
-
-/*
-|--------------------------------------------------------------------------
-| INITIALIZE WHEN USER CHANGES
-|--------------------------------------------------------------------------
-*/
-
-const previousUserIndexRef = useRef(null);
-
-useEffect(() => {
-
-    if (
-        currentUserIndex == null ||
-        !reelItems.length
-    ) {
-        return;
-    }
-
-    /*
-    |--------------------------------------------------------------------------
-    | Only initialize when the USER changes.
-    |--------------------------------------------------------------------------
-    */
-
-    if (
-        previousUserIndexRef.current ===
-        currentUserIndex
-    ) {
-        return;
-    }
-
-    previousUserIndexRef.current =
-        currentUserIndex;
-
-    const startIndex =
-        getFirstUnviewedIndex();
-
-    setMediaIndex(startIndex);
-    setProgress(0);
-
-    /*
-    |--------------------------------------------------------------------------
-    | Reset video
-    |--------------------------------------------------------------------------
-    */
-
-    if (videoRef.current) {
-        videoRef.current.pause();
-        videoRef.current.currentTime = 0;
-    }
-
-}, [
-    currentUserIndex,
-    reelItems,
-    getFirstUnviewedIndex,
-    setMediaIndex,
-    setProgress
-]);
-
-useEffect(() => {
-
-    if (
-        !reelItems.length ||
-        currentUserIndex == null
-    ) {
-        return;
-    }
-
-    const startIndex =
-        getFirstUnviewedIndex();
-
-    setMediaIndex(startIndex);
-    setProgress(0);
-
-}, [
-    currentUserIndex
-]);
+        setMediaIndex(getFirstUnviewedIndex());
+        setProgress(0);
+    }, [
+        currentUserIndex,
+        reelItems,
+        getFirstUnviewedIndex,
+        setMediaIndex,
+        setProgress,
+    ]);
 
     const handlePreviousMedia = () => {
-
         if (mediaIndex > 0) {
-
             setProgress(0);
-
-            setMediaIndex(
-                mediaIndex - 1
-            );
-
+            setMediaIndex(mediaIndex - 1);
             return;
         }
 
         onPrevious?.();
-
     };
 
-   const handleNextMedia = useCallback(() => {
+    // Update the current item reaction in both reel collections.
+    const onReaction = async (value) => {
+        if (!selectedReel || !currentItem) return;
 
-    if (!reelItems.length) {
-        onClose?.();
-        return;
-    }
-
-    const nextIndex =
-        mediaIndex + 1;
-
-    if (
-        nextIndex <
-        reelItems.length
-    ) {
-
-        setProgress(0);
-
-        setMediaIndex(
-            nextIndex
+        const reelId = Number(
+            currentItem.reelId || selectedReel.id
         );
 
-        return;
-    }
+        const mediaId = currentItem.mediaId
+            ? Number(currentItem.mediaId)
+            : null;
 
-    setProgress(100);
+        const previousReaction = currentReaction;
 
-    const nextUserIndex =
-        currentUserIndex + 1;
+        setReaction?.(value || "");
 
-    if (
-        nextUserIndex <
-        (reelUsers?.length || 0)
-    ) {
+        const updateReelGroup = (prev) =>
+            (prev || []).map((userGroup) => ({
+                ...userGroup,
+                reels: Array.isArray(userGroup.reels)
+                    ? userGroup.reels.map((item) => {
+                        if (Number(item.id) !== reelId) {
+                            return item;
+                        }
 
-        setMediaIndex(0);
+                        if (!mediaId) {
+                            return {
+                                ...item,
+                                user_reaction: value || null,
+                            };
+                        }
 
-        setProgress(0);
+                        return {
+                            ...item,
+                            media: Array.isArray(item.media)
+                                ? item.media.map((media) =>
+                                    Number(media.id) === mediaId
+                                        ? {
+                                            ...media,
+                                            user_reaction: value || null,
+                                        }
+                                        : media
+                                )
+                                : item.media,
+                        };
+                    })
+                    : userGroup.reels,
+            }));
 
-        nextReel?.();
+        const updateMyReels = (prev) =>
+            (prev || []).map((item) => {
+                if (Number(item.id) !== reelId) return item;
 
-        return;
-    }
+                if (!mediaId) {
+                    return {
+                        ...item,
+                        user_reaction: value || null,
+                    };
+                }
 
-    onClose?.();
+                return {
+                    ...item,
+                    media: Array.isArray(item.media)
+                        ? item.media.map((media) =>
+                            Number(media.id) === mediaId
+                                ? {
+                                    ...media,
+                                    user_reaction: value || null,
+                                }
+                                : media
+                        )
+                        : item.media,
+                };
+            });
 
-}, [
-    reelItems.length,
-    mediaIndex,
-    currentUserIndex,
-    reelUsers?.length,
-    nextReel,
-    onClose,
-    setMediaIndex,
-    setProgress
-]);
+        setReelUsers?.(updateReelGroup);
+        setMyReels?.(updateMyReels);
 
+        try {
+            await api.post(`/api/reels/${reelId}/reaction`, {
+                reaction: value,
+                media_id: mediaId,
+            });
+        } catch (error) {
+            console.error("REACTION ERROR:", error);
 
-useEffect(() => {
+            // Restore the previous reaction if the request fails.
+            setReaction?.(previousReaction || "");
 
-    const video =
-        videoRef.current;
+            const restoreGroup = (prev) =>
+                (prev || []).map((userGroup) => ({
+                    ...userGroup,
+                    reels: Array.isArray(userGroup.reels)
+                        ? userGroup.reels.map((item) => {
+                            if (Number(item.id) !== reelId) return item;
 
-    if (!video) {
-        return;
-    }
+                            if (!mediaId) {
+                                return {
+                                    ...item,
+                                    user_reaction: previousReaction || null,
+                                };
+                            }
 
-    if (message.trim()) {
+                            return {
+                                ...item,
+                                media: Array.isArray(item.media)
+                                    ? item.media.map((media) =>
+                                        Number(media.id) === mediaId
+                                            ? {
+                                                ...media,
+                                                user_reaction:
+                                                    previousReaction || null,
+                                            }
+                                            : media
+                                    )
+                                    : item.media,
+                            };
+                        })
+                        : userGroup.reels,
+                }));
 
-        video.pause();
+            const restoreMine = (prev) =>
+                (prev || []).map((item) => {
+                    if (Number(item.id) !== reelId) return item;
 
-        return;
-    }
+                    if (!mediaId) {
+                        return {
+                            ...item,
+                            user_reaction: previousReaction || null,
+                        };
+                    }
 
-    // Only resume if current item is video
-    if (
-        currentItem?.type === "video"
-    ) {
-        video.play().catch(() => {});
-    }
+                    return {
+                        ...item,
+                        media: Array.isArray(item.media)
+                            ? item.media.map((media) =>
+                                Number(media.id) === mediaId
+                                    ? {
+                                        ...media,
+                                        user_reaction:
+                                            previousReaction || null,
+                                    }
+                                    : media
+                            )
+                            : item.media,
+                    };
+                });
 
-}, [
-    message,
-    currentItem?.id,
-    currentItem?.type
-]);
-
-    const handleVideoTimeUpdate = (e) => {
-
-    const video = e.currentTarget;
-
-    if (message.trim()) {
-        return;
-    }
-
-    if (
-        !video.duration ||
-        !Number.isFinite(video.duration)
-    ) {
-        return;
-    }
-    
-
-    const percent =
-        (video.currentTime / video.duration) * 100;
-
-    setProgress(
-        Math.min(percent, 100)
-    );
-};
-
-    const handleVideoEnded = async () => {
-
-        setProgress(100);
-
-        await handleNextMedia();
+            setReelUsers?.(restoreGroup);
+            setMyReels?.(restoreMine);
+        }
     };
+
+    const onSendMessage = async () => {
+        if (
+            !String(message || "").trim() ||
+            sending ||
+            !currentItem
+        ) {
+            return;
+        }
+
+        try {
+            setSending(true);
+
+            const postId = Number(currentItem.reelId);
+
+            const mediaId =
+                currentItem.type === "content"
+                    ? null
+                    : Number(currentItem.mediaId);
+
+            await api.post(`/api/reels/${postId}/message`, {
+                message: message.trim(),
+                post_media_id: mediaId,
+            });
+
+            setMessage("");
+            setShowEmojiPicker(false);
+        } catch (error) {
+            console.error(
+                "MESSAGE ERROR:",
+                error.response?.data || error
+            );
+        } finally {
+            setSending(false);
+        }
+    };
+
+    const addEmoji = (emoji) => {
+        setMessage((previous) => `${previous || ""}${emoji}`);
+    };
+
+    const description =
+        typeof currentItem?.description === "object"
+            ? currentItem.description?.content
+            : currentItem?.description;
+
+    const isLongDescription =
+        typeof description === "string" && description.length > 80;
+
+    const displayedDescription =
+        isLongDescription && !showFullDescription
+            ? `${description.slice(0, 80)}...`
+            : description;
+
+    const displayName =
+        user?.first_name ||
+        user?.name ||
+        "Unknown";
+
+    const profileImage =
+        user?.profile_image ||
+        user?.profile_picture ||
+        user?.avatar;
+
+    const shouldPlayVideo =
+        currentItem?.type === "video" &&
+        !String(message || "").trim() &&
+        !open;
+
+    if (!currentItem && !reelItems.length) {
+        return (
+            <Modal
+                visible
+                transparent
+                animationType="fade"
+                onRequestClose={onClose}
+                statusBarTranslucent
+            >
+                <View className="flex-1 bg-black items-center justify-center px-6">
+                    <Text className="text-white text-base mb-5">
+                        No reel available.
+                    </Text>
+
+                    <Pressable
+                        onPress={onClose}
+                        className="bg-white/15 rounded-full px-6 py-3"
+                    >
+                        <Text className="text-white font-semibold">
+                            Close
+                        </Text>
+                    </Pressable>
+                </View>
+            </Modal>
+        );
+    }
 
     return (
-        <div
-            className="
-                fixed
-                inset-0
-                z-[999]
-                bg-black/95
-                flex
-                items-center
-                justify-center
-            "
+        <Modal
+            visible
+            transparent
+            animationType="fade"
+            statusBarTranslucent
+            navigationBarTranslucent
+            onRequestClose={onClose}
         >
+            <View className="flex-1 bg-black">
+                <View className="flex-1 bg-black overflow-hidden">
 
-            <div
-                className="
-                    relative
-                    w-full
-                    h-full
-                    sm:w-[430px]
-                    sm:h-[90vh]
-                    sm:rounded-2xl
-                    overflow-hidden
-                    bg-black
-                "
-            >
+                    {/* Progress bars */}
+                    <View className="absolute top-3 left-3 right-3 z-50 flex-row gap-1">
+                        {reelItems.map((item, index) => {
+                            let width = 0;
 
-
-               <div
-    className="
-        absolute
-        top-3
-        left-3
-        right-3
-        z-50
-        flex
-        gap-1
-    "
->
-    {reelItems.map((item, index) => {
-
-        let width = "0%";
-
-        if (index < mediaIndex) {
-            width = "100%";
-        }
-
-        if (index === mediaIndex) {
-            width = `${progress}%`;
-        }
-
-        return (
-            <div
-                key={`${item.reelId}-${item.id}`}
-                className="
-                    flex-1
-                    h-1
-                    rounded-full
-                    bg-white/30
-                    overflow-hidden
-                "
-            >
-                <div
-                    className="
-                        h-full
-                        bg-white
-                    "
-                    style={{
-                        width
-                    }}
-                />
-            </div>
-        );
-
-    })}
-</div>
-                <div
-                    className="
-                        absolute
-                        top-7
-                        left-0
-                        right-0
-                        z-40
-                        px-4
-                        flex
-                        items-center
-                        justify-between
-                    "
-                >
-
-                    <div
-                        className="
-                            flex
-                            items-center
-                            gap-3
-                        "
-                    >
-
-                        {/* USER INITIAL */}
-                        <a
-                            href={`/profile/${user.id}`}>
-                        <div
-                            className="
-                                w-10
-                                h-10
-                                rounded-full
-                                bg-blue-600
-                                text-white
-                                flex
-                                items-center
-                                justify-center
-                                font-bold
-                                border
-                                border-white
-                            "
-                        >
-                            {
-                                user.initial
+                            if (index < mediaIndex) {
+                                width = 100;
+                            } else if (index === mediaIndex) {
+                                width = progress;
                             }
-                        </div>
 
-                        </a>
+                            return (
+                                <View
+                                    key={`${item.reelId}-${item.id}`}
+                                    className="flex-1 h-1 rounded-full bg-white/30 overflow-hidden"
+                                >
+                                    <View
+                                        className="h-full bg-white rounded-full"
+                                        style={{ width: `${width}%` }}
+                                    />
+                                </View>
+                            );
+                        })}
+                    </View>
 
-
-                        <div className="flex flex-col">
-
-                        <a
-                            href={`/profile/${user.id}`}
-                            className="
-                                text-white
-                                font-semibold
-                                hover:underline
-                                leading-tight
-                            "
-                        >
-                            {user.first_name}
-                        </a>
-
-                        <span
-                            className="
-                                text-white/70
-                                text-[11px]
-                                leading-tight
-                            "
-                        >
-                            {createdTime}
-                        </span>
-
-                    </div>
-
-                    </div>
-
-
-                    <div
-                        className="
-                            flex
-                            items-center
-                            gap-2
-                        "
-                    >
-
-                    
-                        <ReelOptionPreview chats={chats} open={open} setOpen={setOpen}
-                        showImagePicker={showImagePicker} post={selectedReel} currentItem={currentItem}
-                        setShowImagePicker={setShowImagePicker}
-                        messageOpenShare={messageOpenShare}
-                        setMessageOpenShare={setMessageOpenShare}
-                        openReport={openReport}
-                        setOpenReport={setOpenReport}
-                        shares={shares}
-                        setShares={setShares}  />
-                        {/* CLOSE */}
-
-                        <button
-                            type="button"
-                            onClick={
-                                onClose
+                    {/* Header */}
+                    <View className="absolute top-8 left-0 right-0 z-50 px-4 flex-row items-center justify-between">
+                        <Pressable
+                            onPress={() =>
+                                onOpenProfile?.(user?.id)
                             }
-                            className="
-                                w-9
-                                h-9
-                                rounded-full
-                                bg-black/40
-                                text-white
-                                flex
-                                items-center
-                                justify-center
-                            "
+                            className="flex-row items-center flex-1"
                         >
-                            <X
-                                size={22}
-                            />
-                        </button>
-
-                    </div>
-
-                </div>
-
-
-
-            {(
-                mediaIndex > 0 ||
-                currentUserIndex > 0
-            ) && (
-                <button
-                    type="button"
-                    onClick={handlePreviousMedia}
-                    className="
-                        absolute
-                        left-2
-                        top-1/2
-                        -translate-y-1/2
-                        z-10
-                        w-10
-                        h-10
-                        rounded-full
-                        bg-black/30
-                        text-white
-                        flex
-                        items-center
-                        justify-center
-                        hover:bg-black/50
-                        transition
-                    "
-                >
-                    <ArrowLeft size={20} />
-                </button>
-            )}
-
-               {mediaIndex < reelItems.length - 1 && (
-                    <button
-                        type="button"
-                        onClick={handleNextMedia}
-                        className="
-                            absolute
-                            right-2
-                            top-1/2
-                            -translate-y-1/2
-                            z-10
-                            w-10
-                            h-10
-                            rounded-full
-                            bg-black/30
-                            text-white
-                            flex
-                            items-center
-                            justify-center
-                            hover:bg-black/50
-                            transition
-                        "
-                    >
-                        <ArrowRight size={20} />
-                    </button>
-                )}
-              
-                <div
-                    className="
-                        absolute
-                        inset-0
-                        flex
-                        items-center
-                        justify-center
-                        bg-black
-                    "
-                >
-
-                         {currentItem?.type === "image" && (
-                            <img
-                                key={`${currentItem.reelId}-${currentItem.id}`}
-                                src={currentItem.url}
-                                alt=""
-                                onLoad={() => {
-                                    setMediaReady(true);
-                                }}
-                                onError={() => {
-                                    setMediaReady(true);
-                                }}
-                                className="
-                                    w-full
-                                    h-full
-                                    object-contain
-                                "
-                            />
-                        )}
-                            {/* VIDEO */}
-                            {currentItem?.type === "video" && (
-                                <video
-                                    key={`${reel.id}-${currentItem.id}`}
-                                    ref={videoRef}
-                                    src={currentItem.url}
-                                    autoPlay
-                                    muted
-                                    playsInline
-                                    controls={false}
-
-                                    onLoadedMetadata={(e) => {
-                                        const video =
-                                            e.currentTarget;
-
-                                        setProgress(0);
-
-                                        video.currentTime = 0;
-
-                                        video
-                                            .play()
-                                            .catch(error => {
-                                                console.log(
-                                                    "VIDEO AUTOPLAY ERROR:",
-                                                    error
-                                                );
-                                            });
+                            {profileImage ? (
+                                <Image
+                                    source={{
+                                        uri: resolveMediaUrl(profileImage),
                                     }}
-
-                                    onTimeUpdate={
-                                        handleVideoTimeUpdate
-                                    }
-
-                                    onEnded={
-                                        handleVideoEnded
-                                    }
-
-                                    className="
-                                        w-full
-                                        h-full
-                                        object-contain
-                                    "
+                                    className="w-10 h-10 rounded-full border border-white"
                                 />
+                            ) : (
+                                <View className="w-10 h-10 rounded-full bg-blue-600 border border-white items-center justify-center">
+                                    <Text className="text-white font-bold text-base">
+                                        {user?.initial || formatInitial(displayName)}
+                                    </Text>
+                                </View>
                             )}
 
+                            <View className="ml-3 flex-1">
+                                <Text
+                                    numberOfLines={1}
+                                    className="text-white font-semibold"
+                                >
+                                    {displayName}
+                                </Text>
 
-                            {/* TEXT ONLY */}
-                           {currentItem?.type === "content" && (
-                            <div
-                                className="
-                                    absolute
-                                    inset-0
-                                    flex
-                                    items-center
-                                    justify-center
-                                    p-8
-                                    text-white
-                                    text-center
-                                    bg-gradient-to-br
-                                    from-blue-700
-                                    to-purple-700
-                                "
+                                <Text className="text-white/70 text-xs">
+                                    {createdTime}
+                                </Text>
+                            </View>
+                        </Pressable>
+
+                        <View className="flex-row items-center gap-2">
+                            <ReelOptionPreview
+                                chats={chats}
+                                open={open}
+                                setOpen={setOpen}
+                                showImagePicker={showImagePicker}
+                                setShowImagePicker={setShowImagePicker}
+                                post={selectedReel}
+                                currentItem={currentItem}
+                                messageOpenShare={messageOpenShare}
+                                setMessageOpenShare={setMessageOpenShare}
+                                openReport={openReport}
+                                setOpenReport={setOpenReport}
+                                shares={shares}
+                                setShares={setShares}
+                            />
+
+                            <Pressable
+                                onPress={onClose}
+                                className="w-10 h-10 rounded-full bg-black/50 items-center justify-center"
                             >
-                                <p className="text-xl font-semibold">
-                                    {currentItem.content}
-                                </p>
-                            </div>
+                                <Ionicons
+                                    name="close"
+                                    size={25}
+                                    color="white"
+                                />
+                            </Pressable>
+                        </View>
+                    </View>
+
+                    {/* Previous item */}
+                    {(mediaIndex > 0 || currentUserIndex > 0) && (
+                        <Pressable
+                            onPress={handlePreviousMedia}
+                            className="absolute left-2 top-1/2 z-30 w-10 h-10 rounded-full bg-black/40 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="chevron-back"
+                                size={23}
+                                color="white"
+                            />
+                        </Pressable>
+                    )}
+
+                    {/* Next item */}
+                    {mediaIndex < reelItems.length - 1 && (
+                        <Pressable
+                            onPress={handleNextMedia}
+                            className="absolute right-2 top-1/2 z-30 w-10 h-10 rounded-full bg-black/40 items-center justify-center"
+                        >
+                            <Ionicons
+                                name="chevron-forward"
+                                size={23}
+                                color="white"
+                            />
+                        </Pressable>
+                    )}
+
+                    {/* Current media */}
+                    <View className="flex-1 items-center justify-center bg-black">
+                        {currentItem?.type === "image" && (
+                            <Image
+                                key={`${currentItem.reelId}-${currentItem.id}`}
+                                source={{
+                                    uri: resolveMediaUrl(currentItem.url),
+                                }}
+                                resizeMode="contain"
+                                onLoad={() => setMediaReady(true)}
+                                onError={() => setMediaReady(true)}
+                                className="w-full h-full"
+                            />
                         )}
 
-                </div>
+                        {currentItem?.type === "video" && (
+                            <ReelVideoContent
+                                key={`${currentItem.reelId}-${currentItem.id}`}
+                                uri={resolveMediaUrl(currentItem.url)}
+                                shouldPlay={shouldPlayVideo}
+                                onProgress={handleVideoProgress}
+                                onEnded={handleVideoEnded}
+                                onReady={handleVideoReady}
+                            />
+                        )}
 
-                           {(currentItem?.type === "image" ||
-                            currentItem?.type === "video") &&
-                            currentItem?.description && (() => {
+                        {currentItem?.type === "content" && (
+                            <View className="absolute inset-0 items-center justify-center px-8 bg-blue-800">
+                                <View className="absolute inset-0 bg-purple-800 opacity-40" />
 
-                                const description =
-                                    typeof currentItem.description === "object"
-                                        ? currentItem.description.content
-                                        : currentItem.description;
+                                <Text className="text-white text-xl font-semibold text-center leading-8">
+                                    {currentItem.content}
+                                </Text>
+                            </View>
+                        )}
 
-                                if (!description) {
-                                    return null;
-                                }
+                        {!mediaReady &&
+                            (currentItem?.type === "image" ||
+                                currentItem?.type === "video") && (
+                                <View className="absolute inset-0 items-center justify-center">
+                                    <ActivityIndicator
+                                        size="large"
+                                        color="white"
+                                    />
+                                </View>
+                            )}
+                    </View>
 
-                                const isLong =
-                                    description.length > 80;
+                    {/* Description */}
+                    {(currentItem?.type === "image" ||
+                        currentItem?.type === "video") &&
+                        !!description && (
+                            <View className="absolute bottom-28 left-4 right-4 z-30">
+                                <Text className="text-white text-sm leading-6">
+                                    {displayedDescription}
+                                </Text>
 
-                                const displayedDescription =
-                                    isLong && !showFullDescription
-                                        ? description.slice(0, 80) + "..."
-                                        : description;
-
-                                return (
-                                    <div
-                                        className="
-                                            absolute
-                                            bottom-24
-                                            left-4
-                                            right-4
-                                            z-30
-                                            text-white
-                                            text-sm
-                                            drop-shadow-lg
-                                        "
+                                {isLongDescription && (
+                                    <Pressable
+                                        onPress={() =>
+                                            setShowFullDescription(
+                                                (previous) => !previous
+                                            )
+                                        }
+                                        className="mt-1 self-start"
                                     >
-                                        <p className="leading-relaxed">
-                                            {displayedDescription}
-                                        </p>
+                                        <Text className="text-green-400 font-semibold text-xs">
+                                            {showFullDescription
+                                                ? "Read less"
+                                                : "Read more"}
+                                        </Text>
+                                    </Pressable>
+                                )}
+                            </View>
+                        )}
 
-                                        {isLong && (
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setShowFullDescription(
-                                                        !showFullDescription
-                                                    )
-                                                }
-                                                className="
-                                                    mt-1
-                                                    font-semibold text-xs
-                                                    text-green-400
-                                                    hover:text-green-300
-                                                "
-                                            >
-                                                {showFullDescription
-                                                    ? "Read less"
-                                                    : "Read more"}
-                                            </button>
-                                        )}
-                                    </div>
-                                );
-
-                            })()}
-
-
-                <div
-                    className="
-                        absolute
-                        bottom-0
-                        left-0
-                        right-0
-                        z-10
-                        p-3
-                        bg-gradient-to-t
-                        from-black
-                        via-black/80
-                        to-transparent
-                    "
-                >
-
-                    <div
-                        className="
-                            flex
-                            items-center
-                            gap-2
-                        "
+                    {/* Bottom message area */}
+                    <KeyboardAvoidingView
+                        behavior={
+                            Platform.OS === "ios"
+                                ? "padding"
+                                : undefined
+                        }
+                        keyboardVerticalOffset={0}
+                        className="absolute bottom-0 left-0 right-0 z-40"
                     >
-
-                        {/* REACTION */}
-
-                        <button
-                                type="button"
-                                onClick={() =>
-                                    onReaction(
-                                        currentReaction === "❤️"
-                                            ? ""
-                                            : "❤️"
-                                    )
-                                }
-                                className={`
-                                    shrink-0
-                                    w-11
-                                    h-11
-                                    rounded-full
-                                    flex
-                                    items-center
-                                    justify-center
-                                    border
-                                    ${
-                                        currentReaction
-                                            ? "bg-green-500/30 border-green-400"
-                                            : "bg-white/10 border-white/30"
-                                    }
-                                `}
-                            >
-                                <Heart
-                                    size={20}
-                                    fill={
-                                        currentReaction
-                                            ? "currentColor"
-                                            : "none"
-                                    }
-                                    className={
-                                        currentReaction
-                                            ? "text-green-400"
-                                            : "text-white"
-                                    }
-                                />
-                            </button>
-                        {/* INPUT */}
-
-                        <div className="relative flex items-center gap-2 w-full flex-1">
+                        <View className="px-3 pt-8 pb-5 bg-black/80">
 
                             {/* Emoji picker */}
                             {showEmojiPicker && (
-                                <div
-                                    className="
-                                        absolute
-                                        bottom-14
-                                        left-0
-                                        z-[100]
-                                    "
-                                >
-                                    <EmojiPicker
-                                        className="bg[var(--bg-color)] text[var(--text-color)]  
-                                        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin "
-                                        onEmojiClick={(emojiData) => {
+                                <View className="mb-3 rounded-2xl bg-white p-3">
+                                    <View className="flex-row items-center justify-between mb-2">
+                                        <Text className="text-gray-800 font-semibold">
+                                            Choose an emoji
+                                        </Text>
 
-                                            setMessage(
-                                                prev =>
-                                                    prev + emojiData.emoji
-                                            );
+                                        <Pressable
+                                            onPress={() =>
+                                                setShowEmojiPicker(false)
+                                            }
+                                        >
+                                            <Ionicons
+                                                name="close"
+                                                size={22}
+                                                color="#444"
+                                            />
+                                        </Pressable>
+                                    </View>
 
-                                        }}
-                                        width={320}
-                                        height={400}
-                                        searchDisabled={false}
-                                        skinTonesDisabled={false}
-                                    />
-                                </div>
+                                    <ScrollView
+                                        style={{ maxHeight: 170 }}
+                                        keyboardShouldPersistTaps="handled"
+                                    >
+                                        <View className="flex-row flex-wrap">
+                                            {EMOJIS.map((emoji, index) => (
+                                                <Pressable
+                                                    key={`${emoji}-${index}`}
+                                                    onPress={() =>
+                                                        addEmoji(emoji)
+                                                    }
+                                                    className="w-[12.5%] h-10 items-center justify-center"
+                                                >
+                                                    <Text className="text-2xl">
+                                                        {emoji}
+                                                    </Text>
+                                                </Pressable>
+                                            ))}
+                                        </View>
+                                    </ScrollView>
+                                </View>
                             )}
 
-                            <div
-                                className="
-                                    flex
-                                    flex-1
-                                    items-center
-                                    gap-2
-                                    bg-white/10
-                                    border
-                                    border-white/30
-                                    rounded-full
-                                    px-3
-                                    h-11
-                                    w-full
-                                "
-                            >
+                            <View className="flex-row items-center gap-2">
 
-                                {/* EMOJI BUTTON */}
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        setShowEmojiPicker(
-                                            prev => !prev
+                                {/* Reaction */}
+                                <Pressable
+                                    disabled={!currentItem}
+                                    onPress={() =>
+                                        onReaction(
+                                            currentReaction === "❤️"
+                                                ? ""
+                                                : "❤️"
                                         )
                                     }
-                                    className="
-                                        shrink-0
-                                        text-xl
-                                        text-white
-                                        hover:scale-110
-                                        transition
-                                    "
-                                    aria-label="Choose emoji"
+                                    className={`w-11 h-11 rounded-full items-center justify-center border ${
+                                        currentReaction
+                                            ? "bg-green-500/30 border-green-400"
+                                            : "bg-white/10 border-white/30"
+                                    }`}
                                 >
-                                    <Smile size={20} />
-                                </button>
+                                    <Ionicons
+                                        name={
+                                            currentReaction
+                                                ? "heart"
+                                                : "heart-outline"
+                                        }
+                                        size={22}
+                                        color={
+                                            currentReaction
+                                                ? "#4ade80"
+                                                : "white"
+                                        }
+                                    />
+                                </Pressable>
 
+                                {/* Message input */}
+                                <View className="flex-1 min-h-11 flex-row items-center rounded-full border border-white/30 bg-white/10 px-3">
 
-                                {/* MESSAGE INPUT */}
-                                <input
-                                    type="text"
-                                    value={message}
-                                    onChange={(e) =>
-                                        setMessage(
-                                            e.target.value
-                                        )
-                                    }
-                                    onKeyDown={(e) => {
+                                    <Pressable
+                                        onPress={() =>
+                                            setShowEmojiPicker(
+                                                (previous) => !previous
+                                            )
+                                        }
+                                        className="mr-2"
+                                    >
+                                        <Ionicons
+                                            name="happy-outline"
+                                            size={22}
+                                            color="white"
+                                        />
+                                    </Pressable>
 
-                                        if (
-                                            e.key === "Enter" &&
-                                            !e.shiftKey
-                                        ) {
-                                            e.preventDefault();
-
+                                    <TextInput
+                                        value={message}
+                                        onChangeText={setMessage}
+                                        placeholder={`Message ${user?.first_name || "user"}...`}
+                                        placeholderTextColor="#d1d5db"
+                                        returnKeyType="send"
+                                        onSubmitEditing={() => {
                                             if (
-                                                message.trim() &&
+                                                message?.trim() &&
                                                 !sending
                                             ) {
                                                 onSendMessage();
-
-                                                // Close emoji picker
-                                                setShowEmojiPicker(false);
                                             }
+                                        }}
+                                        className="flex-1 text-white text-sm py-2"
+                                        style={{
+                                            maxHeight: 90,
+                                        }}
+                                    />
+
+                                    <Pressable
+                                        disabled={
+                                            !message?.trim() ||
+                                            sending
                                         }
-
-                                    }}
-                                    placeholder={`Message ${user.first_name}...`}
-                                    className="
-                                        flex-1
-                                        bg-transparent
-                                        outline-none
-                                        text-white
-                                        placeholder:text-gray-300
-                                        text-sm w-full
-                                    "
-                                />
-
-
-                                {/* SEND */}
-                                <button
-                                    type="button"
-                                    disabled={
-                                        !message.trim() ||
-                                        sending
-                                    }
-                                    onClick={() => {
-
-                                        onSendMessage();
-
-                                        setShowEmojiPicker(false);
-
-                                    }}
-                                    className="
-                                        shrink-0
-                                        text-white
-                                        disabled:opacity-30
-                                        hover:scale-110
-                                        transition
-                                    "
-                                >
-                                    <Send size={18} />
-                                </button>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-
-       
-        </div>
-        </div>
+                                        onPress={onSendMessage}
+                                        className="ml-2"
+                                    >
+                                        {sending ? (
+                                            <ActivityIndicator
+                                                color="white"
+                                                size="small"
+                                            />
+                                        ) : (
+                                            <Ionicons
+                                                name="send"
+                                                size={19}
+                                                color={
+                                                    message?.trim()
+                                                        ? "white"
+                                                        : "#888"
+                                                }
+                                            />
+                                        )}
+                                    </Pressable>
+                                </View>
+                            </View>
+                        </View>
+                    </KeyboardAvoidingView>
+                </View>
+            </View>
+        </Modal>
     );
 }

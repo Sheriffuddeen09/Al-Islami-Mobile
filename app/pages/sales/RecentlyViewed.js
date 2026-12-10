@@ -1,82 +1,143 @@
-import { useEffect,useState } from "react";
+
+import React, { useEffect } from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  ScrollView,
+  Pressable,
+} from "react-native";
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import { Link } from "react-router-dom";
 
-export default function RecentlyViewed({products, setProducts}){
+export default function RecentlyViewed({
+  products = [],
+  setProducts,
+  onProductPress,
+}) {
+  const symbols = {
+    USD: "$",
+    NGN: "₦",
+    EUR: "€",
+    GBP: "£",
+  };
 
+  const apiBaseURL =
+    api?.defaults?.baseURL || "http://127.0.0.1:8000/api";
 
-  const symbols = { USD: "$", NGN: "₦", EUR: "€", GBP: "£" };
+  const storageBaseURL = `${apiBaseURL
+    .replace(/\/api\/?$/, "")
+    .replace(/\/$/, "")}/storage/`;
 
-  useEffect(()=>{
+  const getImageUrl = (path) => {
+    if (!path) return null;
 
-    const fetchRecent = async()=>{
-
-      const ids =
-        JSON.parse(localStorage.getItem("recent_products")) || [];
-
-      if(ids.length===0) return;
-
-      const res = await api.post("/api/products/by-ids",{ids})
-
-      setProducts(res.data)
-
+    if (path.startsWith("http://") || path.startsWith("https://")) {
+      return path;
     }
 
-    fetchRecent()
+    return `${storageBaseURL}${path.replace(/^\/+/, "")}`;
+  };
 
-  },[])
+  useEffect(() => {
+    let mounted = true;
 
-  if(products.length===0) return null
+    const fetchRecent = async () => {
+      try {
+        const storedIds = await AsyncStorage.getItem("recent_products");
 
-  return(
+        const ids = storedIds ? JSON.parse(storedIds) : [];
 
-    <div className="mt-8 text-[var(--text-color)]">
+        if (!Array.isArray(ids) || ids.length === 0) {
+          if (mounted) setProducts?.([]);
+          return;
+        }
 
-      <h2 className="text-2xl font-bold mb-4 px-2">
+        const response = await api.post("/api/products/by-ids", {
+          ids,
+        });
+
+        if (mounted) {
+          setProducts?.(response.data || []);
+        }
+      } catch (error) {
+        console.error("Unable to fetch recently viewed products:", error);
+      }
+    };
+
+    fetchRecent();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (!products || products.length === 0) {
+    return null;
+  }
+
+  return (
+    <View className="mt-8">
+      {/* HEADER */}
+      <Text className="text-2xl font-bold text-gray-900 mb-4 px-2">
         Recently Viewed
-      </h2>
+      </Text>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+      {/* PRODUCTS */}
+      <View className="flex-row flex-wrap justify-between gap-y-4">
+        {products.map((product) => {
+          const symbol =
+            symbols[product.currency] || product.currency || "";
 
-        {products.map((p)=>{
+          const imagePath = product.images?.[0]?.image_path;
+          const imageUrl = getImageUrl(imagePath);
 
-        const symbol = symbols[p.currency] || p.currency;
-
-          const img = p.images?.[0]
-
-          const url = img
-          ? `http://127.0.0.1:8000/storage/${img.image_path}`
-          : "/placeholder.png"
-
-          return(
-
-            <Link
-              to={`/product/${p.id}`}
-              key={p.id}
-              className="border p-3 rounded hover:shadow"
+          return (
+            <Pressable
+              key={product.id}
+              onPress={() => onProductPress?.(product)}
+              className="w-[48%] border border-gray-200 rounded-xl p-3 bg-white active:opacity-80"
             >
+              {/* PRODUCT IMAGE */}
+              {imageUrl ? (
+                <Image
+                  source={{ uri: imageUrl }}
+                  className="w-full h-40 rounded-lg bg-gray-100"
+                  resizeMode="cover"
+                />
+              ) : (
+                <View className="w-full h-40 rounded-lg bg-gray-100 items-center justify-center">
+                  <Ionicons
+                    name="image-outline"
+                    size={40}
+                    color="#9CA3AF"
+                  />
+                  <Text className="text-xs text-gray-400 mt-2">
+                    No image
+                  </Text>
+                </View>
+              )}
 
-              <img
-                src={url}
-                className="h-40 w-full object-cover"
-              />
+              {/* PRODUCT TITLE */}
+              <Text
+                className="mt-2 font-medium text-gray-900"
+                numberOfLines={2}
+              >
+                {product.title}
+              </Text>
 
-              <h3 className="mt-2 font-medium">
-                {p.title}
-              </h3>
-
-              <h3 className="mt-2 font-medium">
-                {symbol} {p.price}
-              </h3>
-
-            </Link>
-
-          )
-
+              {/* PRODUCT PRICE */}
+              <Text className="mt-2 font-bold text-gray-900">
+                {symbol} {product.price}
+              </Text>
+            </Pressable>
+          );
         })}
-
-      </div>
-
-    </div>
-  )
+      </View>
+    </View>
+  );
 }

@@ -1,59 +1,37 @@
-export async function canvasPreview(
-    image,
-    crop
-) {
-    const canvas =
-        document.createElement("canvas");
 
-    const scaleX =
-        image.naturalWidth /
-        image.width;
+import * as ImageManipulator from "expo-image-manipulator";
 
-    const scaleY =
-        image.naturalHeight /
-        image.height;
+export async function canvasPreview(imageUri, crop) {
+  try {
+    if (!imageUri || !crop) return null;
 
-    canvas.width = Math.round(
-        crop.width * scaleX
+    const result = await ImageManipulator.manipulateAsync(
+      imageUri,
+      [
+        {
+          crop: {
+            originX: Math.round(crop.x),
+            originY: Math.round(crop.y),
+            width: Math.round(crop.width),
+            height: Math.round(crop.height),
+          },
+        },
+      ],
+      {
+        compress: 0.95,
+        format: ImageManipulator.SaveFormat.JPEG,
+      }
     );
 
-    canvas.height = Math.round(
-        crop.height * scaleY
-    );
-
-    const ctx =
-        canvas.getContext("2d");
-
-    if (!ctx) {
-        return null;
-    }
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-
-    ctx.drawImage(
-        image,
-
-        crop.x * scaleX,
-        crop.y * scaleY,
-
-        crop.width * scaleX,
-        crop.height * scaleY,
-
-        0,
-        0,
-
-        crop.width * scaleX,
-        crop.height * scaleY
-    );
-
-    return new Promise((resolve) => {
-
-        canvas.toBlob(
-            (blob) => resolve(blob),
-            "image/jpeg",
-            0.95
-        );
-
-    });
+    return {
+      uri: result.uri,
+      width: result.width,
+      height: result.height,
+      name: "cropped-image.jpg",
+      type: "image/jpeg",
+    };
+  } catch (error) {
+    console.error("Canvas preview replacement failed:", error);
+    return null;
+  }
 }

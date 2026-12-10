@@ -1,1723 +1,897 @@
-import React, { useEffect, useState } from "react";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  Image,
+  ScrollView,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  RefreshControl,
+  StatusBar,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import api from "../../../Api/axios";
-import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../layout/AuthProvider";
 
+const SYMBOLS = {
+  USD: "$",
+  NGN: "₦",
+  EUR: "€",
+  GBP: "£",
+};
+
+const EXCHANGE_RATES = {
+  USD: 1,
+  NGN: 0.000735527,
+  EUR: 1.09,
+  GBP: 1.27,
+};
+
+const formatNumber = (value) => {
+  return Number(value || 0).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
+const formatDate = (value) => {
+  if (!value) return "N/A";
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return "N/A";
+
+  return date.toLocaleDateString();
+};
+
+const getImageUrl = (image) => {
+  if (!image) return null;
+
+  if (
+    image.startsWith("http://") ||
+    image.startsWith("https://") ||
+    image.startsWith("file://") ||
+    image.startsWith("data:")
+  ) {
+    return image;
+  }
+
+  const baseURL = api.defaults?.baseURL || "http://127.0.0.1:8000";
+  const origin = baseURL.replace(/\/api\/?$/, "").replace(/\/$/, "");
+  const cleanPath = image.replace(/^\/+/, "");
+
+  if (cleanPath.startsWith("storage/")) {
+    return `${origin}/${cleanPath}`;
+  }
+
+  return `${origin}/storage/${cleanPath}`;
+};
+
+const getDraftData = (draft) => draft?.data || {};
+
+const getDraftItems = (draft) => {
+  const items = getDraftData(draft)?.items;
+  return Array.isArray(items) ? items : [];
+};
+
+function InfoBox({ label, value, valueClass = "" }) {
+  return (
+    <View className="flex-1 min-w-[42%] bg-gray-100 dark:bg-gray-800 p-3 rounded-xl">
+      <Text className="text-xs text-gray-500 dark:text-gray-400">
+        {label}
+      </Text>
+      <Text className={`text-sm font-bold text-gray-900 dark:text-white mt-1 ${valueClass}`}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+function DetailRow({ label, value }) {
+  return (
+    <View className="flex-row flex-wrap mb-2">
+      <Text className="text-sm text-gray-500 dark:text-gray-400">
+        {label}:{" "}
+      </Text>
+      <Text className="text-sm font-semibold text-gray-900 dark:text-white flex-1">
+        {value || "N/A"}
+      </Text>
+    </View>
+  );
+}
+
+function ToastMessage({ toast }) {
+  if (!toast) return null;
+
+  const isError = toast.type === "error";
+
+  return (
+    <View
+      className={`absolute top-3 left-4 right-4 z-[100] rounded-xl p-4 flex-row items-center shadow-lg ${
+        isError ? "bg-red-600" : "bg-green-600"
+      }`}
+    >
+      <Ionicons
+        name={isError ? "alert-circle" : "checkmark-circle"}
+        size={21}
+        color="white"
+      />
+      <Text className="text-white font-semibold ml-2 flex-1">
+        {toast.msg}
+      </Text>
+    </View>
+  );
+}
+
+function LoadingSkeleton() {
+  return (
+    <View className="border border-gray-200 dark:border-gray-700 rounded-2xl p-4 mb-4">
+      <View className="flex-row items-center">
+        <View className="w-20 h-20 rounded-xl bg-gray-200 dark:bg-gray-700" />
+        <View className="flex-1 ml-4 gap-3">
+          <View className="h-3 w-3/4 bg-gray-200 dark:bg-gray-700 rounded" />
+          <View className="h-3 w-1/2 bg-gray-200 dark:bg-gray-700 rounded" />
+          <View className="h-3 w-2/3 bg-gray-200 dark:bg-gray-700 rounded" />
+        </View>
+      </View>
+      <View className="flex-row gap-2 mt-4">
+        <View className="h-10 flex-1 bg-gray-200 dark:bg-gray-700 rounded-lg" />
+        <View className="h-10 flex-1 bg-gray-200 dark:bg-gray-700 rounded-lg" />
+      </View>
+    </View>
+  );
+}
+
+function DraftProduct({ item, index }) {
+  const quantity = Number(item?.quantity || 1);
+  const price = Number(item?.price || 0);
+  const discount = Number(item?.discount || 0);
+  const currency = item?.currency || "NGN";
+  const symbol = SYMBOLS[currency] || currency;
+  const rate = EXCHANGE_RATES[currency] ?? 1;
+
+  const itemSubtotal = price * quantity;
+  const afterDiscount = Math.max(itemSubtotal - discount, 0);
+  const subtotalUSD = afterDiscount * rate;
+
+  const imageUrl = getImageUrl(item?.image);
+
+  return (
+    <View className="border border-gray-200 dark:border-gray-700 rounded-xl p-3 mb-3">
+      <View className="flex-row">
+        {imageUrl ? (
+          <Image
+            source={{ uri: imageUrl }}
+            className="w-24 h-24 rounded-lg bg-gray-100"
+            resizeMode="cover"
+          />
+        ) : (
+          <View className="w-24 h-24 rounded-lg bg-gray-100 dark:bg-gray-800 items-center justify-center">
+            <Ionicons name="image-outline" size={30} color="#9CA3AF" />
+          </View>
+        )}
+
+        <View className="flex-1 ml-3">
+          <Text className="font-bold text-sm text-gray-900 dark:text-white">
+            {item?.name || item?.title || "Unnamed Product"}
+          </Text>
+
+          {item?.description ? (
+            <Text
+              className="text-xs text-gray-500 dark:text-gray-400 mt-1"
+              numberOfLines={3}
+            >
+              {item.description}
+            </Text>
+          ) : null}
+
+          <Text className="text-xs text-gray-500 dark:text-gray-400 mt-3">
+            {symbol} {currency} · Quantity: {quantity}
+          </Text>
+
+          <Text className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
+            {symbol}{formatNumber(price)}
+          </Text>
+        </View>
+      </View>
+
+      <View className="border-t border-gray-200 dark:border-gray-700 mt-3 pt-3 gap-2">
+        {discount > 0 ? (
+          <View className="flex-row justify-between">
+            <Text className="text-xs text-gray-500">Discount</Text>
+            <Text className="text-xs text-red-500 font-semibold">
+              -{symbol}{formatNumber(discount)}
+            </Text>
+          </View>
+        ) : null}
+
+        <View className="flex-row justify-between">
+          <Text className="text-xs text-gray-500">Subtotal</Text>
+          <Text className="text-sm font-bold text-green-700">
+            {symbol}{formatNumber(afterDiscount)}
+          </Text>
+        </View>
+
+        <View className="flex-row justify-between">
+          <Text className="text-xs text-gray-500">USD equivalent</Text>
+          <Text className="text-sm font-bold text-green-700">
+            ${formatNumber(subtotalUSD)} USD
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
 export default function SaveOrder() {
+  const authContext = useAuth();
+  const user = authContext?.user ?? authContext ?? null;
+
   const [drafts, setDrafts] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [orderingId, setOrderingId] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
   const [selectedDraft, setSelectedDraft] = useState(null);
   const [showDraftDetails, setShowDraftDetails] = useState(false);
 
+  const toastTimer = useRef(null);
 
+  const showToast = useCallback((msg, type = "success") => {
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
 
-  const { user } = useAuth() || {};
-
-  // ================= TOAST =================
-  const showToast = (msg, type = "success") => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
-  };
 
-  // ================= FETCH =================
-  const fetchDrafts = async () => {
-  if (!user?.id) return;
+    toastTimer.current = setTimeout(() => {
+      setToast(null);
+      toastTimer.current = null;
+    }, 3000);
+  }, []);
 
-  setLoading(true);
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    };
+  }, []);
 
-  try {
-    const res = await api.get("/api/product/drafts");
+  const fetchDrafts = useCallback(async (isRefresh = false) => {
+    if (!user?.id) return;
 
-    setDrafts(res.data || []);
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
 
-  } catch (err) {
-    console.error("Fetch drafts error:", err);
+    try {
+      const res = await api.get("/api/product/drafts");
+      setDrafts(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error("Fetch drafts error:", err);
 
-    showToast(
-      err?.response?.data?.message || "Failed to load drafts",
-      "error"
-    );
+      showToast(
+        err?.response?.data?.message || "Failed to load drafts",
+        "error"
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [user?.id, showToast]);
 
-  } finally {
-    setLoading(false);
-  }
-};
+  useEffect(() => {
+    if (user?.id) {
+      fetchDrafts();
+    }
+  }, [user?.id, fetchDrafts]);
 
-
-useEffect(() => {
-  if (user?.id) {
-    fetchDrafts();
-  }
-}, [user?.id]);
-
-  // ================= DELETE =================
   const confirmDelete = async () => {
-    if (!deleteId) return;
+    if (!deleteId || deleting) return;
+
+    const id = deleteId;
 
     setDeleting(true);
+
     try {
-      await api.delete(`/api/product/draft/${deleteId}`);
-      setDrafts((prev) => prev.filter((d) => d.id !== deleteId));
+      await api.delete(`/api/product/draft/${id}`);
+
+      setDrafts((prev) => prev.filter((draft) => draft.id !== id));
+
       showToast("Draft deleted");
       setDeleteId(null);
-    } catch {
-      showToast("Delete failed", "error");
+
+      if (selectedDraft?.id === id) {
+        setSelectedDraft(null);
+        setShowDraftDetails(false);
+      }
+    } catch (err) {
+      console.error("Delete draft error:", err);
+
+      showToast(
+        err?.response?.data?.message || "Delete failed",
+        "error"
+      );
     } finally {
       setDeleting(false);
     }
   };
 
-  return (
-  <div className="text-[var(--text-color)]  bg-[var(--bg-color)]  px-3 sm:px-4 md:px-6 lg:ml-64">
+  const placeOrder = async (draft) => {
+    if (orderingId || !user?.id) return;
 
-    {/* ================= TOAST ================= */}
-    {toast && (
-      <div
-        className={`fixed top-3 right-3 sm:top-5 sm:right-5 px-4 sm:px-6 py-2 sm:py-3 text-sm sm:text-base rounded-xl text-white z-50 shadow-lg
-        ${toast.type === "error" ? "bg-red-500" : "bg-green-600"}`}
-      >
-        {toast.msg}
-      </div>
-    )}
+    const data = getDraftData(draft);
 
-    {/* ================= HEADER ================= */}
-    <h2 className="text-lg sm:text-xl text-[var(--text-color)] font-bold mb-4 sm:mb-5 border-b-2 border-blue-800 pb-2">
-      Saved Orders
-    </h2>
+    setOrderingId(draft.id);
 
-    {/* ================= LOADING ================= */}
-    {loading && (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
-        {[...Array(6)].map((_, i) => (
-          <div key={i} className="bg-white p-3 sm:p-4 rounded-xl shadow animate-pulse">
-            <div className="flex gap-2 sm:gap-3 overflow-hidden">
-              {[1,2,3].map((j) => (
-                <div key={j} className="min-w-[90px] sm:min-w-[120px] h-20 sm:h-24 bg-gray-200 rounded" />
-              ))}
-            </div>
-            <div className="h-3 sm:h-4 bg-gray-200 mt-3 rounded w-1/2"></div>
-            <div className="flex gap-2 mt-3">
-              <div className="h-7 sm:h-8 bg-gray-200 rounded flex-1"></div>
-              <div className="h-7 sm:h-8 bg-gray-200 rounded flex-1"></div>
-            </div>
-          </div>
-        ))}
-      </div>
-    )}
+    try {
+      const payload = {
+        ...data,
 
-    {/* ================= DATA ================= */}
-    {!loading && (
-  <div className="flex flex-col gap-3 sm:gap-5">
+        order_token:
+          data?.order_token || `${Date.now()}_${user?.id}`,
 
-    {drafts.map((draft) => {
+        user_id: user?.id,
+        first_name: user?.first_name,
+        last_name: user?.last_name,
+        email: user?.email,
+        phone: user?.phone,
 
-      const data = draft?.data || {};
+        address: data?.address || "No address",
+        city: data?.city || "No city",
+        state: data?.state || "No state",
+        zip: data?.zip || "0000",
 
-      const items = Array.isArray(data?.items)
-        ? data.items
-        : [];
-
-      const totalItems = items.length;
-
-      const totalQuantity = items.reduce(
-        (total, item) =>
-          total + Number(item?.quantity || 1),
-        0
-      );
-
-      const firstItem = items[0];
-
-      const symbols = {
-        USD: "$",
-        NGN: "₦",
-        EUR: "€",
+        payment_method: "save",
       };
 
-      const exchangeRatesToUSD = {
-        USD: 1,
-        NGN: 0.000735527,
-        EUR: 1.09,
-        GBP: 1.27,
-      };
+      await api.post("/api/order/create", payload);
 
-      const totalInUSD = items.reduce(
-        (total, item) => {
+      // Remove the draft only after the order request succeeds.
+      await api.delete(`/api/product/draft/${draft.id}`);
 
-          const currency =
-            item?.currency || "USD";
+      setDrafts((prev) => prev.filter((item) => item.id !== draft.id));
 
-          const price =
-            Number(item?.price || 0);
-
-          const quantity =
-            Number(item?.quantity || 1);
-
-          const discount =
-            Number(item?.discount || 0);
-
-          const rate =
-            exchangeRatesToUSD[currency] ?? 1;
-
-          const itemTotal =
-            (price * quantity) - discount;
-
-          return total + (itemTotal * rate);
-        },
-        0
-      );
-
-      const originalCurrency =
-        firstItem?.currency || "USD";
-
-      const originalSymbol =
-        symbols[originalCurrency] ||
-        originalCurrency;
-
-      const originalTotal = items.reduce(
-        (total, item) => {
-
-          const price =
-            Number(item?.price || 0);
-
-          const quantity =
-            Number(item?.quantity || 1);
-
-          const discount =
-            Number(item?.discount || 0);
-
-          return (
-            total +
-            (price * quantity) -
-            discount
-          );
-        },
-        0
-      );
-
-
-
-      return (
-        <div
-          key={draft.id}
-          className="text-[var(--text-color)] bg-[var(--bg-color)] border border-blue-500 p-4 sm:p-5 rounded-2xl shadow-md hover:shadow-lg transition flex flex-col gap-4"
-        >
-
-          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-
-            {/* ONLY ONE PRODUCT IMAGE */}
-            <div className="shrink-0">
-              <img
-                src={firstItem?.image || "/placeholder.png"}
-                alt={firstItem?.name || "Product"}
-                className="w-20 h-20 rounded-xl object-cover"
-              />
-            </div>
-
-            <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-
-              {/* DATE */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Saved Date
-                </p>
-
-                <p className="text-sm font-semibold">
-                  {draft.created_at
-                    ? new Date(draft.created_at).toLocaleDateString()
-                    : "N/A"}
-                </p>
-              </div>
-
-              {/* USER */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Customer
-                </p>
-
-                <p className="text-sm font-semibold">
-                  {user?.first_name} {user?.last_name}
-                </p>
-              </div>
-
-              {/* PRODUCTS */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Products
-                </p>
-
-                <p className="text-sm font-semibold">
-                  {totalItems}
-                </p>
-              </div>
-
-              {/* QUANTITY */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Quantity
-                </p>
-
-                <p className="text-sm font-semibold">
-                  {totalQuantity}
-                </p>
-              </div>
-
-              {/* TOTAL PRICE */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Total Price
-                </p>
-
-                <p className="text-sm font-bold text-green-700">
-                  $ {totalInUSD.toFixed(2)}
-                </p>
-              </div>
-
-              {/* STATUS */}
-              <div>
-                <p className="text-xs  font-medium">
-                  Status
-                </p>
-
-                <span className="inline-block mt-1 px-2 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">
-                  Saved
-                </span>
-              </div>
-
-            </div>
-
-            {/* ================= ACTIONS ================= */}
-            <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
-
-              {/* ORDER */}
-              <button
-                onClick={async () => {
-                  try {
-                    setOrderingId(draft.id);
-
-                    const payload = {
-                      ...data,
-
-                      order_token:
-                        data?.order_token ||
-                        `${Date.now()}_${user?.id}`,
-
-                      user_id: user?.id,
-                      first_name: user?.first_name,
-                      last_name: user?.last_name,
-                      email: user?.email,
-                      phone: user?.phone,
-
-                      address: data?.address || "No address",
-                      city: data?.city || "No city",
-                      state: data?.state || "No state",
-                      zip: data?.zip || "0000",
-
-                      payment_method: "save",
-                    };
-
-                    await api.post(
-                      "/api/order/create",
-                      payload
-                    );
-
-                    // DELETE DRAFT AFTER ORDER
-                    await api.delete(
-                      `/api/product/draft/${draft.id}`
-                    );
-
-                    // REMOVE FROM UI
-                    setDrafts((prev) =>
-                      prev.filter(
-                        (d) => d.id !== draft.id
-                      )
-                    );
-
-                    showToast(
-                      "Order placed successfully!"
-                    );
-
-                  } catch (err) {
-                    console.error(err);
-
-                    showToast(
-                      err?.response?.data?.message ||
-                        "Order failed",
-                      "error"
-                    );
-
-                  } finally {
-                    setOrderingId(null);
-                  }
-                }}
-                disabled={orderingId === draft.id}
-                className={`px-3 py-2 rounded text-sm font-bold text-white transition flex items-center justify-center whitespace-nowrap
-                  ${
-                    orderingId === draft.id
-                      ? "bg-gray-400 cursor-not-allowed"
-                      : "bg-green-600 hover:bg-green-700"
-                  }`}
-              >
-                {orderingId === draft.id ? (
-                  <span className="flex items-center gap-2">
-
-                    <svg
-                      className="animate-spin h-4 w-4"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className=""
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="white"
-                        strokeWidth="4"
-                      />
-
-                      <path
-                        className=""
-                        fill="white"
-                        d="M4 12a8 8 0 018-8v8H4z"
-                      />
-                    </svg>
-
-                    Ordering
-                  </span>
-                ) : (
-                  "Order"
-                )}
-              </button>
-
-              {/* DELETE */}
-             <button
-              onClick={() => setDeleteId(draft.id)}
-              disabled={deleting}
-              className="px-3 py-2 rounded text-sm font-bold
-              text-white bg-red-500 hover:bg-red-600
-              disabled:opacity-50 disabled:cursor-not-allowed
-              whitespace-nowrap"
-            >
-              Delete
-            </button>
-
-                {/* VIEW DETAILS */}
-              <button
-                onClick={() => {
-                  setSelectedDraft(draft);
-                  setShowDraftDetails(true);
-                }}
-                className="px-3 py-2 rounded text-sm font-bold text-white bg-gray-900 hover:bg-gray-800 whitespace-nowrap"
-              >
-                View Details
-              </button>
-            </div>
-
-          </div>
-
-          {/* ================= BOTTOM INFORMATION ================= */}
-          <div className="border-t pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-
-            {/* FIRST PRODUCT */}
-            <div>
-              <p className="text-xs ">
-                Product
-              </p>
-
-              <p className="text-sm font-semibold">
-                {firstItem?.name || "No product"}
-              </p>
-
-              {totalItems > 1 && (
-                <p className="text-xs  mt-1">
-                  + {totalItems - 1} more product
-                  {totalItems - 1 > 1 ? "s" : ""}
-                </p>
-              )}
-            </div>
-
-            {/* ADDRESS */}
-            <div>
-              <p className="text-xs ">
-                Delivery Address
-              </p>
-
-              <p className="text-sm">
-                {data?.address || "No address"}
-              </p>
-            </div>
-
-          </div>
-
-        </div>
-      );
-    })}
-
-{deleteId && (
-
-  <div
-    className="fixed inset-0 z-[99999]
-    bg-black/60
-    backdrop-blur-sm
-    flex items-center justify-center
-    p-4"
-    onClick={() => {
-      if (!deleting) {
-        setDeleteId(null);
+      if (selectedDraft?.id === draft.id) {
+        setSelectedDraft(null);
+        setShowDraftDetails(false);
       }
-    }}
-  >
 
-    <div
-      className="w-full max-w-md
-      bg-[var(--bg-color)]
-      text-[var(--text-color)]
-      rounded-2xl
-      shadow-2xl
-      p-6"
-      onClick={(e) => e.stopPropagation()}
-    >
+      showToast("Order placed successfully!");
+    } catch (err) {
+      console.error("Place order error:", err);
 
-      {/* ================= ICON ================= */}
+      showToast(
+        err?.response?.data?.message || "Order failed",
+        "error"
+      );
+    } finally {
+      setOrderingId(null);
+    }
+  };
 
-      <div className="flex justify-center mb-4">
+  const openDetails = (draft) => {
+    setSelectedDraft(draft);
+    setShowDraftDetails(true);
+  };
 
-        <div
-          className="w-14 h-14
-          rounded-full
-          bg-red-100
-          text-red-600
-          flex items-center justify-center"
-        >
+  const closeDetails = () => {
+    setShowDraftDetails(false);
+    setSelectedDraft(null);
+  };
 
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth={2}
-            stroke="currentColor"
-            className="w-7 h-7"
-          >
+  const renderDraft = (draft) => {
+    const data = getDraftData(draft);
+    const items = getDraftItems(draft);
 
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M12 9v3.75m0 3.75h.008v.008H12v-.008ZM10.29 3.86l-8.07 14a1.5 1.5 0 001.3 2.25h17a1.5 1.5 0 001.3-2.25l-8.07-14a1.5 1.5 0 00-2.6 0Z"
+    const totalItems = items.length;
+
+    const totalQuantity = items.reduce(
+      (total, item) => total + Number(item?.quantity || 1),
+      0
+    );
+
+    const totalInUSD = items.reduce((total, item) => {
+      const currency = item?.currency || "USD";
+      const price = Number(item?.price || 0);
+      const quantity = Number(item?.quantity || 1);
+      const discount = Number(item?.discount || 0);
+      const rate = EXCHANGE_RATES[currency] ?? 1;
+
+      return total + ((price * quantity) - discount) * rate;
+    }, 0);
+
+    const firstItem = items[0];
+    const imageUrl = getImageUrl(firstItem?.image);
+    const isOrdering = orderingId === draft.id;
+
+    return (
+      <View
+        key={draft.id}
+        className="border border-blue-500 rounded-2xl p-4 mb-4 bg-white dark:bg-gray-900"
+      >
+        <View className="flex-row">
+          {imageUrl ? (
+            <Image
+              source={{ uri: imageUrl }}
+              className="w-20 h-20 rounded-xl bg-gray-100"
+              resizeMode="cover"
             />
-
-          </svg>
-
-        </div>
-
-      </div>
-
-
-      {/* ================= TITLE ================= */}
-
-      <h2 className="text-lg font-bold text-center">
-
-        Delete Saved Order?
-
-      </h2>
-
-
-      {/* ================= MESSAGE ================= */}
-
-      <p className="text-sm text-center mt-2 opacity-80">
-
-        Are you sure you want to delete this
-        saved order?
-
-      </p>
-
-      <p className="text-xs text-center mt-2 text-red-500">
-
-        This action cannot be undone.
-
-      </p>
-
-
-      {/* ================= BUTTONS ================= */}
-
-      <div className="flex justify-end gap-3 mt-6">
-
-        {/* CANCEL */}
-
-        <button
-          type="button"
-          disabled={deleting}
-          onClick={() => setDeleteId(null)}
-          className="px-4 py-2
-          text-sm
-          font-semibold
-          bg-gray-600
-          hover:bg-gray-700
-          text-white
-          rounded-lg
-          disabled:opacity-50
-          disabled:cursor-not-allowed"
-        >
-          No, Keep It
-        </button>
-
-
-        {/* DELETE */}
-
-        <button
-          type="button"
-          disabled={deleting}
-          onClick={confirmDelete}
-          className="px-4 py-2
-          text-sm
-          font-semibold
-          bg-red-600
-          hover:bg-red-700
-          text-white
-          rounded-lg
-          flex items-center
-          justify-center
-          gap-2
-          min-w-[110px]
-          disabled:opacity-50
-          disabled:cursor-not-allowed"
-        >
-
-          {deleting ? (
-
-            <>
-              <span
-                className="animate-spin
-                h-4 w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full"
-              />
-
-              Deleting
-
-            </>
-
           ) : (
-
-            "Yes, Delete"
-
+            <View className="w-20 h-20 rounded-xl bg-gray-100 dark:bg-gray-800 items-center justify-center">
+              <Ionicons name="image-outline" size={28} color="#9CA3AF" />
+            </View>
           )}
 
-        </button>
+          <View className="flex-1 ml-3">
+            <Text className="text-base font-bold text-gray-900 dark:text-white">
+              {firstItem?.name || "Saved Order"}
+            </Text>
 
-      </div>
+            <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+              Saved on {formatDate(draft.created_at)}
+            </Text>
 
-    </div>
+            <View className="flex-row flex-wrap items-center mt-2 gap-2">
+              <View className="bg-yellow-100 px-2 py-1 rounded-full">
+                <Text className="text-xs font-bold text-yellow-700">
+                  Saved
+                </Text>
+              </View>
 
-  </div>
+              <Text className="text-xs text-gray-500 dark:text-gray-400">
+                {totalItems} product{totalItems !== 1 ? "s" : ""}
+              </Text>
+            </View>
+          </View>
+        </View>
 
-)}
+        <View className="flex-row flex-wrap mt-4 gap-3">
+          <View className="flex-1 min-w-[42%]">
+            <Text className="text-xs text-gray-500">Customer</Text>
+            <Text className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
+              {user?.first_name} {user?.last_name}
+            </Text>
+          </View>
 
+          <View className="flex-1 min-w-[42%]">
+            <Text className="text-xs text-gray-500">Quantity</Text>
+            <Text className="text-sm font-semibold text-gray-900 dark:text-white mt-1">
+              {totalQuantity}
+            </Text>
+          </View>
 
-{showDraftDetails && selectedDraft && (
-  <div
-    className="fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-3 sm:p-4"
-    onClick={() => {
-      setShowDraftDetails(false);
-      setSelectedDraft(null);
-    }}
-  >
+          <View className="flex-1 min-w-[42%]">
+            <Text className="text-xs text-gray-500">Total Price</Text>
+            <Text className="text-sm font-bold text-green-700 mt-1">
+              ${formatNumber(totalInUSD)}
+            </Text>
+          </View>
+        </View>
 
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        w-full
-        max-w-5xl
-        max-h-[92vh]
-        rounded-2xl
-        shadow-2xl
-        overflow-hidden
-        flex
-        flex-col
-      "
-      onClick={(e) => e.stopPropagation()}
-    >
+        <View className="border-t border-gray-200 dark:border-gray-700 mt-4 pt-3">
+          <Text className="text-xs text-gray-500">Delivery Address</Text>
+          <Text className="text-sm text-gray-900 dark:text-white mt-1">
+            {data?.address || "No address"}
+          </Text>
 
-      {/* =====================================================
-          HEADER
-      ====================================================== */}
-      <div className="flex items-center justify-between gap-3 p-4 sm:p-5 border-b shrink-0">
+          {totalItems > 1 ? (
+            <Text className="text-xs text-gray-500 mt-1">
+              + {totalItems - 1} more product{totalItems - 1 > 1 ? "s" : ""}
+            </Text>
+          ) : null}
+        </View>
 
-        <div className="min-w-0">
+        <View className="flex-row flex-wrap gap-2 mt-4">
+          <Pressable
+            onPress={() => placeOrder(draft)}
+            disabled={isOrdering || orderingId !== null}
+            className={`flex-1 min-w-[28%] rounded-lg py-3 px-2 items-center justify-center ${
+              isOrdering || orderingId !== null
+                ? "bg-gray-400"
+                : "bg-green-600"
+            }`}
+          >
+            {isOrdering ? (
+              <View className="flex-row items-center">
+                <ActivityIndicator size="small" color="white" />
+                <Text className="text-white text-xs font-bold ml-2">
+                  Ordering
+                </Text>
+              </View>
+            ) : (
+              <Text className="text-white text-sm font-bold">Order</Text>
+            )}
+          </Pressable>
 
-          <h2 className="text-lg sm:text-xl font-bold">
-            Saved Order Details
-          </h2>
+          <Pressable
+            onPress={() => setDeleteId(draft.id)}
+            disabled={deleting}
+            className="flex-1 min-w-[28%] rounded-lg py-3 px-2 items-center justify-center bg-red-500"
+          >
+            <Text className="text-white text-sm font-bold">Delete</Text>
+          </Pressable>
 
-          <p className="text-xs sm:text-sm mt-1 ">
-            Saved Order #{selectedDraft.id}
-          </p>
+          <Pressable
+            onPress={() => openDetails(draft)}
+            className="flex-1 min-w-[28%] rounded-lg py-3 px-2 items-center justify-center bg-gray-900"
+          >
+            <Text className="text-white text-sm font-bold">Details</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  };
 
-          {selectedDraft.created_at && (
-            <p className="text-xs mt-1 ">
-              Saved on{" "}
-              {new Date(
-                selectedDraft.created_at
-              ).toLocaleDateString()}
-            </p>
-          )}
+  const renderDraftDetails = () => {
+    if (!selectedDraft) return null;
 
-        </div>
+    const draftData = getDraftData(selectedDraft);
+    const items = getDraftItems(selectedDraft);
 
+    const totalQuantity = items.reduce(
+      (total, item) => total + Number(item?.quantity || 1),
+      0
+    );
 
-        {/* CLOSE */}
-        <button
-          type="button"
-          onClick={() => {
-            setShowDraftDetails(false);
-            setSelectedDraft(null);
-          }}
-          className="
-            w-9
-            h-9
-            shrink-0
-            rounded-full
-            bg-gray-100
-            hover:bg-gray-200
-            text-gray-700
-            font-bold
-            flex
-            items-center
-            justify-center
-            transition
-          "
-        >
-          ✕
-        </button>
+    const totalSubtotalUSD = items.reduce((total, item) => {
+      const currency = item?.currency || "NGN";
+      const price = Number(item?.price || 0);
+      const quantity = Number(item?.quantity || 1);
+      const rate = EXCHANGE_RATES[currency] ?? 1;
 
-      </div>
+      return total + price * quantity * rate;
+    }, 0);
 
-      <div
-        className="
-          overflow-y-auto
-          flex-1
-          p-4
-          sm:p-5
-          scrollbar
-          scrollbar-thumb-gray-300
-          scrollbar-track-transparent
-          scrollbar-thin
-        "
+    const totalDiscountUSD = items.reduce((total, item) => {
+      const currency = item?.currency || "NGN";
+      const discount = Number(item?.discount || 0);
+      const rate = EXCHANGE_RATES[currency] ?? 1;
+
+      return total + discount * rate;
+    }, 0);
+
+    const totalInUSD = totalSubtotalUSD - totalDiscountUSD;
+
+    const deliveryPrice = Number(draftData?.delivery_price || 0);
+    const deliveryCurrency =
+      draftData?.currency || items?.[0]?.currency || "NGN";
+
+    const deliveryRate = EXCHANGE_RATES[deliveryCurrency] ?? 1;
+    const deliveryUSD = deliveryPrice * deliveryRate;
+    const finalTotalUSD = totalInUSD + deliveryUSD;
+
+    return (
+      <Modal
+        visible={showDraftDetails}
+        transparent
+        animationType="slide"
+        onRequestClose={closeDetails}
+        statusBarTranslucent
       >
+        <View className="flex-1 bg-black/70 justify-end">
+          <View className="bg-white dark:bg-gray-950 rounded-t-3xl flex-1 mt-12 overflow-hidden">
+            <View className="p-4 border-b border-gray-200 dark:border-gray-800 flex-row items-center justify-between">
+              <View className="flex-1">
+                <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                  Saved Order Details
+                </Text>
+                <Text className="text-xs text-gray-500 mt-1">
+                  Saved Order #{selectedDraft.id}
+                </Text>
+                <Text className="text-xs text-gray-500 mt-1">
+                  Saved on {formatDate(selectedDraft.created_at)}
+                </Text>
+              </View>
 
-        {(() => {
+              <Pressable
+                onPress={closeDetails}
+                className="w-10 h-10 rounded-full bg-gray-100 dark:bg-gray-800 items-center justify-center"
+              >
+                <Ionicons name="close" size={23} color="#6B7280" />
+              </Pressable>
+            </View>
 
-          const draftData =
-            selectedDraft?.data || {};
+            <ScrollView
+              className="flex-1"
+              contentContainerStyle={{ padding: 16, paddingBottom: 30 }}
+              showsVerticalScrollIndicator={false}
+            >
+              {items.length === 0 ? (
+                <View className="py-16 items-center">
+                  <Text className="text-4xl">🛒</Text>
+                  <Text className="font-bold text-gray-900 dark:text-white mt-3">
+                    No products found
+                  </Text>
+                  <Text className="text-sm text-gray-500 mt-1 text-center">
+                    This saved order does not contain any products.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <View className="flex-row flex-wrap gap-2 mb-5">
+                    <InfoBox
+                      label="Customer"
+                      value={`${draftData?.first_name || user?.first_name || ""} ${draftData?.last_name || user?.last_name || ""}`}
+                    />
+                    <InfoBox label="Products" value={items.length} />
+                    <InfoBox label="Quantity" value={totalQuantity} />
+                    <InfoBox
+                      label="Total"
+                      value={`$${formatNumber(finalTotalUSD)}`}
+                      valueClass="text-green-700"
+                    />
+                  </View>
 
-          const items =
-            Array.isArray(draftData?.items)
-              ? draftData.items
-              : [];
+                  <View className="border border-gray-200 dark:border-gray-700 rounded-xl p-4 mb-5">
+                    <View className="flex-row justify-between items-center mb-4">
+                      <Text className="font-bold text-gray-900 dark:text-white">
+                        Delivery Information
+                      </Text>
+                      <View className="bg-yellow-100 rounded-full px-3 py-1">
+                        <Text className="text-xs font-bold text-yellow-700">
+                          Saved
+                        </Text>
+                      </View>
+                    </View>
 
-          const formatNumber = (value) => {
-            const number = Number(value || 0);
+                    <DetailRow
+                      label="Name"
+                      value={`${draftData?.first_name || user?.first_name || ""} ${draftData?.last_name || user?.last_name || ""}`}
+                    />
+                    <DetailRow
+                      label="Email"
+                      value={draftData?.email || user?.email}
+                    />
+                    <DetailRow
+                      label="Phone"
+                      value={draftData?.phone || user?.phone}
+                    />
+                    <DetailRow
+                      label="Address"
+                      value={draftData?.address || "No address"}
+                    />
+                    <DetailRow
+                      label="City"
+                      value={draftData?.city || "No city"}
+                    />
+                    <DetailRow
+                      label="State"
+                      value={draftData?.state || "No state"}
+                    />
+                    <DetailRow
+                      label="ZIP"
+                      value={draftData?.zip || "0000"}
+                    />
+                  </View>
 
-            return number.toLocaleString(
-              undefined,
-              {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              }
-            );
-          };
+                  <View className="mb-5">
+                    <View className="flex-row justify-between items-center mb-3">
+                      <Text className="font-bold text-gray-900 dark:text-white">
+                        All Products
+                      </Text>
+                      <Text className="text-xs text-gray-500">
+                        {items.length} product{items.length !== 1 ? "s" : ""}
+                      </Text>
+                    </View>
 
+                    {items.map((item, index) => (
+                      <DraftProduct
+                        key={item?.product_id || index}
+                        item={item}
+                        index={index}
+                      />
+                    ))}
+                  </View>
 
-          const symbols = {
-            USD: "$",
-            NGN: "₦",
-            EUR: "€",
-          };
+                  <View className="border-t border-gray-200 dark:border-gray-700 pt-4">
+                    <View className="flex-row justify-between mb-3">
+                      <Text className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                        Subtotal
+                      </Text>
+                      <Text className="text-sm font-bold text-gray-900 dark:text-white">
+                        ${formatNumber(totalSubtotalUSD)}
+                      </Text>
+                    </View>
 
-          const exchangeRatesToUSD = {
-            USD: 1,
-            NGN: 0.000735527,
-            EUR: 1.09,
-          };
+                    {totalDiscountUSD > 0 ? (
+                      <View className="flex-row justify-between mb-3">
+                        <Text className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                          Discount
+                        </Text>
+                        <Text className="text-sm font-bold text-red-500">
+                          -${formatNumber(totalDiscountUSD)}
+                        </Text>
+                      </View>
+                    ) : null}
 
-          const totalQuantity =
-            items.reduce(
-              (total, item) =>
-                total +
-                Number(item?.quantity || 1),
-              0
-            );
+                    {deliveryPrice > 0 ? (
+                      <View className="flex-row justify-between mb-3">
+                        <Text className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                          Delivery
+                        </Text>
+                        <Text className="text-sm font-bold text-gray-900 dark:text-white">
+                          ${formatNumber(deliveryUSD)}
+                        </Text>
+                      </View>
+                    ) : null}
 
-          const totalSubtotalUSD =
-            items.reduce(
-              (total, item) => {
+                    <View className="border-t border-gray-200 dark:border-gray-700 pt-4 flex-row justify-between items-center">
+                      <View>
+                        <Text className="text-base font-bold text-gray-900 dark:text-white">
+                          Total Price
+                        </Text>
+                        <Text className="text-xs text-gray-500 mt-1">
+                          Converted to USD
+                        </Text>
+                      </View>
 
-                const currency =
-                  item?.currency || "NGN";
+                      <Text className="text-xl font-bold text-green-700">
+                        ${formatNumber(finalTotalUSD)}
+                      </Text>
+                    </View>
+                  </View>
 
+                  <View className="mt-5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900 p-3">
+                    <Text className="text-xs text-blue-900 dark:text-blue-200">
+                      Product prices are displayed in their original currency,
+                      with the USD equivalent shown for reference.
+                    </Text>
+                    <Text className="text-xs text-blue-900 dark:text-blue-200 mt-2">
+                      Exchange rates used: USD 1, NGN 0.000735527,
+                      EUR 1.09 and GBP 1.27 per currency unit.
+                    </Text>
+                  </View>
+                </>
+              )}
+            </ScrollView>
 
-                const price =
-                  Number(item?.price || 0);
+            <View className="p-4 border-t border-gray-200 dark:border-gray-800">
+              <Pressable
+                onPress={closeDetails}
+                className="bg-gray-900 rounded-xl py-3 items-center"
+              >
+                <Text className="text-white font-bold">Close</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    );
+  };
 
+  return (
+    <View className="flex-1 bg-white dark:bg-gray-950">
+      <StatusBar barStyle="light-content" />
 
-                const quantity =
-                  Number(item?.quantity || 1);
+      <ToastMessage toast={toast} />
 
+      <View className="px-4 pt-4 pb-3 border-b border-gray-200 dark:border-gray-800">
+        <Text className="text-xl font-bold text-gray-900 dark:text-white">
+          Saved Orders
+        </Text>
+        <View className="h-1 w-16 bg-blue-800 rounded-full mt-2" />
+      </View>
 
-                const rate =
-                  exchangeRatesToUSD[currency] ??
-                  1;
-
-
-                return (
-                  total +
-                  (
-                    price *
-                    quantity *
-                    rate
-                  )
-                );
-
-              },
-              0
-            );
-
-          const totalDiscountUSD =
-            items.reduce(
-              (total, item) => {
-
-                const currency =
-                  item?.currency || "NGN";
-
-
-                const discount =
-                  Number(item?.discount || 0);
-
-
-                const rate =
-                  exchangeRatesToUSD[currency] ??
-                  1;
-
-
-                return (
-                  total +
-                  (
-                    discount *
-                    rate
-                  )
-                );
-
-              },
-              0
-            );
-
-          const totalInUSD =
-            totalSubtotalUSD -
-            totalDiscountUSD;
-
-          const deliveryPrice =
-            Number(
-              draftData?.delivery_price || 0
-            );
-
-          const deliveryCurrency =
-            draftData?.currency ||
-            items?.[0]?.currency ||
-            "NGN";
-
-
-          const deliveryRate =
-            exchangeRatesToUSD[
-              deliveryCurrency
-            ] ?? 1;
-
-
-          const deliveryUSD =
-            deliveryPrice *
-            deliveryRate;
-
-          const finalTotalUSD =
-            totalInUSD +
-            deliveryUSD;
-
-          if (items.length === 0) {
-
-            return (
-              <div className="py-12 text-center">
-
-                <div className="text-4xl mb-3">
-                  🛒
-                </div>
-
-                <p className="font-semibold">
-                  No products found
-                </p>
-
-                <p className="text-sm  mt-1">
-                  This saved order does not contain
-                  any products.
-                </p>
-
-              </div>
-            );
-
+      {loading ? (
+        <ScrollView className="flex-1 px-4 pt-4">
+          {[...Array(6)].map((_, index) => (
+            <LoadingSkeleton key={index} />
+          ))}
+        </ScrollView>
+      ) : (
+        <ScrollView
+          className="flex-1 px-4 pt-4"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchDrafts(true)}
+            />
           }
-
-
-          return (
-            <>
-
-              <div
-                className="
-                  grid
-                  grid-cols-2
-                  sm:grid-cols-4
-                  gap-3
-                  mb-5
-                "
-              >
-
-                {/* CUSTOMER */}
-
-                <div
-                  className="
-                    bg-gray-50
-                    dark:bg-gray-800
-                    p-3
-                    rounded-xl
-                  "
-                >
-
-                  <p className="text-xs ">
-                    Customer
-                  </p>
-
-                  <p className="text-sm font-semibold mt-1">
-                    {draftData?.first_name ||
-                      user?.first_name ||
-                      ""}{" "}
-
-                    {draftData?.last_name ||
-                      user?.last_name ||
-                      ""}
-                  </p>
-
-                </div>
-
-
-                {/* PRODUCTS */}
-
-                <div
-                  className="
-                    bg-gray-50
-                    dark:bg-gray-800
-                    p-3
-                    rounded-xl
-                  "
-                >
-
-                  <p className="text-xs ">
-                    Products
-                  </p>
-
-                  <p className="text-sm font-semibold mt-1">
-                    {items.length}
-                  </p>
-
-                </div>
-
-
-                {/* QUANTITY */}
-
-                <div
-                  className="
-                    bg-gray-50
-                    dark:bg-gray-800
-                    p-3
-                    rounded-xl
-                  "
-                >
-
-                  <p className="text-xs ">
-                    Quantity
-                  </p>
-
-                  <p className="text-sm font-semibold mt-1">
-                    {totalQuantity}
-                  </p>
-
-                </div>
-
-
-                {/* TOTAL USD */}
-
-                <div
-                  className="
-                    bg-gray-50
-                    dark:bg-gray-800
-                    p-3
-                    rounded-xl
-                  "
-                >
-
-                  <p className="text-xs ">
-                    Total
-                  </p>
-
-                  <p className="text-sm font-bold text-green-700 mt-1">
-                    ${formatNumber(finalTotalUSD)}
-                  </p>
-
-                </div>
-
-              </div>
-
-              <div className="border rounded-xl p-4 mb-5">
-
-                <div className="flex items-center justify-between gap-3 mb-4">
-
-                  <h3 className="font-bold text-sm sm:text-base">
-                    Delivery Information
-                  </h3>
-
-                  <span
-                    className="
-                      text-xs
-                      px-2
-                      py-1
-                      rounded-full
-                      bg-yellow-100
-                      text-yellow-700
-                      font-semibold
-                    "
-                  >
-                    Saved
-                  </span>
-
-                </div>
-
-
-                <div
-                  className="
-                    grid
-                    grid-cols-1
-                    sm:grid-cols-2
-                    gap-3
-                    text-sm
-                  "
-                >
-
-                  {/* NAME */}
-
-                  <div>
-                    <span className="">
-                      Name:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.first_name ||
-                        user?.first_name ||
-                        "N/A"}{" "}
-
-                      {draftData?.last_name ||
-                        user?.last_name ||
-                        ""}
-                    </span>
-                  </div>
-
-
-                  {/* EMAIL */}
-
-                  <div>
-                    <span className="">
-                      Email:
-                    </span>{" "}
-
-                    <span className="font-medium break-all">
-                      {draftData?.email ||
-                        user?.email ||
-                        "N/A"}
-                    </span>
-                  </div>
-
-
-                  {/* PHONE */}
-
-                  <div>
-                    <span className="">
-                      Phone:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.phone ||
-                        user?.phone ||
-                        "N/A"}
-                    </span>
-                  </div>
-
-
-                  {/* ADDRESS */}
-
-                  <div>
-                    <span className="">
-                      Address:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.address ||
-                        "No address"}
-                    </span>
-                  </div>
-
-
-                  {/* CITY */}
-
-                  <div>
-                    <span className="">
-                      City:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.city ||
-                        "No city"}
-                    </span>
-                  </div>
-
-
-                  {/* STATE */}
-
-                  <div>
-                    <span className="">
-                      State:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.state ||
-                        "No state"}
-                    </span>
-                  </div>
-
-
-                  {/* ZIP */}
-
-                  <div>
-                    <span className="">
-                      ZIP:
-                    </span>{" "}
-
-                    <span className="font-medium">
-                      {draftData?.zip ||
-                        "0000"}
-                    </span>
-                  </div>
-
-                </div>
-
-              </div>
-
-
-              <div>
-
-                <div
-                  className="
-                    flex
-                    items-center
-                    justify-between
-                    gap-3
-                    mb-3
-                  "
-                >
-
-                  <h3 className="font-bold text-sm sm:text-base">
-                    All Products
-                  </h3>
-
-                  <span className="text-xs ">
-                    {items.length} product
-                    {items.length !== 1
-                      ? "s"
-                      : ""}
-                  </span>
-
-                </div>
-
-
-                <div className="flex flex-col gap-3">
-
-                  {items.map(
-                    (item, index) => {
-
-                      const itemQuantity =
-                        Number(
-                          item?.quantity || 1
-                        );
-
-
-                      const itemPrice =
-                        Number(
-                          item?.price || 0
-                        );
-
-
-                      const itemDiscount =
-                        Number(
-                          item?.discount || 0
-                        );
-
-
-
-                      const currency =
-                        item?.currency ||
-                        "NGN";
-
-
-                      const symbol =
-                        symbols[currency] ||
-                        currency;
-
-
-                      const rate =
-                        exchangeRatesToUSD[
-                          currency
-                        ] ?? 1;
-
-                      const itemSubtotal =
-                        itemPrice *
-                        itemQuantity;
-
-
-                      const itemAfterDiscount =
-                        Math.max(
-                          itemSubtotal -
-                          itemDiscount,
-                          0
-                        );
-
-
-                      const priceUSD =
-                        itemPrice *
-                        rate;
-
-
-                      const discountUSD =
-                        itemDiscount *
-                        rate;
-
-
-                      const subtotalUSD =
-                        itemAfterDiscount *
-                        rate;
-
-
-                      return (
-                        <div
-                          key={
-                            item?.product_id ||
-                            index
-                          }
-                          className="
-                            border
-                            rounded-xl
-                            p-3
-                            sm:p-4
-                            flex
-                            flex-col
-                            sm:flex-row
-                            gap-4
-                          "
-                        >
-
-                      
-                          <div className="shrink-0">
-
-                            <img
-                              src={
-                                item?.image ||
-                                "/placeholder.png"
-                              }
-                              alt={
-                                item?.name ||
-                                "Product"
-                              }
-                              className="
-                                w-full
-                                sm:w-24
-                                h-24
-                                rounded-lg
-                                object-cover
-                              "
-                            />
-
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-
-                            {/* PRODUCT HEADER */}
-
-                            <div
-                              className="
-                                flex
-                                flex-col
-                                sm:flex-row
-                                sm:items-start
-                                sm:justify-between
-                                gap-3
-                              "
-                            >
-
-                              <div className="min-w-0">
-
-                                <h4
-                                  className="
-                                    font-bold
-                                    text-sm
-                                    sm:text-base
-                                  "
-                                >
-                                  {item?.name ||
-                                    item?.title ||
-                                    "Unnamed Product"}
-                                </h4>
-
-
-                                {/* DESCRIPTION */}
-
-                                {item?.description && (
-                                  <p
-                                    className="
-                                      text-xs
-                                      sm:text-sm
-                                      mt-1
-                                      
-                                      line-clamp-3
-                                    "
-                                  >
-                                    {item.description}
-                                  </p>
-                                )}
-
-                              </div>
-
-                            </div>
-
-
-                            <div
-                              className="
-                                flex
-                                flex-wrap
-                                gap-x-5
-                                gap-y-2
-                                mt-4
-                                text-xs
-                                sm:text-sm
-                              "
-                            >
-
-                              {/* CURRENCY */}
-
-                              <div>
-
-                                <span className="">
-                                  Currency:
-                                </span>{" "}
-
-                                <span className="font-semibold">
-                                  {symbol}{" "}
-                                  {currency}
-                                </span>
-
-                              </div>
-
-
-                              {/* QUANTITY */}
-
-                              <div>
-
-                                <span className="">
-                                  Quantity:
-                                </span>{" "}
-
-                                <span className="font-semibold">
-                                  {itemQuantity}
-                                </span>
-
-                              </div>
-
-
-                              {/* PRICE */}
-
-                              <div>
-
-                                <span className="">
-                                  Price:
-                                </span>{" "}
-
-                                <span className="font-semibold">
-                                  {symbol}
-                                  {formatNumber(
-                                    itemPrice
-                                  )}
-                                </span>
-
-                              </div>
-
-
-                              {/* DISCOUNT */}
-
-                              {itemDiscount > 0 && (
-                                <div>
-
-                                  <span className="">
-                                    Discount:
-                                  </span>{" "}
-
-                                  <span
-                                    className="
-                                      font-semibold
-                                      text-red-500
-                                    "
-                                  >
-                                    -{symbol}
-                                    {formatNumber(
-                                      itemDiscount
-                                    )}
-                                  </span>
-
-
-                                </div>
-                              )}
-
-
-                              {/* SUBTOTAL */}
-
-                              <div>
-
-                                <span className="">
-                                  Subtotal:
-                                </span>{" "}
-
-                                <span
-                                  className="
-                                    font-bold
-                                    text-green-700
-                                  "
-                                >
-                                  {symbol}
-                                  {formatNumber(
-                                    itemAfterDiscount
-                                  )}
-                                </span>
-
-                                <span
-                                  className="
-                                    text-xs
-                                    
-                                    ml-1
-                                  "
-                                >
-                                  ($
-                                  {formatNumber(
-                                    subtotalUSD
-                                  )} USD)
-                                </span>
-
-                              </div>
-
-                            </div>
-
-
-                            {/* PRODUCT USD SUMMARY */}
-
-                            <div
-                              className="
-                                mt-4
-                                pt-3
-                                border-t
-                                flex
-                                flex-col
-                                sm:flex-row
-                                sm:items-center
-                                sm:justify-between
-                                gap-2
-                              "
-                            >
-
-                              <span className="text-xs ">
-                                USD equivalent
-                              </span>
-
-                              <span
-                                className="
-                                  text-sm
-                                  font-bold
-                                  text-green-700
-                                "
-                              >
-                                ${formatNumber(
-                                  subtotalUSD
-                                )} USD
-                              </span>
-
-                            </div>
-
-                          </div>
-
-                        </div>
-                      );
-
-                    }
-                  )}
-
-                </div>
-
-              </div>
-
-
-              {/* =================================================
-                  TOTAL BREAKDOWN
-              ================================================== */}
-
-              <div
-                className="
-                  border-t
-                  mt-5
-                  pt-5
-                  space-y-3
-                "
-              >
-
-                {/* SUBTOTAL */}
-
-                <div
-                  className="
-                    flex
-                    justify-between
-                    items-center
-                    gap-3
-                    text-sm
-                  "
-                >
-
-                  <span className="font-semibold">
-                    Subtotal
-                  </span>
-
-                  <span className="font-bold">
-                    ${formatNumber(
-                      totalSubtotalUSD
-                    )}
-                  </span>
-
-                </div>
-
-
-                {/* DISCOUNT */}
-
-                {totalDiscountUSD > 0 && (
-                  <div
-                    className="
-                      flex
-                      justify-between
-                      items-center
-                      gap-3
-                      text-sm
-                    "
-                  >
-
-                    <span className="font-semibold">
-                      Discount
-                    </span>
-
-                    <span
-                      className="
-                        font-bold
-                        text-red-500
-                      "
-                    >
-                      -$
-                      {formatNumber(
-                        totalDiscountUSD
-                      )}
-                    </span>
-
-                  </div>
-                )}
-
-
-                {/* DELIVERY */}
-
-                {deliveryPrice > 0 && (
-                  <div
-                    className="
-                      flex
-                      justify-between
-                      items-center
-                      gap-3
-                      text-sm
-                    "
-                  >
-
-                    <span className="font-semibold">
-                      Delivery
-                    </span>
-
-                    <span className="font-bold">
-                      ${formatNumber(
-                        deliveryUSD
-                      )}
-                    </span>
-
-                  </div>
-                )}
-
-
-                {/* FINAL TOTAL */}
-
-                <div
-                  className="
-                    border-t
-                    pt-4
-                    flex
-                    justify-between
-                    items-center
-                    gap-3
-                  "
-                >
-
-                  <div>
-
-                    <p className="font-bold text-base sm:text-lg">
-                      Total Price
-                    </p>
-
-                    <p className="text-xs  mt-1">
-                      Converted to USD
-                    </p>
-
-                  </div>
-
-
-                  <span
-                    className="
-                      text-xl
-                      sm:text-2xl
-                      font-bold
-                      text-green-700
-                      whitespace-nowrap
-                    "
-                  >
-                    ${formatNumber(
-                      finalTotalUSD
-                    )}
-                  </span>
-
-                </div>
-
-              </div>
-
-
-              {/* =================================================
-                  ORIGINAL CURRENCY NOTE
-              ================================================== */}
-
-              <div
-                className="
-                  mt-5
-                  rounded-xl
-                  bg-blue-50
-                  dark:bg-blue-950/30
-                  border
-                  border-blue-200
-                  dark:border-blue-900
-                  p-3
-                  text-xs
-                  
-                "
-              >
-
-                <p>
-                  Product prices are displayed in their
-                  original currency, with the USD equivalent
-                  shown for reference.
-                </p>
-
-                <p className="mt-1">
-                  Exchange rates used:
-                  {" "}
-                  1 USD = 1 USD,
-                  {" "}
-                  NGN is converted using the configured
-                  NGN/USD rate,
-                  {" "}
-                  EUR is converted using the configured
-                  EUR/USD rate.
-                </p>
-
-              </div>
-
-            </>
-          );
-
-        })()}
-
-      </div>
-
-
-      {/* =====================================================
-          FOOTER
-      ====================================================== */}
-
-      <div
-        className="
-          border-t
-          p-4
-          flex
-          justify-end
-          gap-2
-          shrink-0
-        "
-      >
-
-        <button
-          type="button"
-          onClick={() => {
-            setShowDraftDetails(false);
-            setSelectedDraft(null);
+          contentContainerStyle={{
+            paddingBottom: 35,
+            flexGrow: drafts.length === 0 ? 1 : 0,
           }}
-          className="
-            px-4
-            py-2
-            rounded-lg
-            bg-gray-900
-            hover:bg-gray-800
-            text-white
-            text-sm
-            font-bold
-            transition
-          "
+          showsVerticalScrollIndicator={false}
         >
-          Close
-        </button>
+          {drafts.length > 0 ? (
+            drafts.map(renderDraft)
+          ) : (
+            <View className="flex-1 items-center justify-center py-16">
+              <Ionicons
+                name="file-tray-outline"
+                size={54}
+                color="#9CA3AF"
+              />
+              <Text className="text-base font-bold text-gray-700 dark:text-gray-200 mt-3">
+                No saved orders
+              </Text>
+              <Text className="text-sm text-gray-500 mt-1">
+                Your saved orders will appear here.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      )}
 
-      </div>
+      {/* DELETE CONFIRMATION */}
+      <Modal
+        visible={deleteId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!deleting) setDeleteId(null);
+        }}
+        statusBarTranslucent
+      >
+        <View className="flex-1 bg-black/60 justify-center items-center px-5">
+          <View className="w-full max-w-md bg-white dark:bg-gray-900 rounded-2xl p-6">
+            <View className="items-center mb-4">
+              <View className="w-16 h-16 rounded-full bg-red-100 items-center justify-center">
+                <Ionicons
+                  name="warning-outline"
+                  size={32}
+                  color="#DC2626"
+                />
+              </View>
+            </View>
 
-    </div>
+            <Text className="text-lg font-bold text-center text-gray-900 dark:text-white">
+              Delete Saved Order?
+            </Text>
 
-  </div>
-)}    {/* ================= EMPTY STATE ================= */}
-    {drafts.length === 0 && (
-      <div className="text-center text-[var(--text-color)] py-10 text-sm">
-        No saved orders
-      </div>
-    )}
+            <Text className="text-sm text-center text-gray-600 dark:text-gray-300 mt-2">
+              Are you sure you want to delete this saved order?
+            </Text>
 
-  </div>
-)}
-  </div>
-);
+            <Text className="text-xs text-center text-red-500 mt-2">
+              This action cannot be undone.
+            </Text>
+
+            <View className="flex-row gap-3 mt-6">
+              <Pressable
+                disabled={deleting}
+                onPress={() => setDeleteId(null)}
+                className="flex-1 bg-gray-600 rounded-lg py-3 items-center"
+              >
+                <Text className="text-white text-sm font-bold">
+                  No, Keep It
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={deleting}
+                onPress={confirmDelete}
+                className="flex-1 bg-red-600 rounded-lg py-3 items-center justify-center"
+              >
+                {deleting ? (
+                  <View className="flex-row items-center">
+                    <ActivityIndicator color="white" size="small" />
+                    <Text className="text-white font-bold ml-2">
+                      Deleting
+                    </Text>
+                  </View>
+                ) : (
+                  <Text className="text-white text-sm font-bold">
+                    Yes, Delete
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {renderDraftDetails()}
+    </View>
+  );
 }

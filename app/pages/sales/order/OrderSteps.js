@@ -1,330 +1,543 @@
-import React, { useState, useEffect } from "react";
+
+import React, {
+  useState,
+  useEffect,
+  useRef,
+} from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  ScrollView,
+} from "react-native";
+
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../../Api/axios";
 import SuccessModal from "./SuccessModal";
-import { CheckCircle, Loader2 } from "lucide-react";
 import { useAuth } from "../../../layout/AuthProvider";
-import { v4 as uuidv4 } from "uuid";
 
-export default function OrderSteps({ form, setForm, orderData, setStep, setSavedCount, cart }) {
+const USE_REAL_ADS = false;
+
+const ads = [
+  "https://via.placeholder.com/400x200?text=Ad+1",
+  "https://via.placeholder.com/400x200?text=Ad+2",
+  "https://via.placeholder.com/400x200?text=Ad+3",
+];
+
+const paymentOptions = [
+  {
+    id: "order",
+    title: "Order Product",
+    description: "Send order to seller and start processing.",
+    emoji: "🛒",
+    color: "bg-yellow-500",
+    selectedColor: "border-yellow-500",
+  },
+  {
+    id: "save",
+    title: "Save for Later",
+    description: "Save and continue anytime.",
+    emoji: "💾",
+    color: "bg-green-600",
+    selectedColor: "border-green-600",
+  },
+];
+
+export default function OrderSteps({
+  form,
+  setForm,
+  orderData,
+  setStep,
+  setSavedCount,
+  cart,
+}) {
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [showAd, setShowAd] = useState(false);
   const [adFinished, setAdFinished] = useState(false);
   const [countdown, setCountdown] = useState(5);
-  const [success, setSuccess] = useState({
-  show: false,
-  type: "order",
-  message: ""
-});
 
-  const symbols = { USD: "$", NGN: "₦", EUR: "€", GBP: "£" };
-
-
-  const USE_REAL_ADS = false; // 👉 change to true later
-
-  const ads = [
-    "https://via.placeholder.com/400x200?text=Ad+1",
-    "https://via.placeholder.com/400x200?text=Ad+2",
-    "https://via.placeholder.com/400x200?text=Ad+3"
-  ];
   const [currentAd, setCurrentAd] = useState(0);
 
-  const {user} = useAuth()
+  const [success, setSuccess] = useState({
+    show: false,
+    type: "order",
+    message: "",
+  });
 
+  const toastTimerRef = useRef(null);
+  const checkoutInProgressRef = useRef(false);
+
+  const authContext = useAuth();
+  const user = authContext?.user ?? authContext ?? null;
+
+  // Notifications
   const showNotify = (type, message) => {
     setToast({ type, message });
-    setTimeout(() => setToast(null), 3000);
+
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+    }, 3000);
   };
 
-  const paymentOptions = [
-    {
-      id: "order",
-      title: "Order Product",
-      desc: "Send order to seller and start processing.",
-      emoji: "🛒",
-      color: "from-yellow-400 to-yellow-600",
-    },
-    {
-      id: "save",
-      title: "Save for Later",
-      desc: "Save and continue anytime.",
-      emoji: "💾",
-      color: "from-green-400 to-green-600",
-    }
-  ];
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
- 
+  // Select an action
+  const selectOption = (optionId) => {
+    if (loading) return;
+
+    setForm((previous) => ({
+      ...previous,
+      payment_method: optionId,
+    }));
+  };
+
+  // Start checkout / advertisement
   const handleCheckout = () => {
+    if (loading) return;
+
     if (!form.payment_method) {
       showNotify("error", "Please select an option");
       return;
     }
 
-    // 🔥 REAL ADS TRIGGER
-    if (USE_REAL_ADS && window.showAdNetwork) {
-      window.showAdNetwork(); // external ad script
-    }
-
-    setShowAd(true);
-    setAdFinished(false);
-  };
-
-  // =========================
-  // 🔥 COUNTDOWN
-  // =========================
-  useEffect(() => {
-    if (!showAd) return;
+    // Browser ad scripts are not available in Expo.
+    // Connect a native ad SDK separately if real ads are required.
 
     setCountdown(5);
+    setAdFinished(false);
     setCurrentAd(Math.floor(Math.random() * ads.length));
+    setShowAd(true);
+  };
+
+  // Advertisement countdown
+  useEffect(() => {
+    if (!showAd || adFinished) return;
 
     const interval = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
+      setCountdown((previous) => {
+        if (previous <= 1) {
           clearInterval(interval);
           setAdFinished(true);
           return 0;
         }
-        return prev - 1;
+
+        return previous - 1;
       });
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [showAd]);
+  }, [showAd, adFinished]);
 
-        const handleAfterAd = async () => {
+  // Save draft or create order
+  const handleAfterAd = async () => {
+    if (checkoutInProgressRef.current || loading) return;
 
-  if (loading) return;
+    checkoutInProgressRef.current = true;
 
-  setShowAd(false);
-  setLoading(true);
+    setShowAd(false);
+    setLoading(true);
 
-  try {
+    try {
+      let res;
 
-    let res;
-
-    // =========================
-    // SAVE DRAFT
-    // =========================
-    if (form.payment_method === "save") {
-
-      res = await api.post("/api/product/save-draft", {
-        ...orderData,
-        user_id: user?.id,
-        status: "draft",
-      });
-
-      if (res.data.success) {
-
-        setSuccess({
-          show: true,
-          type: "save",
-          message: res.data.message || "Saved successfully",
-        });
-      }
-    }
-
-    // =========================
-    // PLACE ORDER
-    // =========================
-    if (form.payment_method === "order") {
-
-      const order_token =
-        Date.now() + "-" + user?.id;
-
-      res = await api.post("/api/order/create", {
-        ...orderData,
-        first_name: orderData?.first_name || user?.first_name,
-        last_name: orderData?.last_name || user?.last_name,
-        email: orderData?.email || user?.email,
-        phone: orderData?.phone || user?.phone,
-        user_id: user?.id,
-        order_token,
-        status: "pending",
-      });
-
-      if (res.data.success) {
-
-        setSuccess({
-          show: true,
-          type: "order",
-          message: res.data.message || "Order sent!",
+      // SAVE DRAFT
+      if (form.payment_method === "save") {
+        res = await api.post("/api/product/save-draft", {
+          ...orderData,
+          user_id: user?.id,
+          status: "draft",
         });
 
-        // IMPORTANT:
-        // Laravel has already cleared the cart.
-        // No DELETE /api/cart calls needed here.
+        if (res.data.success) {
+          setSuccess({
+            show: true,
+            type: "save",
+            message: res.data.message || "Saved successfully",
+          });
+        } else {
+          showNotify(
+            "error",
+            res.data.message || "Unable to save draft"
+          );
+        }
       }
-    }
 
-  } catch (err) {
+      // PLACE ORDER
+      if (form.payment_method === "order") {
+        const order_token = `${Date.now()}-${user?.id}`;
 
-    console.log(err);
+        res = await api.post("/api/order/create", {
+          ...orderData,
+          first_name:
+            orderData?.first_name || user?.first_name,
+          last_name:
+            orderData?.last_name || user?.last_name,
+          email:
+            orderData?.email || user?.email,
+          phone:
+            orderData?.phone || user?.phone,
+          user_id: user?.id,
+          order_token,
+          status: "pending",
+        });
 
-    if (err.response) {
+        if (res.data.success) {
+          setSuccess({
+            show: true,
+            type: "order",
+            message: res.data.message || "Order sent!",
+          });
 
-      showNotify(
-        "error",
-        err.response.data.message ||
-        "Something went wrong"
+          // Laravel clears the cart after successful order creation.
+          // No separate DELETE /api/cart requests are needed.
+        } else {
+          showNotify(
+            "error",
+            res.data.message || "Unable to place order"
+          );
+        }
+      }
+    } catch (err) {
+      console.error(
+        "CHECKOUT ERROR:",
+        err.response?.data || err.message
       );
 
-    } else {
-
-      showNotify(
-        "error",
-        "Network error"
-      );
+      if (err.response) {
+        showNotify(
+          "error",
+          err.response.data?.message || "Something went wrong"
+        );
+      } else {
+        showNotify("error", "Network error");
+      }
+    } finally {
+      setLoading(false);
+      setAdFinished(false);
+      checkoutInProgressRef.current = false;
     }
+  };
 
-  } finally {
-
-    setLoading(false);
-    setAdFinished(false);
-  }
-};
+  const closeSuccess = () => {
+    setSuccess({
+      show: false,
+      type: "",
+      message: "",
+    });
+  };
 
   return (
-    <>
-      {/* 🔔 NOTIFICATION */}
+    <View className="flex-1 bg-white dark:bg-black">
+
+      {/* Notification */}
       {toast && (
-        <div className={`fixed top-5 right-5 px-6 py-3 rounded-xl shadow-lg text-white z-50
-          ${toast.type === "error" ? "bg-red-500" : "bg-green-600"}
-        `}>
-          {toast.message}
-        </div>
+        <View className="absolute top-3 left-4 right-4 z-50">
+          <View
+            className={`rounded-xl p-4 flex-row items-center shadow-lg ${
+              toast.type === "error"
+                ? "bg-red-600"
+                : "bg-green-600"
+            }`}
+          >
+            <Ionicons
+              name={
+                toast.type === "error"
+                  ? "alert-circle"
+                  : "checkmark-circle"
+              }
+              size={22}
+              color="#ffffff"
+            />
+
+            <Text className="text-white font-semibold ml-2 flex-1">
+              {toast.message}
+            </Text>
+
+            <Pressable onPress={() => setToast(null)}>
+              <Ionicons
+                name="close"
+                size={20}
+                color="#ffffff"
+              />
+            </Pressable>
+          </View>
+        </View>
       )}
 
-      
-     {success.show && (
+      {/* Success modal */}
+      {success.show && (
         <SuccessModal
           type={success.type}
           message={success.message}
-          onClose={() =>
-            setSuccess({ show: false, type: "", message: "" })
-          }
+          onClose={closeSuccess}
         />
       )}
 
-      {/* MAIN UI */}
-      <div className="max-w-5xl mx-auto text-[var(--text-color)]  bg-[var(--bg-color)]  p-8 z-50 rounded-3xl shadow-xl">
-        <h2 className="text-3xl font-bold text-center mb-6">
-          Choose Action
-        </h2>
+      {/* Main content */}
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          padding: 20,
+          paddingBottom: 40,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View className="bg-white dark:bg-gray-900 rounded-3xl p-5 border border-gray-200 dark:border-gray-700 shadow-sm">
 
-        <div className="grid md:grid-cols-2 gap-6">
-          {paymentOptions.map((opt) => (
-            <div
-              key={opt.id}
-              onClick={() =>
-                setForm({ ...form, payment_method: opt.id })
-              }
-              className={`cursor-pointer relative p-6 rounded-2xl border transition ${
-                form.payment_method === opt.id
-                  ? "border-blue-600 scale-105 shadow-xl"
-                  : "hover:shadow-lg"
+          <Text className="text-gray-900 dark:text-white text-2xl font-bold text-center mb-2">
+            Choose Action
+          </Text>
+
+          <Text className="text-gray-500 dark:text-gray-400 text-sm text-center mb-6">
+            Select what you would like to do with your products.
+          </Text>
+
+          {/* Options */}
+          <View className="gap-4">
+            {paymentOptions.map((option) => {
+              const selected =
+                form.payment_method === option.id;
+
+              return (
+                <Pressable
+                  key={option.id}
+                  onPress={() => selectOption(option.id)}
+                  disabled={loading}
+                  className={`relative rounded-2xl border-2 p-5 ${
+                    selected
+                      ? `${option.selectedColor} bg-blue-50 dark:bg-gray-800`
+                      : "border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+                  }`}
+                >
+                  {/* Selected icon */}
+                  {selected && (
+                    <View className="absolute top-3 right-3">
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={25}
+                        color="#2563eb"
+                      />
+                    </View>
+                  )}
+
+                  <View
+                    className={`${option.color} w-16 h-16 rounded-full items-center justify-center`}
+                  >
+                    <Text className="text-3xl">
+                      {option.emoji}
+                    </Text>
+                  </View>
+
+                  <Text className="text-gray-900 dark:text-white text-lg font-bold mt-4">
+                    {option.title}
+                  </Text>
+
+                  <Text className="text-gray-500 dark:text-gray-400 text-sm mt-1">
+                    {option.description}
+                  </Text>
+
+                  {selected && (
+                    <View className="flex-row items-center mt-3">
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={16}
+                        color="#2563eb"
+                      />
+
+                      <Text className="text-blue-600 text-xs font-bold ml-2">
+                        Selected
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {/* Buttons */}
+          <View className="flex-row gap-3 mt-7">
+            <Pressable
+              onPress={() => setStep(2)}
+              disabled={loading}
+              className="bg-gray-200 dark:bg-gray-700 rounded-xl px-5 py-4"
+            >
+              <Text className="text-gray-900 dark:text-white font-bold">
+                Back
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={handleCheckout}
+              disabled={loading}
+              className={`flex-1 rounded-xl py-4 flex-row justify-center items-center ${
+                loading
+                  ? "bg-gray-400"
+                  : "bg-blue-600"
               }`}
             >
-              <CheckCircle className={`absolute top-5 right-4 text-blue-800 ${form.payment_method === opt.id ? "block" : "hidden"}`} />
-              <div className={`h-16 w-16 flex items-center justify-center text-white text-2xl rounded-full bg-gradient-to-r ${opt.color}`}>
-                {opt.emoji}
-              </div>
+              {loading ? (
+                <>
+                  <ActivityIndicator
+                    size="small"
+                    color="#ffffff"
+                  />
 
-              <h3 className="mt-4 text-lg font-semibold">{opt.title}</h3>
-              <p className="text-sm ">{opt.desc}</p>
-            </div>
-          ))}
-        </div>
+                  <Text className="text-white font-bold ml-2">
+                    Processing
+                  </Text>
+                </>
+              ) : (
+                <Text className="text-white font-bold text-base">
+                  Continue →
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
 
-        <div className="flex justify-between mt-6 gap-3">
-          <button
-            onClick={() => setStep(2)}
-            className="bg-gray-200 text-black px-4 py-2 rounded"
-          >
-            Back
-          </button>
+      {/* Advertisement modal */}
+      <Modal
+        visible={showAd}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!loading) setShowAd(false);
+        }}
+      >
+        <View className="flex-1 bg-black/90 justify-center items-center px-5">
 
-          <button
-            onClick={handleCheckout}
-            className={`flex-1 py-3 rounded-xl text-white flex justify-center items-center
-              ${loading ? "bg-gray-400 cursor-not-allowed" : "bg-blue-600"}
-            `}
-          >
-            {loading ? <p className="inline-flex items-center sm:gap-4 gap-1 "><svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg> Processing</p> : "Continue →"}
-          </button>
-        </div>
-      </div>
+          <View className="bg-white dark:bg-gray-900 rounded-2xl w-full overflow-hidden">
 
-      {/* ================= AD MODAL ================= */}
-      {showAd && (
-        <div className="fixed inset-0 bg-black/90 flex justify-center items-center z-50">
-
-          <div className="text-[var(--text-color)]  bg-[var(--bg-color)]  w-[420px] rounded-xl overflow-hidden">
-
-            {/* 🔥 FAKE AD */}
+            {/* Fake advertisement */}
             {!USE_REAL_ADS && (
-              <>
-                <img
-                  src={ads[currentAd]}
-                  className="w-full h-52 object-cover"
-                  alt="Ad"
+              <View>
+                <Image
+                  source={{ uri: ads[currentAd] }}
+                  className="w-full h-52 bg-gray-200 dark:bg-gray-800"
+                  resizeMode="cover"
                 />
-              </>
+
+                <View className="absolute top-3 right-3 bg-black/60 px-3 py-1 rounded-full">
+                  <Text className="text-white text-xs font-semibold">
+                    Advertisement
+                  </Text>
+                </View>
+              </View>
             )}
 
-            {/* 🔥 REAL AD SLOT */}
+            {/* Real advertisement placeholder */}
             {USE_REAL_ADS && (
-              <div className="p-6 text-center">
-                <p>Real Ad Loading</p>
-                {/* AdSense / Ad script goes here */}
-              </div>
+              <View className="p-8 items-center">
+                <Ionicons
+                  name="megaphone-outline"
+                  size={45}
+                  color="#9ca3af"
+                />
+
+                <Text className="text-gray-900 dark:text-white font-bold mt-3">
+                  Advertisement
+                </Text>
+
+                <Text className="text-gray-500 dark:text-gray-400 text-sm text-center mt-2">
+                  Real advertisement loading.
+                </Text>
+              </View>
             )}
 
-            <div className="p-4 text-center space-y-3">
-              <div className="flex justify-center gap-3">
-                {adFinished && (
-                  <button
-                    onClick={handleAfterAd}
-                    className="bg-green-500 text-white px-4 py-2 rounded"
-                  >
-                    Continue
-                  </button>
-                )}
+            {/* Countdown and actions */}
+            <View className="p-5 items-center">
+              <Text className="text-gray-900 dark:text-white text-lg font-bold">
+                {adFinished
+                  ? "You're ready to continue"
+                  : "Please wait"}
+              </Text>
 
+              {!adFinished && (
+                <>
+                  <Text className="text-gray-500 dark:text-gray-400 text-sm mt-2">
+                    You can continue in
+                  </Text>
+
+                  <View className="w-14 h-14 rounded-full border-4 border-blue-600 items-center justify-center mt-3">
+                    <Text className="text-blue-600 text-xl font-bold">
+                      {countdown}
+                    </Text>
+                  </View>
+                </>
+              )}
+
+              {adFinished && (
+                <Ionicons
+                  name="checkmark-circle"
+                  size={45}
+                  color="#16a34a"
+                  style={{ marginTop: 12 }}
+                />
+              )}
+
+              <View className="flex-row gap-3 mt-5 w-full">
                 {!adFinished && (
-                  <button
-                    onClick={handleAfterAd}
-                    className="bg-red-500 text-white px-4 py-2 rounded"
+                  <Pressable
+                    onPress={handleAfterAd}
+                    disabled={loading}
+                    className="flex-1 bg-red-600 rounded-xl py-3 items-center"
                   >
-                    Skip
-                  </button>
+                    <Text className="text-white font-bold">
+                      Skip
+                    </Text>
+                  </Pressable>
                 )}
-              </div>
-            </div>
 
-          </div>
-        </div>
-      )}
-    </>
+                {adFinished && (
+                  <Pressable
+                    onPress={handleAfterAd}
+                    disabled={loading}
+                    className="flex-1 bg-green-600 rounded-xl py-3 flex-row justify-center items-center"
+                  >
+                    {loading ? (
+                      <ActivityIndicator
+                        size="small"
+                        color="#ffffff"
+                      />
+                    ) : (
+                      <>
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={19}
+                          color="#ffffff"
+                        />
+
+                        <Text className="text-white font-bold ml-2">
+                          Continue
+                        </Text>
+                      </>
+                    )}
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

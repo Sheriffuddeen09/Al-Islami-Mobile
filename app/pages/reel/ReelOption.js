@@ -1,26 +1,23 @@
-import { useState } from "react";
+
+import React, { useState } from "react";
+import {
+    View,
+    Text,
+    Pressable,
+    ScrollView,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    Platform,
+} from "react-native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as FileSystem from "expo-file-system/legacy";
+import * as MediaLibrary from "expo-media-library";
+import * as Clipboard from "expo-clipboard";
+
 import api from "../../Api/axios";
 import { useAuth } from "../../layout/AuthProvider";
-import {
-    FaFacebook,
-    FaWhatsapp,
-    FaTwitter,
-    FaTelegram,
-} from "react-icons/fa";
-import {
-    MoreVertical,
-    Loader2,
-    X,
-    Download,
-    Save,
-    Copy,
-    Flag,
-    Share2,
-    User,
-    Trash,
-} from "lucide-react";
 import { PostReportModal } from "../post/report/PostReportModal";
-import { toast } from "react-toastify";
 
 export default function ReelOptions({
     post,
@@ -38,17 +35,9 @@ export default function ReelOptions({
     setOpenReport,
 
     currentItem = null,
-    onReelDeleted
+    onReelDeleted,
+    onOpenProfile,
 }) {
-
-
-    const ownerId =
-    currentItem?.user_id ??
-    currentItem?.user?.id ??
-    post?.user_id ??
-    post?.user?.id ??
-    null;
-
     const auth = useAuth();
 
     const authUser =
@@ -57,1340 +46,947 @@ export default function ReelOptions({
         auth ??
         null;
 
-    const currentUserId =
-        authUser?.id ?? null;
+    const currentUserId = authUser?.id ?? null;
+
+    const ownerId =
+        currentItem?.user_id ??
+        currentItem?.user?.id ??
+        post?.user_id ??
+        post?.user?.id ??
+        null;
 
     const isOwner =
         ownerId != null &&
         currentUserId != null &&
         Number(ownerId) === Number(currentUserId);
 
-
     const [loading, setLoading] = useState("");
     const [selectedChats, setSelectedChats] = useState([]);
     const [sending, setSending] = useState(false);
     const [copied, setCopied] = useState(false);
 
+    const postId =
+        selectedPostId != null
+            ? Number(selectedPostId)
+            : null;
 
+    const mediaId =
+        selectedType === "content" || selectedMediaId == null
+            ? null
+            : Number(selectedMediaId);
+
+    const currentType = currentItem?.type ?? null;
+
+    const isContent = currentType === "content";
+    const isImage = currentType === "image";
+    const isVideo = currentType === "video";
+
+    const copyableText =
+        currentItem?.type === "content"
+            ? currentItem?.content
+            : currentItem?.description?.content ||
+              (typeof currentItem?.description === "string"
+                  ? currentItem.description
+                  : "") ||
+              post?.content ||
+              "";
+
+    const hasCopyableText = Boolean(copyableText?.trim());
 
     const closeOptions = () => {
-        if (loading) {
-            return;
+        if (loading) return;
+        setOpen?.(false);
+    };
+
+    const notify = (title, message) => {
+        Alert.alert(title, message);
+    };
+
+    // ----------------------------------------------------
+    // DOWNLOAD HELPERS
+    // ----------------------------------------------------
+
+    const getApiOrigin = () => {
+        const baseURL = api.defaults.baseURL;
+
+        if (!baseURL) {
+            throw new Error("API base URL is not configured.");
         }
 
-        setOpen(false);
+        return baseURL.replace(/\/api\/?$/, "").replace(/\/$/, "");
     };
+
+    const getAuthToken = () => {
+        const authorization =
+            api.defaults.headers?.common?.Authorization ||
+            api.defaults.headers?.common?.authorization;
+
+        const token =
+            auth?.token ||
+            auth?.accessToken ||
+            auth?.access_token ||
+            auth?.user?.token ||
+            auth?.user?.access_token ||
+            auth?.user?.accessToken ||
+            (typeof authorization === "string"
+                ? authorization.replace(/^Bearer\s+/i, "")
+                : null);
+
+        return token || null;
+    };
+
+    const saveDownloadedFile = async (downloadUrl, fileName, type) => {
+        const permission =
+            await MediaLibrary.requestPermissionsAsync();
+
+        if (!permission.granted) {
+            throw new Error(
+                "Permission to save media was not granted."
+            );
+        }
+
+        const token = getAuthToken();
+
+        const headers = token
+            ? { Authorization: `Bearer ${token}` }
+            : {};
+
+        const directory =
+            FileSystem.cacheDirectory || FileSystem.documentDirectory;
+
+        if (!directory) {
+            throw new Error("Device storage is unavailable.");
+        }
+
+        const destination = `${directory}${fileName}`;
+
+        const result = await FileSystem.downloadAsync(
+            downloadUrl,
+            destination,
+            { headers }
+        );
+
+        if (result.status < 200 || result.status >= 300) {
+            throw new Error(
+                `Download failed with status ${result.status}.`
+            );
+        }
+
+        const asset = await MediaLibrary.createAssetAsync(
+            result.uri
+        );
+
+        // Add to an existing Al-Islami album, or create it.
+        try {
+            const album = await MediaLibrary.getAlbumAsync(
+                "Al-Islami"
+            );
+
+            if (album) {
+                await MediaLibrary.addAssetsToAlbumAsync(
+                    [asset],
+                    album,
+                    false
+                );
+            } else {
+                await MediaLibrary.createAlbumAsync(
+                    "Al-Islami",
+                    asset,
+                    false
+                );
+            }
+        } catch (albumError) {
+            console.warn(
+                "Unable to organize downloaded media into album:",
+                albumError
+            );
+        }
+
+        return asset;
+    };
+
+    // ----------------------------------------------------
+    // DOWNLOAD VIDEO
+    // ----------------------------------------------------
 
     const handleDownloadVideo = async () => {
         if (!mediaId) {
-            toast.error("Video not found.");
+            notify("Download", "Video not found.");
             return;
         }
 
         try {
             setLoading("video");
 
-            const token =
-                localStorage.getItem("token");
+            const downloadUrl =
+                `${getApiOrigin()}/api/download/video/${mediaId}`;
 
-            const response = await fetch(
-                `/api/download/video/${mediaId}`,
-                {
-                    headers: {
-                        Authorization:
-                            `Bearer ${token}`,
-                    },
-                }
+            await saveDownloadedFile(
+                downloadUrl,
+                `reel-video-${mediaId}.mp4`,
+                "video"
             );
 
-            if (!response.ok) {
-                throw new Error(
-                    `Download failed: ${response.status}`
-                );
-            }
-
-            const blob =
-                await response.blob();
-
-            if (!blob.size) {
-                throw new Error(
-                    "Downloaded video is empty."
-                );
-            }
-
-            const url =
-                window.URL.createObjectURL(blob);
-
-            const link =
-                document.createElement("a");
-
-            link.href = url;
-
-            link.download =
-                `reel-video-${mediaId}.mp4`;
-
-            document.body.appendChild(link);
-
-            link.click();
-
-            link.remove();
-
-            window.URL.revokeObjectURL(url);
-
-            toast.success(
-                "Video downloaded successfully."
+            notify(
+                "Download complete",
+                "Video saved to your device gallery."
             );
 
-            setOpen(false);
-
+            setOpen?.(false);
         } catch (error) {
-            console.error(
-                "VIDEO DOWNLOAD ERROR:",
-                error
-            );
+            console.error("VIDEO DOWNLOAD ERROR:", error);
 
-            toast.error(
-                "Failed to download video."
+            notify(
+                "Download failed",
+                error.message || "Failed to download video."
             );
-
         } finally {
             setLoading("");
         }
     };
 
-            const postId =
-                selectedPostId != null
-                    ? Number(selectedPostId)
-                    : null;
+    // ----------------------------------------------------
+    // DOWNLOAD IMAGE
+    // ----------------------------------------------------
 
-            const mediaId =
-                selectedType === "content" ||
-                selectedMediaId == null
-                    ? null
-                    : Number(selectedMediaId);
-
-            const currentType =
-                currentItem?.type ?? null;
-
-            const isContent =
-                currentType === "content";
-
-            const isImage =
-                currentType === "image";
-
-            const isVideo =
-                currentType === "video";
-
- const handleDownloadImage = async () => {
-
+    const handleDownloadImage = async () => {
         if (!selectedMediaId) {
-
-            toast.error(
-                "No image selected."
-            );
-
+            notify("Download", "No image selected.");
             return;
         }
 
-
         try {
+            setLoading("image");
 
-            setLoading("image")
-
-
-            const response =
-                await api.get(
-                    `/api/download/image/${selectedMediaId}`,
-                    {
-                        responseType: "blob",
-
-                        onDownloadProgress:
-                            (event) => {
-
-                                if (
-                                    !event.total
-                                ) {
-                                    return;
-                                }
-
-
-                                const percent =
-                                    Math.round(
-                                        (
-                                            event.loaded *
-                                            100
-                                        ) /
-                                        event.total
-                                    );
-                            },
-                    }
-                );
-
-
-            const blob =
-                new Blob([
-                    response.data
-                ]);
-
-
-            const url =
-                window.URL.createObjectURL(
-                    blob
-                );
-
-
-            const link =
-                document.createElement("a");
-
-
-            link.href = url;
-
-
-            const fileName =
+            const originalName =
                 currentItem?.url
                     ?.split("/")
                     .pop()
-                    ?.split("?")[0] ||
-                `image-${selectedMediaId}.jpg`;
+                    ?.split("?")[0];
 
+            const extension =
+                originalName?.match(/\.(jpg|jpeg|png|webp|gif)$/i)?.[0] ||
+                ".jpg";
 
-            link.download =
-                fileName;
+            const fileName =
+                `reel-image-${selectedMediaId}${extension}`;
 
+            const downloadUrl =
+                `${getApiOrigin()}/api/download/image/${selectedMediaId}`;
 
-            document.body.appendChild(
-                link
+            await saveDownloadedFile(
+                downloadUrl,
+                fileName,
+                "image"
             );
 
-
-            link.click();
-
-
-            link.remove();
-
-
-            window.URL.revokeObjectURL(
-                url
+            notify(
+                "Download complete",
+                "Image saved to your device gallery."
             );
 
-
-            toast.success(
-                "Image downloaded successfully."
-            );
-
-            setOpen(false);
-
+            setOpen?.(false);
         } catch (error) {
+            console.error("IMAGE DOWNLOAD ERROR:", error);
 
-            console.error(
-                "IMAGE DOWNLOAD ERROR:",
-                error
+            notify(
+                "Download failed",
+                error.message || "Failed to download image."
             );
-
-
-            toast.error(
-                "Failed to download image."
-            );
-
-
         } finally {
-
             setLoading("");
         }
     };
 
-
+    // ----------------------------------------------------
+    // SAVE TO AL-ISLAMI LIBRARY
+    // ----------------------------------------------------
 
     const handleSaveToLibrary = async () => {
         if (!postId) {
-            toast.error(
-                "Reel not found."
-            );
-
+            notify("Error", "Reel not found.");
             return;
         }
 
         try {
-
             setLoading("save");
 
             await api.post(
                 `/api/post/${postId}/save-to-library`
             );
 
-            toast.success(
-                "Saved to your library."
+            notify(
+                "Saved",
+                "Reel saved to your Al-Islami library."
             );
 
-            setOpen(false);
-
+            setOpen?.(false);
         } catch (error) {
+            console.error("SAVE TO LIBRARY ERROR:", error);
 
-            console.error(error);
-
-            toast.error(
+            notify(
+                "Error",
+                error.response?.data?.message ||
                 "Failed to save to library."
             );
-
         } finally {
-
             setLoading("");
         }
     };
 
+    // ----------------------------------------------------
+    // COPY TEXT
+    // ----------------------------------------------------
 
     const handleCopyText = async () => {
-
         try {
-
             setLoading("copy");
 
             let text = "";
 
-
-            if (
-                currentItem?.type ===
-                "content"
-            ) {
-
+            if (currentItem?.type === "content") {
                 text =
                     currentItem?.content ||
                     post?.content ||
                     "";
-
-            }
-
-            /*
-             * MEDIA DESCRIPTION
-             */
-
-            else if (
-                currentItem?.description
-            ) {
-
+            } else if (currentItem?.description) {
                 text =
-                    typeof currentItem.description ===
-                    "string"
+                    typeof currentItem.description === "string"
                         ? currentItem.description
-                        : currentItem.description
-                              ?.content || "";
-
-            }
-
-            /*
-             * POST CONTENT
-             */
-
-            else if (
-                post?.content
-            ) {
-
+                        : currentItem.description?.content || "";
+            } else if (post?.content) {
                 text = post.content;
-
             }
-
-            /*
-             * NOTHING TO COPY
-             */
 
             if (!text.trim()) {
-
-                toast.info(
+                notify(
+                    "Nothing to copy",
                     "There is no text to copy."
                 );
-
                 return;
             }
 
-            await navigator.clipboard.writeText(
-                text
-            );
+            await Clipboard.setStringAsync(text);
 
             setCopied(true);
 
-            toast.success(
+            notify(
+                "Copied",
                 "Text copied successfully."
             );
 
-            /*
-             * Close only after successful copy
-             */
-
-            setOpen(false);
-
-            setTimeout(() => {
-                setCopied(false);
-            }, 1500);
-
+            setOpen?.(false);
         } catch (error) {
+            console.error("COPY ERROR:", error);
 
-            console.error(
-                "COPY ERROR:",
-                error
-            );
-
-            toast.error(
+            notify(
+                "Error",
                 "Failed to copy text."
             );
-
         } finally {
-
             setLoading("");
         }
     };
 
-    
-    
+    // ----------------------------------------------------
+    // DELETE REEL / MEDIA / CONTENT
+    // ----------------------------------------------------
+
     const handleDeleteReel = async () => {
-
-    if (!postId) {
-        toast.error("Reel not found.");
-        return;
-    }
-
-    if (!isOwner) {
-        toast.error(
-            "You can only delete your own reel."
-        );
-        return;
-    }
-
-    try {
-
-        setLoading("delete");
-
-
-        if (
-            currentItem &&
-            currentItem.type !== "content" &&
-            currentItem.mediaId
-        ) {
-
-            await api.delete(
-                `/api/reels/${postId}/media/${currentItem.mediaId}`
-            );
-
-            toast.success(
-                "Media deleted successfully."
-            );
-
-          
-
-            onReelDeleted?.({
-                postId,
-                mediaId: currentItem.mediaId,
-            });
-
-        }
-
-
-        else if (
-            currentItem?.type === "content"
-        ) {
-
-            await api.delete(
-                `/api/reels/${postId}/content`
-            );
-
-            toast.success(
-                "Content deleted successfully."
-            );
-
-            onReelDeleted?.({
-                postId,
-                content: true,
-            });
-
-        }
-
-        else {
-
-            await api.delete(
-                `/api/reels/${postId}`
-            );
-
-            toast.success(
-                "Reel deleted successfully."
-            );
-
-            onReelDeleted?.({
-                postId,
-                deletedReel: true,
-            });
-        }
-
-        setOpen(false);
-
-        setMessageOpenShare?.(false);
-        setOpenReport?.(false);
-
-    } catch (error) {
-
-        console.error(
-            "DELETE REEL ERROR:",
-            error.response?.data || error
-        );
-
-        toast.error(
-            error.response?.data?.message ||
-            "Failed to delete reel."
-        );
-
-    } finally {
-
-        setLoading("");
-    }
-};
-   
-   
-       const shareToChat = async (chatId) => {
-
-            if (!selectedPostId) {
-                throw new Error("No reel selected.");
-            }
-
-            if (!currentItem) {
-                throw new Error("No reel content selected.");
-            }
-
-            let type;
-            let message = null;
-
-            if (currentItem.type === "content") {
-
-                type = "text";
-
-                message =
-                    currentItem.content?.trim() || null;
-
-                if (!message) {
-                    throw new Error(
-                        "This reel has no text content."
-                    );
-                }
-            }
-
-            else if (currentItem.type === "image") {
-
-                type = "image";
-
-                message = null;
-
-                if (!selectedMediaId) {
-                    throw new Error(
-                        "No image media selected."
-                    );
-                }
-            }
-
-            else if (currentItem.type === "video") {
-
-                type = "video";
-
-                message = null;
-
-                if (!selectedMediaId) {
-                    throw new Error(
-                        "No video media selected."
-                    );
-                }
-            }
-
-            else {
-
-                throw new Error(
-                    "Unsupported reel type."
-                );
-            }
-
-            const payload = {
-                type,
-
-                message,
-
-                post_id: Number(
-                    selectedPostId
-                ),
-
-                post_media_id:
-                    selectedMediaId
-                        ? Number(selectedMediaId)
-                        : null,
-            };
-
-            console.log(
-                "SHARING REEL:",
-                payload
-            );
-
-            await api.post(
-                `/api/chats/${chatId}/share-reel`,
-                payload
-            );
-        };
-
-            const handleSendToChats = async () => {
-
-                    if (
-                        sending ||
-                        selectedChats.length === 0
-                    ) {
-                        return;
-                    }
-
-                    try {
-
-                        setSending(true);
-
-                        for (
-                            const chatId of selectedChats
-                        ) {
-
-                            await shareToChat(
-                                chatId
-                            );
-                        }
-
-                        toast.success(
-                            `Shared successfully to ${selectedChats.length} ${
-                                selectedChats.length === 1
-                                    ? "chat"
-                                    : "chats"
-                            }.`
-                        );
-
-                        setSelectedChats([]);
-
-                        setMessageOpenShare(false);
-
-                        setOpen(false);
-
-                    } catch (error) {
-
-                        console.error(
-                            "CHAT SHARE ERROR:",
-                            error
-                        );
-
-                        toast.error(
-                            error.response?.data?.message ||
-                            error.message ||
-                            "Unable to share to one or more chats."
-                        );
-
-                    } finally {
-
-                        setSending(false);
-                    }
-                };
-    const handleReport = () => {
-
         if (!postId) {
-
-            toast.error(
-                "Reel not found."
-            );
-
+            notify("Error", "Reel not found.");
             return;
         }
 
-       
-        setOpenReport(true);
+        if (!isOwner) {
+            notify(
+                "Permission denied",
+                "You can only delete your own reel."
+            );
+            return;
+        }
+
+        Alert.alert(
+            "Delete reel",
+            "Are you sure you want to delete this item?",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel",
+                },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: performDelete,
+                },
+            ]
+        );
     };
 
+    const performDelete = async () => {
+        try {
+            setLoading("delete");
+
+            if (
+                currentItem &&
+                currentItem.type !== "content" &&
+                currentItem.mediaId
+            ) {
+                await api.delete(
+                    `/api/reels/${postId}/media/${currentItem.mediaId}`
+                );
+
+                notify(
+                    "Deleted",
+                    "Media deleted successfully."
+                );
+
+                onReelDeleted?.({
+                    postId,
+                    mediaId: currentItem.mediaId,
+                });
+            } else if (currentItem?.type === "content") {
+                await api.delete(
+                    `/api/reels/${postId}/content`
+                );
+
+                notify(
+                    "Deleted",
+                    "Content deleted successfully."
+                );
+
+                onReelDeleted?.({
+                    postId,
+                    content: true,
+                });
+            } else {
+                await api.delete(
+                    `/api/reels/${postId}`
+                );
+
+                notify(
+                    "Deleted",
+                    "Reel deleted successfully."
+                );
+
+                onReelDeleted?.({
+                    postId,
+                    deletedReel: true,
+                });
+            }
+
+            setOpen?.(false);
+            setMessageOpenShare?.(false);
+            setOpenReport?.(false);
+        } catch (error) {
+            console.error(
+                "DELETE REEL ERROR:",
+                error.response?.data || error
+            );
+
+            notify(
+                "Delete failed",
+                error.response?.data?.message ||
+                "Failed to delete reel."
+            );
+        } finally {
+            setLoading("");
+        }
+    };
+
+    // ----------------------------------------------------
+    // SHARE REEL TO CHAT
+    // ----------------------------------------------------
+
+    const shareToChat = async (chatId) => {
+        if (!selectedPostId) {
+            throw new Error("No reel selected.");
+        }
+
+        if (!currentItem) {
+            throw new Error("No reel content selected.");
+        }
+
+        let type;
+        let message = null;
+
+        if (currentItem.type === "content") {
+            type = "text";
+            message = currentItem.content?.trim() || null;
+
+            if (!message) {
+                throw new Error(
+                    "This reel has no text content."
+                );
+            }
+        } else if (currentItem.type === "image") {
+            type = "image";
+
+            if (!selectedMediaId) {
+                throw new Error("No image media selected.");
+            }
+        } else if (currentItem.type === "video") {
+            type = "video";
+
+            if (!selectedMediaId) {
+                throw new Error("No video media selected.");
+            }
+        } else {
+            throw new Error("Unsupported reel type.");
+        }
+
+        const payload = {
+            type,
+            message,
+            post_id: Number(selectedPostId),
+            post_media_id: selectedMediaId
+                ? Number(selectedMediaId)
+                : null,
+        };
+
+        await api.post(
+            `/api/chats/${chatId}/share-reel`,
+            payload
+        );
+    };
+
+    const handleSendToChats = async () => {
+        if (sending || selectedChats.length === 0) {
+            return;
+        }
+
+        try {
+            setSending(true);
+
+            for (const chatId of selectedChats) {
+                await shareToChat(chatId);
+            }
+
+            notify(
+                "Shared successfully",
+                `Reel shared to ${selectedChats.length} ${
+                    selectedChats.length === 1 ? "chat" : "chats"
+                }.`
+            );
+
+            setSelectedChats([]);
+            setMessageOpenShare?.(false);
+            setOpen?.(false);
+        } catch (error) {
+            console.error("CHAT SHARE ERROR:", error);
+
+            notify(
+                "Sharing failed",
+                error.response?.data?.message ||
+                error.message ||
+                "Unable to share to one or more chats."
+            );
+        } finally {
+            setSending(false);
+        }
+    };
+
+    // ----------------------------------------------------
+    // REPORT
+    // ----------------------------------------------------
+
+    const handleReport = () => {
+        if (!postId) {
+            notify("Error", "Reel not found.");
+            return;
+        }
+
+        setOpenReport?.(true);
+    };
+
+    // ----------------------------------------------------
+    // VIEW PROFILE
+    // ----------------------------------------------------
 
     const handleViewProfile = () => {
-
         const userId =
             post?.user_id ??
             post?.user?.id ??
-            currentItem?.user_id;
+            currentItem?.user_id ??
+            currentItem?.user?.id;
 
         if (!userId) {
+            notify("Error", "User profile not found.");
             return;
         }
 
-        window.location.href =
-            `/profile/${userId}`;
-
-            
-            setOpen(false);
+        setOpen?.(false);
+        onOpenProfile?.(userId);
     };
 
-    const copyableText =
-        currentItem?.type === "content"
-            ? currentItem?.content
-            : currentItem?.description?.content ||
-              post?.content ||
-              "";
+    // ----------------------------------------------------
+    // CHAT DISPLAY HELPERS
+    // ----------------------------------------------------
 
-    const hasCopyableText =
-        Boolean(
-            copyableText?.trim()
+    const getChatName = (chat) => {
+        const user =
+            chat.other_user ||
+            chat.teacher ||
+            chat.student;
+
+        if (!user) return "Unknown User";
+
+        const name = [
+            user.first_name,
+            user.last_name,
+        ].filter(Boolean).join(" ");
+
+        return name || user.name || "Unknown User";
+    };
+
+    const toggleChat = (chatId) => {
+        setSelectedChats((previous) =>
+            previous.includes(chatId)
+                ? previous.filter((id) => id !== chatId)
+                : [...previous, chatId]
         );
+    };
 
+    const closeShareModal = () => {
+        if (sending) return;
+        setMessageOpenShare?.(false);
+    };
+
+    const closeReportModal = () => {
+        setOpenReport?.(false);
+    };
+
+    const OptionItem = ({
+        icon,
+        label,
+        onPress,
+        disabled = false,
+        danger = false,
+    }) => (
+        <Pressable
+            onPress={onPress}
+            disabled={disabled}
+            className="flex-row items-center px-3 py-3.5 rounded-xl"
+            style={{
+                opacity: disabled ? 0.5 : 1,
+            }}
+        >
+            <Ionicons
+                name={icon}
+                size={21}
+                color={danger ? "#EF4444" : "#9CA3AF"}
+            />
+
+            <Text
+                className={`ml-3 text-sm font-medium ${
+                    danger
+                        ? "text-red-500"
+                        : "text-gray-900 dark:text-white"
+                }`}
+            >
+                {label}
+            </Text>
+        </Pressable>
+    );
 
     return (
-        <div
-            className="
-                inline-block
-                relative
-                z-[300]
-            "
-        >
+        <View className="relative">
 
-            {/* =========================================================
-                OPTION BUTTON
-            ========================================================= */}
-
-            <button
-                type="button"
-                onClick={() => {
-
-                    if (loading) {
-                        return;
-                    }
-
-                    setOpen(
-                        !open
-                    );
+            {/* OPTION BUTTON */}
+            <Pressable
+                onPress={() => {
+                    if (loading) return;
+                    setOpen?.(!open);
                 }}
-                className="
-                    w-10
-                    h-10
-                    rounded-full
-                    flex
-                    items-center
-                    justify-center
-                    transition
-                    relative
-                    z-[310]
-                "
+                disabled={Boolean(loading)}
+                className="w-10 h-10 rounded-full items-center justify-center"
             >
-
-                <MoreVertical
+                <Ionicons
+                    name="ellipsis-vertical"
                     size={22}
-                    strokeWidth={2}
+                    color="#9CA3AF"
                 />
+            </Pressable>
 
-            </button>
+            {/* OPTIONS MODAL */}
+            <Modal
+                visible={Boolean(open)}
+                transparent
+                animationType="slide"
+                statusBarTranslucent
+                onRequestClose={closeOptions}
+            >
+                <View className="flex-1 justify-end bg-black/70">
+                    <Pressable
+                        onPress={closeOptions}
+                        className="flex-1"
+                    />
 
+                    <View className="bg-white dark:bg-gray-900 rounded-t-3xl max-h-[75%] px-4 pt-5 pb-8">
+                        <View className="flex-row items-center justify-between mb-4">
+                            <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                Reel options
+                            </Text>
 
-            {/* =========================================================
-                OPTIONS MODAL
-            ========================================================= */}
-
-            {open && (
-
-                <div
-                    className="
-                        fixed
-                        inset-0
-                        z-[250]
-                        bg-black/70
-                        flex
-                        items-end
-                        justify-center
-                    "
-                >
-
-                    <div
-                        className="
-                            relative
-                            w-full
-                            sm:max-w-xl
-                            bg-[var(--bg-color)]
-                            text-[var(--text-color)]
-                            rounded-t-2xl
-                            p-4
-                            max-h-[75vh]
-                            overflow-y-auto
-                            scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-                        "
-                    >
-
-                        {/* CLOSE */}
-
-                        <button
-                            type="button"
-                            disabled={Boolean(
-                                loading
-                            )}
-                            onClick={
-                                closeOptions
-                            }
-                            className="
-                                absolute
-                                right-3
-                                top-3
-                                w-8
-                                h-8
-                                rounded-full
-                                flex
-                                items-center
-                                justify-center
-                                hover:bg-gray-500/20
-                                hover:text-white
-                            "
-                        >
-
-                            <X size={20} />
-
-                        </button>
-
-
-                        <div className="pt-6">
-
-                            {/* =================================================
-                                DOWNLOAD VIDEO
-                            ================================================= */}
-
-                            {(
-                                currentItem?.type ===
-                                    "video"
-                            ) && (
-
-                                <button
-                                    type="button"
-                                    disabled={
-                                        Boolean(
-                                            loading
-                                        )
-                                    }
-                                    onClick={
-                                        handleDownloadVideo
-                                    }
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        w-full
-                                        px-3
-                                        py-3
-                                        rounded-lg
-                                        hover:bg-gray-700
-                                        hover:text-white
-                                    "
-                                >
-
-                                    <Download
-                                        size={20}
-                                    />
-
-                                    <span>
-
-                                        {loading ===
-                                        "video"
-                                            ? "Downloading video..."
-                                            : "Download Video"}
-
-                                    </span>
-
-                                </button>
-                            )}
-
-                            {(
-                                currentItem?.type ===
-                                    "image" 
-                            ) && (
-
-                                <button
-                                    type="button"
-                                    disabled={
-                                        Boolean(
-                                            loading
-                                        )
-                                    }
-                                    onClick={
-                                        handleDownloadImage
-                                    }
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        w-full
-                                        px-3
-                                        py-3
-                                        rounded-lg
-                                        hover:bg-gray-700
-                                        hover:text-white
-                                    "
-                                >
-
-                                    <Download
-                                        size={20}
-                                    />
-
-                                    {loading ===
-                                        "image"
-                                            ? "Downloading Image..."
-                                            : "Download Image"}
-
-                                </button>
-                            )}
-
-
-                            <button
-                                type="button"
-                                disabled={
-                                    Boolean(
-                                        loading
-                                    )
-                                }
-                                onClick={
-                                    handleSaveToLibrary
-                                }
-                                className="
-                                    flex
-                                    items-center
-                                    gap-3
-                                    w-full
-                                    px-3
-                                    py-3
-                                    rounded-lg
-                                    hover:bg-gray-700
-                                    hover:text-white
-                                "
+                            <Pressable
+                                onPress={closeOptions}
+                                disabled={Boolean(loading)}
+                                className="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-800 items-center justify-center"
                             >
-
-                                <Save
-                                    size={20}
+                                <Ionicons
+                                    name="close"
+                                    size={21}
+                                    color="#9CA3AF"
                                 />
+                            </Pressable>
+                        </View>
 
-                                <span>
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                        >
+                            {isVideo && (
+                                <OptionItem
+                                    icon="download-outline"
+                                    label={
+                                        loading === "video"
+                                            ? "Downloading video..."
+                                            : "Download Video"
+                                    }
+                                    disabled={Boolean(loading)}
+                                    onPress={handleDownloadVideo}
+                                />
+                            )}
 
-                                    {loading ===
-                                    "save"
-                                        ? "Saving to Library"
-                                        : "Save to Library"}
+                            {isImage && (
+                                <OptionItem
+                                    icon="download-outline"
+                                    label={
+                                        loading === "image"
+                                            ? "Downloading image..."
+                                            : "Download Image"
+                                    }
+                                    disabled={Boolean(loading)}
+                                    onPress={handleDownloadImage}
+                                />
+                            )}
 
-                                </span>
-
-                            </button>
+                            <OptionItem
+                                icon="bookmark-outline"
+                                label={
+                                    loading === "save"
+                                        ? "Saving to Library..."
+                                        : "Save to Library"
+                                }
+                                disabled={Boolean(loading)}
+                                onPress={handleSaveToLibrary}
+                            />
 
                             {hasCopyableText && (
-
-                                <button
-                                    type="button"
-                                    disabled={
-                                        Boolean(
-                                            loading
-                                        )
-                                    }
-                                    onClick={
-                                        handleCopyText
-                                    }
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        w-full
-                                        px-3
-                                        py-3
-                                        rounded-lg
-                                        hover:bg-gray-700
-                                        hover:text-white
-                                    "
-                                >
-
-                                    <Copy
-                                        size={20}
-                                    />
-
-                                    <span>
-
-                                        {loading ===
-                                        "copy"
+                                <OptionItem
+                                    icon="copy-outline"
+                                    label={
+                                        loading === "copy"
                                             ? "Copying..."
                                             : copied
-                                            ? "Copied!"
-                                            : "Copy Text"}
-
-                                    </span>
-
-                                </button>
+                                                ? "Copied!"
+                                                : "Copy Text"
+                                    }
+                                    disabled={Boolean(loading)}
+                                    onPress={handleCopyText}
+                                />
                             )}
 
                             {isOwner && (
-
-                                <button
-                                    type="button"
-                                    disabled={
-                                        Boolean(
-                                            loading
-                                        )
-                                    }
-                                    onClick={
-                                        handleDeleteReel
-                                    }
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        w-full
-                                        px-3
-                                        py-3
-                                        rounded-lg
-                                        hover:bg-gray-700
-                                        hover:text-white
-                                    "
-                                >
-
-                                     <Trash
-                                        size={20}
-                                    />
-
-                                    <span>
-
-                                        {loading ===
-                                        "delete"
+                                <OptionItem
+                                    icon="trash-outline"
+                                    label={
+                                        loading === "delete"
                                             ? "Deleting..."
-                                            : "Delete"}
-
-                                    </span>
-
-                                </button>
+                                            : "Delete"
+                                    }
+                                    disabled={Boolean(loading)}
+                                    danger
+                                    onPress={handleDeleteReel}
+                                />
                             )}
 
-                             {!isOwner && (
-
-                                <button
-                                    type="button"
-                                    disabled={
-                                        Boolean(
-                                            loading
-                                        )
-                                    }
-                                    onClick={
-                                        handleReport
-                                    }
-                                    className="
-                                        flex
-                                        items-center
-                                        gap-3
-                                        w-full
-                                        px-3
-                                        py-3
-                                        rounded-lg
-                                        hover:bg-gray-700
-                                        hover:text-white
-                                    "
-                                >
-
-                                    <Flag
-                                        size={20}
-                                    />
-
-                                    <span>
-                                        Report
-                                    </span>
-
-                                </button>
+                            {!isOwner && (
+                                <OptionItem
+                                    icon="flag-outline"
+                                    label="Report"
+                                    disabled={Boolean(loading)}
+                                    onPress={handleReport}
+                                />
                             )}
 
-                           <button
-                                type="button"
-                                disabled={
-                                    Boolean(
-                                        loading
-                                    )
+                            <OptionItem
+                                icon="share-social-outline"
+                                label="Forward to"
+                                disabled={Boolean(loading)}
+                                onPress={() =>
+                                    setMessageOpenShare?.(true)
                                 }
-                                onClick={() =>
-                                        setMessageOpenShare(true)
-                                    }
-                                className="
-                                    flex
-                                    items-center
-                                    gap-3
-                                    w-full
-                                    px-3
-                                    py-3
-                                    rounded-lg
-                                    hover:bg-gray-700
-                                    hover:text-white
-                                "
-                            >
-
-                                <Share2
-                                    size={20}
-                                />
-
-                                <span>
-                                    Forward to
-                                </span>
-
-                            </button>
-
-
-                         {!isOwner && (
-                            <button
-                                type="button"
-                                disabled={
-                                    Boolean(
-                                        loading
-                                    )
-                                }
-                                onClick={() => {
-
-                                    setOpen(false);
-
-                                    handleViewProfile();
-
-                                }}
-                                className="
-                                    flex
-                                    items-center
-                                    gap-3
-                                    w-full
-                                    px-3
-                                    py-3
-                                    rounded-lg
-                                    hover:bg-gray-700
-                                    hover:text-white
-                                "
-                            >
-
-                                <User
-                                    size={20}
-                                />
-
-                                <span>
-                                    View Profile
-                                </span>
-
-                            </button>
-                         )}
-                        </div>
-
-                    </div>
-
-                </div>
-            )} 
-
-
-            {messageOpenShare && (
-
-                <div
-                    className="
-                        fixed
-                        inset-0
-                        z-[600]
-                        bg-black/70
-                        flex
-                        items-center
-                        justify-center
-                        p-4
-                    "
-                >
-
-                    <div
-                        className="
-                            bg-[var-(--bg-color)]
-                            bg-[var-(--bg-color)]
-                            rounded-xl
-                            p-5
-                            w-full
-                            max-w-md
-                            max-h-[80vh]
-                            overflow-y-auto
-                        "
-                    >
-
-                    <div className="flex flex-row justify-between items-center ">
-                        <h2 className="font-bold text-sm">
-                            Share to chat
-                        </h2>
-
-                        <button
-                            type="button"
-                            disabled={
-                                sending
-                            }
-                            onClick={() =>
-                                setMessageOpenShare(false)
-                            }
-                            className="
-                                w-8
-                                h-8
-                                rounded-full
-                                bg-gray-600
-                                flex justify-center items-center
-                                text-white
-                                disabled:opacity-40
-                            "
-                        >
-                            <X
-                                size={18}
                             />
-                        </button>
 
-                        </div>
+                            {!isOwner && (
+                                <OptionItem
+                                    icon="person-outline"
+                                    label="View Profile"
+                                    disabled={Boolean(loading)}
+                                    onPress={handleViewProfile}
+                                />
+                            )}
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
 
-                            <p className="text-sm my-2">
-                            {isContent &&
-                                "Sharing text content"}
+            {/* SHARE TO CHAT MODAL */}
+            <Modal
+                visible={Boolean(messageOpenShare)}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={closeShareModal}
+            >
+                <View className="flex-1 bg-black/70 justify-center px-4">
+                    <View className="bg-white dark:bg-gray-900 rounded-2xl p-5 max-h-[80%]">
 
-                            {isImage &&
-                                `Sharing image ${selectedMediaId}`}
+                        <View className="flex-row items-center justify-between mb-3">
+                            <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                                Share to chat
+                            </Text>
 
-                            {isVideo &&
-                                `Sharing video ${selectedMediaId}`}
+                            <Pressable
+                                onPress={closeShareModal}
+                                disabled={sending}
+                                className="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-700 items-center justify-center"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={20}
+                                    color="#9CA3AF"
+                                />
+                            </Pressable>
+                        </View>
 
-                            </p>
-                        {chats.map(
-                            (chat) => {
+                        <Text className="text-sm text-gray-500 dark:text-gray-400 mb-3">
+                            {isContent && "Sharing text content"}
+                            {isImage && `Sharing image ${selectedMediaId}`}
+                            {isVideo && `Sharing video ${selectedMediaId}`}
+                        </Text>
 
-                                const name =
-                                    chat.other_user
-                                        ? `${chat.other_user.first_name} ${chat.other_user.last_name}`
-                                        : chat.teacher
-                                        ? `${chat.teacher.first_name} ${chat.teacher.last_name}`
-                                        : chat.student
-                                        ? `${chat.student.first_name} ${chat.student.last_name}`
-                                        : "Unknown User";
+                        <ScrollView
+                            className="max-h-[400px]"
+                            showsVerticalScrollIndicator={false}
+                        >
+                            {chats.map((chat) => {
+                                const selected =
+                                    selectedChats.includes(chat.id);
 
                                 return (
-
-                                    <div
-                                        key={
-                                            chat.id
+                                    <Pressable
+                                        key={chat.id}
+                                        onPress={() =>
+                                            toggleChat(chat.id)
                                         }
-                                        className={`
-                                            flex
-                                            items-center
-                                            gap-2
-                                            p-2
-                                            my-1
-                                            rounded
-                                            cursor-pointer
-                                            ${
-                                                selectedChats.includes(
-                                                    chat.id
-                                                )
-                                                    ? "bg-blue-500 text-sm"
-                                                    : "hover:border border-blue-500 text-sm"
-                                            }
-                                        `}
-                                        onClick={() =>
-                                            setSelectedChats(
-                                                (prev) =>
-                                                    prev.includes(
-                                                        chat.id
-                                                    )
-                                                        ? prev.filter(
-                                                            (
-                                                                id
-                                                            ) =>
-                                                                id !==
-                                                                chat.id
-                                                        )
-                                                        : [
-                                                            ...prev,
-                                                            chat.id,
-                                                        ]
-                                            )
-                                        }
+                                        className={`flex-row items-center p-3 my-1 rounded-xl ${
+                                            selected
+                                                ? "bg-blue-600"
+                                                : "bg-gray-100 dark:bg-gray-800"
+                                        }`}
                                     >
-
-                                        <input
-                                            type="checkbox"
-                                            className="p-2 cursor-pointer"
-                                            checked={selectedChats.includes(
-                                                chat.id
-                                            )}
-                                            readOnly
+                                        <Ionicons
+                                            name={
+                                                selected
+                                                    ? "checkbox"
+                                                    : "square-outline"
+                                            }
+                                            size={22}
+                                            color={
+                                                selected
+                                                    ? "white"
+                                                    : "#9CA3AF"
+                                            }
                                         />
 
-                                        <span>
-                                            {name}
-                                        </span>
-
-                                    </div>
+                                        <Text
+                                            className={`ml-3 flex-1 text-sm font-medium ${
+                                                selected
+                                                    ? "text-white"
+                                                    : "text-gray-900 dark:text-white"
+                                            }`}
+                                        >
+                                            {getChatName(chat)}
+                                        </Text>
+                                    </Pressable>
                                 );
-                            }
-                        )}
+                            })}
 
+                            {chats.length === 0 && (
+                                <Text className="text-gray-500 text-center py-8">
+                                    No chats available.
+                                </Text>
+                            )}
+                        </ScrollView>
 
-                        <button
-                            type="button"
+                        <Pressable
+                            onPress={handleSendToChats}
                             disabled={
                                 sending ||
-                                !selectedChats.length
+                                selectedChats.length === 0
                             }
-                            onClick={
-                                handleSendToChats
-                            }
-                            className="
-                                mt-4
-                                w-full
-                                bg-blue-600
-                                text-white
-                                rounded
-                                py-2
-                                disabled:bg-gray-400
-                            "
+                            className={`mt-4 w-full py-3 rounded-xl items-center justify-center flex-row ${
+                                sending || selectedChats.length === 0
+                                    ? "bg-gray-400"
+                                    : "bg-blue-600"
+                            }`}
                         >
+                            {sending ? (
+                                <>
+                                    <ActivityIndicator
+                                        color="white"
+                                        size="small"
+                                    />
+                                    <Text className="text-white font-semibold ml-2">
+                                        Forwarding...
+                                    </Text>
+                                </>
+                            ) : (
+                                <Text className="text-white font-semibold">
+                                    Forward ({selectedChats.length})
+                                </Text>
+                            )}
+                        </Pressable>
 
-                            {sending
-                                ? 
-                                <p className='inline-flex gap-2 items-center'>
-                                    <Loader2 className="animate-spin" />
-                                Forwarding {selectedChats.length}</p> 
-                                : `Forward (${selectedChats.length})`}
-
-                        </button>
-
-
-                        <button
-                            type="button"
-                            disabled={
-                                sending
-                            }
-                            onClick={() =>
-                                setMessageOpenShare(
-                                    false
-                                )
-                            }
-                            className="
-                                mt-2
-                                w-full
-                                bg-gray-800
-                                rounded
-                                py-2
-                            "
+                        <Pressable
+                            onPress={closeShareModal}
+                            disabled={sending}
+                            className="mt-2 w-full py-3 rounded-xl bg-gray-200 dark:bg-gray-800 items-center"
                         >
-                            Cancel
-                        </button>
+                            <Text className="text-gray-800 dark:text-white font-semibold">
+                                Cancel
+                            </Text>
+                        </Pressable>
+                    </View>
+                </View>
+            </Modal>
 
-                    </div>
-
-                </div>
-            )}
-            {openReport && (
-
-                <div
-                    className="
-                        fixed
-                        inset-0
-                        z-[700]
-                        bg-black/70
-                    "
-                >
-
+            {/* REPORT MODAL */}
+            <Modal
+                visible={Boolean(openReport)}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={closeReportModal}
+            >
+                <View className="flex-1 bg-black/70 justify-center">
                     <PostReportModal
                         post={post}
-                        onClose={() => {
-
-                            setOpenReport(
-                                false
-                            );
-
-                        }}
+                        onClose={closeReportModal}
                     />
-
-                </div>
-            )}
-
-        </div>
+                </View>
+            </Modal>
+        </View>
     );
 }
