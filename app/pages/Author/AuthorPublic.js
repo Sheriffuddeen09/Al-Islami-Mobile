@@ -1,69 +1,83 @@
+
+import React from "react";
+import {
+    View,
+    ScrollView,
+} from "react-native";
+
 import SidebarLeft from "../homepageComponent/SideBarLeft";
 import SidebarRight from "../homepageComponent/SidebarRight";
 import AuthorPublicPage from "./AuthorPublicPage";
 
-export default function AuthorPublic({handleMessageOpen, jobProfile, setJobProfile, fetchJobProfile, show, setShow,
-  showSuccessModal, setShowSuccessModal, showAdvertisement, setShowAdvertisement, showJobCreate, setShowJobCreate,
-  handleVideoClick, videoCount, currentUser, setMessages, setActiveChat, togglePopup, handlePostCreated
+export default function AuthorPublic({
+    handleMessageOpen,
+    jobProfile,
+    setJobProfile,
+    fetchJobProfile,
+    show,
+    setShow,
+    showSuccessModal,
+    setShowSuccessModal,
+    showAdvertisement,
+    setShowAdvertisement,
+    showJobCreate,
+    setShowJobCreate,
+    handleVideoClick,
+    videoCount,
+    currentUser,
+    setMessages,
+    setActiveChat,
+    togglePopup,
+    handlePostCreated,
 }) {
+    return (
+        <View className="flex-1 bg-gray-50 dark:bg-gray-950">
+            <View className="flex-1 flex-row w-full">
 
+                {/* LEFT SIDEBAR */}
+                <SidebarLeft
+                    jobProfile={jobProfile}
+                    setJobProfile={setJobProfile}
+                    fetchJobProfile={fetchJobProfile}
+                    handlePostCreated={handlePostCreated}
+                    show={show}
+                    setShow={setShow}
+                    showSuccessModal={showSuccessModal}
+                    setShowSuccessModal={setShowSuccessModal}
+                    showAdvertisement={showAdvertisement}
+                    setShowAdvertisement={setShowAdvertisement}
+                    showJobCreate={showJobCreate}
+                    setShowJobCreate={setShowJobCreate}
+                    handleVideoClick={handleVideoClick}
+                    videoCount={videoCount}
+                />
 
-  const largeScreen = (
-    <div className="block md:hidden lg:block">
-        <div className="flex flex-col lg:flex-row  items-ce justify-center  mx-auto min-h-screen bg-[var(--bg-color)] 
-        text-[var(--text-color)]">
+                {/* MAIN CONTENT */}
+                <View className="flex-1 min-w-0">
+                    <ScrollView
+                        className="flex-1"
+                        contentContainerStyle={{
+                            padding: 12,
+                            paddingTop: 16,
+                            paddingBottom: 40,
+                        }}
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        <AuthorPublicPage
+                            currentUser={currentUser}
+                            setMessages={setMessages}
+                            togglePopup={togglePopup}
+                            setActiveChat={setActiveChat}
+                            handleMessageOpen={handleMessageOpen}
+                        />
+                    </ScrollView>
+                </View>
 
-        <SidebarLeft
-            jobProfile={jobProfile}
-            setJobProfile={setJobProfile}
-            fetchJobProfile={fetchJobProfile}
-            handlePostCreated={handlePostCreated}
-            show={show}
-            setShow={setShow}
-            showSuccessModal={showSuccessModal} 
-            setShowSuccessModal={setShowSuccessModal}
-            showAdvertisement={showAdvertisement} setShowAdvertisement={setShowAdvertisement}
-            showJobCreate={showJobCreate} setShowJobCreate={setShowJobCreate}
-            handleVideoClick={handleVideoClick}
-          videoCount={videoCount}
+                {/* RIGHT SIDEBAR */}
+                <SidebarRight />
 
-          />
-    
-    <div className="flex-1 transition-all mx-auto p-4 mt-20 gap-3 flex flex-col">
-     <AuthorPublicPage currentUser={currentUser}
-     setMessages={setMessages} togglePopup={togglePopup} setActiveChat={setActiveChat}
-     handleMessageOpen={handleMessageOpen} />
-      </div>
-     
-      
-      <SidebarRight />
-    </div>
-    </div>
-  );
-
-  const ipadScreen = (
-          <div className="md:block lg:hidden hidden">
-        <div className="flex flex-col lg:flex-row  items-start  mx-auto min-h-screen bg-[var(--bg-color)] 
-        text-[var(--text-color)]">
-        
-       
-     <SidebarRight />
-
-
-      <div className="flex-1 transition-all p-4 mt-20 gap-3 relative right-4 flex flex-col items-end">
-      <AuthorPublicPage currentUser={currentUser}
-      setMessages={setMessages} togglePopup={togglePopup} setActiveChat={setActiveChat}
-      handleMessageOpen={handleMessageOpen} />
-      </div>
-      
-    </div>
-    </div>
-  );
-
-  return (
-    <div>
-      {largeScreen}
-      {ipadScreen}  
-    </div>
-  )
+            </View>
+        </View>
+    );
 }

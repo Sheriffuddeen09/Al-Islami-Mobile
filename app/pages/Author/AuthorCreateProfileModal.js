@@ -1,20 +1,23 @@
+
 import React, { useEffect, useState } from "react";
-import api from "../../Api/axios";
-import toast from "react-hot-toast";
 import {
-    X,
-    UserRound,
-    ImagePlus,
-    BookOpen,
-    ShoppingBag,
-    Plus,
-    Trash2,
-    Loader2,
-    Save,
-    Send,
-    ExternalLink,
-    Wallet,
-} from "lucide-react";
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    ScrollView,
+    Modal,
+    Image,
+    ActivityIndicator,
+    Alert,
+    Linking,
+    KeyboardAvoidingView,
+    Platform,
+} from "react-native";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
+
+import api from "../../Api/axios";
 
 const STORAGE_URL = "http://127.0.0.1:8000/storage";
 
@@ -25,6 +28,30 @@ const initialForm = {
     website: "",
     specialization: "",
 };
+
+const sections = [
+    {
+        id: "story",
+        label: "Create Story",
+        icon: "book-open-variant",
+    },
+    {
+        id: "profile",
+        label: "Edit Profile",
+        icon: "account-outline",
+    },
+    {
+        id: "purchase",
+        label: "Purchase Content",
+        icon: "shopping-outline",
+    },
+];
+
+const currencies = [
+    { label: "USD ($)", value: "$" },
+    { label: "NGN (₦)", value: "₦" },
+    { label: "EUR (€)", value: "€" },
+];
 
 export default function AuthorCreateProfileModal({
     profile,
@@ -41,13 +68,12 @@ export default function AuthorCreateProfileModal({
     const [publishingStory, setPublishingStory] = useState(false);
 
     const [savingProfile, setSavingProfile] = useState(false);
-    
 
     const [purchaseForm, setPurchaseForm] = useState({
         title: "",
         amount: "",
         description: "",
-        currency: ""
+        currency: "",
     });
 
     const [savingPurchase, setSavingPurchase] = useState(false);
@@ -55,7 +81,7 @@ export default function AuthorCreateProfileModal({
     const [loadingPurchases, setLoadingPurchases] = useState(true);
     const [deletingId, setDeletingId] = useState(null);
     const [visibility, setVisibility] = useState("public");
-    
+
     useEffect(() => {
         if (profile) {
             setForm({
@@ -71,10 +97,21 @@ export default function AuthorCreateProfileModal({
                     `${STORAGE_URL}/${profile.cover_image}`
                 );
             }
+        } else {
+            setForm(initialForm);
+            setCoverPreview("");
         }
 
         loadPurchaseContents();
     }, [profile]);
+
+    const showError = (message) => {
+        Alert.alert("Al-Islami", message);
+    };
+
+    const showSuccess = (message) => {
+        Alert.alert("Success", message);
+    };
 
     const loadPurchaseContents = async () => {
         setLoadingPurchases(true);
@@ -86,9 +123,12 @@ export default function AuthorCreateProfileModal({
 
             setPurchaseContents(data.contents || []);
         } catch (error) {
-            console.error("Purchase content loading error:", error);
+            console.error(
+                "Purchase content loading error:",
+                error
+            );
 
-            toast.error(
+            showError(
                 error.response?.data?.message ||
                 "Unable to load purchase content."
             );
@@ -97,52 +137,90 @@ export default function AuthorCreateProfileModal({
         }
     };
 
-
-    const updateForm = (e) => {
-        const { name, value } = e.target;
-
+    const updateForm = (name, value) => {
         setForm((previous) => ({
             ...previous,
             [name]: value,
         }));
     };
 
-    const updatePurchaseForm = (e) => {
-        const { name, value } = e.target;
-
+    const updatePurchaseForm = (name, value) => {
         setPurchaseForm((previous) => ({
             ...previous,
             [name]: value,
         }));
     };
 
-    const handleCoverChange = (e) => {
-        const file = e.target.files?.[0];
+    // Select author cover image.
+    const handleCoverChange = async () => {
+        try {
+            const permission =
+                await ImagePicker.requestMediaLibraryPermissionsAsync();
 
-        if (!file) return;
+            if (!permission.granted) {
+                showError(
+                    "Please allow photo library access to select a cover image."
+                );
+                return;
+            }
 
-        if (!file.type.startsWith("image/")) {
-            toast.error("Please select a valid image.");
-            return;
+            const result = await ImagePicker.launchImageLibraryAsync({
+                mediaTypes: ["images"],
+                allowsEditing: true,
+                aspect: [16, 9],
+                quality: 0.85,
+            });
+
+            if (result.canceled || !result.assets?.length) {
+                return;
+            }
+
+            const image = result.assets[0];
+
+            if (
+                image.fileSize &&
+                image.fileSize > 5 * 1024 * 1024
+            ) {
+                showError("Cover image must not exceed 5MB.");
+                return;
+            }
+
+            const extension =
+                image.fileName?.split(".").pop()?.toLowerCase() ||
+                image.uri.split(".").pop()?.split("?")[0]?.toLowerCase();
+
+            const mimeTypes = {
+                jpg: "image/jpeg",
+                jpeg: "image/jpeg",
+                png: "image/png",
+                webp: "image/webp",
+            };
+
+            const mimeType =
+                image.mimeType || mimeTypes[extension];
+
+            if (!mimeType || !mimeType.startsWith("image/")) {
+                showError("Please select a valid image.");
+                return;
+            }
+
+            setCoverImage({
+                uri: image.uri,
+                name: image.fileName || `author-cover.${extension || "jpg"}`,
+                type: mimeType,
+            });
+
+            setCoverPreview(image.uri);
+        } catch (error) {
+            console.error("Cover image selection error:", error);
+            showError("Unable to select cover image.");
         }
-
-        if (file.size > 5 * 1024 * 1024) {
-            toast.error("Cover image must not exceed 5MB.");
-            return;
-        }
-
-        setCoverImage(file);
-
-        const preview = URL.createObjectURL(file);
-        setCoverPreview(preview);
     };
 
     // Publish story through the existing normal post system.
-    const handlePublishStory = async (e) => {
-        e.preventDefault();
-
+    const handlePublishStory = async () => {
         if (!story.trim()) {
-            toast.error("Write something before publishing.");
+            showError("Write something before publishing.");
             return;
         }
 
@@ -151,11 +229,12 @@ export default function AuthorCreateProfileModal({
         try {
             await api.post("/api/posts", {
                 content: story.trim(),
-                visibility: visibility,
+                visibility,
                 post_type: "post",
             });
 
-            toast.success("Your story has been published.");
+            showSuccess("Your story has been published.");
+
             setStory("");
             setActiveSection("profile");
         } catch (error) {
@@ -164,7 +243,7 @@ export default function AuthorCreateProfileModal({
                 error.response?.data || error
             );
 
-            toast.error(
+            showError(
                 error.response?.data?.message ||
                 "Unable to publish your story."
             );
@@ -174,11 +253,14 @@ export default function AuthorCreateProfileModal({
     };
 
     // Create or update author profile.
-    const handleSaveProfile = async (e) => {
-        e.preventDefault();
-
-        if (!form.username.trim() || !form.display_name.trim()) {
-            toast.error("Username and display name are required.");
+    const handleSaveProfile = async () => {
+        if (
+            !form.username.trim() ||
+            !form.display_name.trim()
+        ) {
+            showError(
+                "Username and display name are required."
+            );
             return;
         }
 
@@ -205,8 +287,9 @@ export default function AuthorCreateProfileModal({
                 }
             );
 
-            toast.success(
-                response.data.message || "Profile saved successfully."
+            showSuccess(
+                response.data.message ||
+                "Profile saved successfully."
             );
 
             onSaved?.(response.data.profile);
@@ -219,11 +302,13 @@ export default function AuthorCreateProfileModal({
             const errors = error.response?.data?.errors;
 
             if (errors) {
-                Object.values(errors)
+                const messages = Object.values(errors)
                     .flat()
-                    .forEach((message) => toast.error(message));
+                    .join("\n");
+
+                showError(messages);
             } else {
-                toast.error(
+                showError(
                     error.response?.data?.message ||
                     "Unable to save author profile."
                 );
@@ -234,21 +319,31 @@ export default function AuthorCreateProfileModal({
     };
 
     // Create purchase content.
-    const handleCreatePurchase = async (e) => {
-        e.preventDefault();
-
+    const handleCreatePurchase = async () => {
         if (
             !purchaseForm.title.trim() ||
             !purchaseForm.description.trim() ||
             !purchaseForm.amount ||
             !purchaseForm.currency
         ) {
-            toast.error("Complete all purchase content fields.");
+            showError(
+                "Complete all purchase content fields."
+            );
             return;
         }
 
-        if (Number(purchaseForm.amount) <= 0) {
-            toast.error("Enter a valid purchase amount.");
+        if (
+            !Number.isFinite(Number(purchaseForm.amount)) ||
+            Number(purchaseForm.amount) <= 0
+        ) {
+            showError("Enter a valid purchase amount.");
+            return;
+        }
+
+        if (!profile) {
+            showError(
+                "Save your author profile before creating purchase content."
+            );
             return;
         }
 
@@ -277,8 +372,9 @@ export default function AuthorCreateProfileModal({
                 currency: "",
             });
 
-            toast.success(
-                data.message || "Purchase content created successfully."
+            showSuccess(
+                data.message ||
+                "Purchase content created successfully."
             );
         } catch (error) {
             console.error(
@@ -286,7 +382,7 @@ export default function AuthorCreateProfileModal({
                 error.response?.data || error
             );
 
-            toast.error(
+            showError(
                 error.response?.data?.message ||
                 "Unable to create purchase content."
             );
@@ -296,13 +392,25 @@ export default function AuthorCreateProfileModal({
     };
 
     // Delete purchase content.
-    const handleDeletePurchase = async (id) => {
-        const confirmed = window.confirm(
-            "Are you sure you want to delete this purchase content?"
+    const handleDeletePurchase = (id) => {
+        Alert.alert(
+            "Delete Purchase Content",
+            "Are you sure you want to delete this purchase content?",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel",
+                },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: () => confirmDeletePurchase(id),
+                },
+            ]
         );
+    };
 
-        if (!confirmed) return;
-
+    const confirmDeletePurchase = async (id) => {
         setDeletingId(id);
 
         try {
@@ -314,7 +422,7 @@ export default function AuthorCreateProfileModal({
                 previous.filter((item) => item.id !== id)
             );
 
-            toast.success(
+            showSuccess(
                 data.message || "Purchase content deleted."
             );
         } catch (error) {
@@ -323,7 +431,7 @@ export default function AuthorCreateProfileModal({
                 error.response?.data || error
             );
 
-            toast.error(
+            showError(
                 error.response?.data?.message ||
                 "Unable to delete purchase content."
             );
@@ -332,551 +440,727 @@ export default function AuthorCreateProfileModal({
         }
     };
 
-    const sections = [
-        {
-            id: "story",
-            label: "Create Story",
-            icon: BookOpen,
-        },
-        {
-            id: "profile",
-            label: profile ? "Edit Profile" : "Create Profile",
-            icon: UserRound,
-        },
-        {
-            id: "purchase",
-            label: "Purchase Content",
-            icon: ShoppingBag,
-        },
-    ];
+    const openPublicPage = () => {
+        if (!profile?.username) return;
 
-    return (
-        <div
-            className="fixed inset-0 z-[99999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-            onMouseDown={(e) => {
-                if (e.target === e.currentTarget) onClose();
-            }}
-        >
-            <div className="w-full max-w-3xl max-h-[95vh] flex flex-col bg-white 
-            dark:bg-gray-950 text-gray-900 dark:text-white rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden">
+        Linking.openURL(
+            `https://your-domain.com/authors/${profile.username}`
+        ).catch(() => {
+            showError("Unable to open your public author page.");
+        });
+    };
 
-                {/* HEADER */}
-                <div className="flex items-center justify-between gap-3 p-4 sm:p-6 border-b border-gray-200 dark:border-gray-800">
-                    <div className="min-w-0">
-                        <h2 className="text-lg sm:text-xl font-bold">
-                            {profile
-                                ? "Manage Author Profile"
-                                : "Create Author Profile"}
-                        </h2>
+    const renderSectionIcon = (icon, color = "#16a34a", size = 22) => (
+        <MaterialCommunityIcons
+            name={icon}
+            size={size}
+            color={color}
+        />
+    );
 
-                        <p className="text-xs sm:text-sm  mt-1">
-                            Manage your stories, profile and paid content.
-                        </p>
-                    </div>
+    const renderInput = ({
+        label,
+        name,
+        value,
+        placeholder,
+        multiline = false,
+        maxLength,
+        keyboardType = "default",
+        autoCapitalize = "sentences",
+    }) => (
+        <View className="mb-5">
+            <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                {label}
+            </Text>
 
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="shrink-0 w-10 h-10 rounded-xl flex items-center justify-center hover:bg-gray-100 dark:hover:bg-gray-800"
+            <TextInput
+                value={value}
+                onChangeText={(text) => updateForm(name, text)}
+                placeholder={placeholder}
+                placeholderTextColor="#9ca3af"
+                multiline={multiline}
+                maxLength={maxLength}
+                keyboardType={keyboardType}
+                autoCapitalize={autoCapitalize}
+                textAlignVertical={multiline ? "top" : "center"}
+                className={`w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 py-3 text-sm text-gray-900 dark:text-white ${
+                    multiline ? "min-h-[120px]" : "min-h-[48px]"
+                }`}
+            />
+        </View>
+    );
+
+    const renderStorySection = () => (
+        <View>
+            <View className="mb-5">
+                <View className="flex-row items-center gap-2">
+                    {renderSectionIcon("book-open-variant")}
+                    <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                        Create Story or Write-up
+                    </Text>
+                </View>
+
+                <Text className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                    Share your knowledge with your audience.
+                    Your story will be published as a normal post.
+                </Text>
+            </View>
+
+            <View className="border border-gray-200 dark:border-gray-700 rounded-2xl overflow-hidden">
+                <View className="flex-row items-center gap-3 p-4 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+                    <View className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 items-center justify-center">
+                        <Ionicons
+                            name="person-outline"
+                            size={21}
+                            color="#15803d"
+                        />
+                    </View>
+
+                    <View className="flex-1">
+                        <Text className="font-semibold text-sm text-gray-900 dark:text-white">
+                            {profile?.display_name || "Your Author Name"}
+                        </Text>
+
+                        <Text className="text-xs text-gray-500 dark:text-gray-400">
+                            Author write-up
+                        </Text>
+                    </View>
+                </View>
+
+                <TextInput
+                    value={story}
+                    onChangeText={setStory}
+                    multiline
+                    maxLength={10000}
+                    textAlignVertical="top"
+                    placeholder="Write your story, knowledge or message here..."
+                    placeholderTextColor="#9ca3af"
+                    className="min-h-[220px] p-4 bg-white dark:bg-gray-950 text-sm leading-6 text-gray-900 dark:text-white"
+                />
+
+                <View className="flex-row items-center justify-between gap-3 px-4 py-3 border-t border-gray-200 dark:border-gray-700">
+                    <Text className="text-xs text-gray-400">
+                        {story.length.toLocaleString()}/10,000
+                    </Text>
+
+                    <TouchableOpacity
+                        onPress={handlePublishStory}
+                        disabled={publishingStory || !story.trim()}
+                        className={`flex-row items-center gap-2 px-4 py-3 rounded-xl ${
+                            publishingStory || !story.trim()
+                                ? "bg-green-400"
+                                : "bg-green-600"
+                        }`}
                     >
-                        <X size={21} />
-                    </button>
-                </div>
+                        {publishingStory ? (
+                            <ActivityIndicator color="#fff" size="small" />
+                        ) : (
+                            <Ionicons
+                                name="send"
+                                size={17}
+                                color="#fff"
+                            />
+                        )}
 
-                {/* NAVIGATION */}
-                <div className="px-3 sm:px-5 pt-4">
-                    <div className="grid grid-cols-3 gap-2 bg-gray-100 dark:bg-gray-900 p-1.5 rounded-xl">
-                        {sections.map((section) => {
-                            const Icon = section.icon;
-                            const active = activeSection === section.id;
+                        <Text className="text-white text-sm font-semibold">
+                            {publishingStory
+                                ? "Publishing..."
+                                : "Publish Story"}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
+
+            <View className="mt-5">
+                <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-3">
+                    Post Visibility
+                </Text>
+
+                <View className="flex-row gap-3">
+                    {["public", "friends"].map((item) => (
+                        <TouchableOpacity
+                            key={item}
+                            onPress={() => setVisibility(item)}
+                            className={`flex-1 flex-row items-center justify-center gap-2 p-3 rounded-xl border ${
+                                visibility === item
+                                    ? "bg-green-50 dark:bg-green-900/20 border-green-500"
+                                    : "border-gray-200 dark:border-gray-700"
+                            }`}
+                        >
+                            <Ionicons
+                                name={
+                                    item === "public"
+                                        ? "globe-outline"
+                                        : "people-outline"
+                                }
+                                size={17}
+                                color={
+                                    visibility === item
+                                        ? "#16a34a"
+                                        : "#9ca3af"
+                                }
+                            />
+
+                            <Text
+                                className={`text-sm font-semibold capitalize ${
+                                    visibility === item
+                                        ? "text-green-700 dark:text-green-400"
+                                        : "text-gray-600 dark:text-gray-300"
+                                }`}
+                            >
+                                {item}
+                            </Text>
+                        </TouchableOpacity>
+                    ))}
+                </View>
+            </View>
+        </View>
+    );
+
+    const renderProfileSection = () => (
+        <View>
+            <View className="mb-5">
+                <View className="flex-row items-center gap-2">
+                    {renderSectionIcon("account-outline")}
+                    <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                        {profile
+                            ? "Edit Your Profile"
+                            : "Create Your Profile"}
+                    </Text>
+                </View>
+
+                <Text className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                    These details will appear on your public author page.
+                </Text>
+            </View>
+
+            {/* COVER IMAGE */}
+            <View className="mb-6">
+                <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                    Author Cover Book
+                </Text>
+
+                <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={handleCoverChange}
+                    className="h-48 rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700 overflow-hidden bg-gray-50 dark:bg-gray-900 items-center justify-center"
+                >
+                    {coverPreview ? (
+                        <Image
+                            source={{ uri: coverPreview }}
+                            className="w-full h-full"
+                            resizeMode="cover"
+                        />
+                    ) : (
+                        <View className="items-center">
+                            <Ionicons
+                                name="image-outline"
+                                size={35}
+                                color="#9ca3af"
+                            />
+
+                            <Text className="text-sm font-medium text-gray-500 mt-2">
+                                Choose cover image
+                            </Text>
+
+                            <Text className="text-xs text-gray-400 mt-1">
+                                JPG, PNG or WEBP · Max 5MB
+                            </Text>
+                        </View>
+                    )}
+                </TouchableOpacity>
+
+                {coverPreview ? (
+                    <TouchableOpacity
+                        onPress={handleCoverChange}
+                        className="mt-2 flex-row items-center justify-center gap-2"
+                    >
+                        <Ionicons
+                            name="camera-outline"
+                            size={16}
+                            color="#16a34a"
+                        />
+                        <Text className="text-sm text-green-600 font-semibold">
+                            Change cover image
+                        </Text>
+                    </TouchableOpacity>
+                ) : null}
+            </View>
+
+            {renderInput({
+                label: "Username",
+                name: "username",
+                value: form.username,
+                placeholder: "e.g. islamicwriter",
+                autoCapitalize: "none",
+            })}
+
+            <Text className="text-xs text-gray-400 -mt-3 mb-5">
+                Used in your public profile URL.
+            </Text>
+
+            {renderInput({
+                label: "Display Name",
+                name: "display_name",
+                value: form.display_name,
+                placeholder: "Your author name",
+            })}
+
+            {renderInput({
+                label: "Specialization",
+                name: "specialization",
+                value: form.specialization,
+                placeholder: "e.g. Islamic Studies, History, Education",
+            })}
+
+            {renderInput({
+                label: "Biography",
+                name: "bio",
+                value: form.bio,
+                placeholder: "Tell readers about yourself...",
+                multiline: true,
+                maxLength: 2000,
+            })}
+
+            <Text className="text-xs text-gray-400 text-right -mt-3 mb-5">
+                {form.bio.length}/2000
+            </Text>
+
+            {renderInput({
+                label: "Website",
+                name: "website",
+                value: form.website,
+                placeholder: "https://example.com",
+                keyboardType: "url",
+                autoCapitalize: "none",
+            })}
+
+            <TouchableOpacity
+                onPress={handleSaveProfile}
+                disabled={savingProfile}
+                className={`w-full flex-row items-center justify-center gap-2 rounded-xl p-4 ${
+                    savingProfile ? "bg-green-400" : "bg-green-600"
+                }`}
+            >
+                {savingProfile ? (
+                    <ActivityIndicator color="#fff" size="small" />
+                ) : (
+                    <Ionicons
+                        name="save-outline"
+                        size={19}
+                        color="#fff"
+                    />
+                )}
+
+                <Text className="text-white font-semibold">
+                    {savingProfile
+                        ? "Saving Profile..."
+                        : "Save Author Profile"}
+                </Text>
+            </TouchableOpacity>
+        </View>
+    );
+
+    const renderPurchaseSection = () => (
+        <View>
+            <View className="mb-5">
+                <View className="flex-row items-center gap-2">
+                    {renderSectionIcon("shopping-outline", "#d97706")}
+                    <Text className="font-bold text-lg text-gray-900 dark:text-white">
+                        Create Purchase Content
+                    </Text>
+                </View>
+
+                <Text className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+                    Add content that readers can purchase from your public author page.
+                </Text>
+            </View>
+
+            {!profile && (
+                <View className="mb-5 p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20">
+                    <Text className="text-sm text-amber-800 dark:text-amber-300">
+                        Save your author profile before creating purchase content.
+                    </Text>
+                </View>
+            )}
+
+            <View className="border border-gray-200 dark:border-gray-800 rounded-2xl p-4 mb-8">
+                <View className="mb-5">
+                    <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                        Content Title
+                    </Text>
+
+                    <TextInput
+                        value={purchaseForm.title}
+                        onChangeText={(value) =>
+                            updatePurchaseForm("title", value)
+                        }
+                        placeholder="e.g. Complete Islamic Studies Guide"
+                        placeholderTextColor="#9ca3af"
+                        maxLength={200}
+                        className="rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm text-gray-900 dark:text-white"
+                    />
+                </View>
+
+                {/* CURRENCY */}
+                <View className="mb-5">
+                    <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                        Currency
+                    </Text>
+
+                    <View className="flex-row gap-2">
+                        {currencies.map((currency) => {
+                            const selected =
+                                purchaseForm.currency === currency.value;
 
                             return (
-                                <button
-                                    key={section.id}
-                                    type="button"
-                                    onClick={() => setActiveSection(section.id)}
-                                    className={`
-                                        flex flex-col sm:flex-row items-center justify-center gap-1.5
-                                        px-2 py-3 rounded-lg text-[11px] sm:text-sm font-semibold
-                                        transition
-                                        ${active
-                                            ? "bg-white dark:bg-gray-800 text-green-700 dark:text-green-400 shadow-sm"
-                                            : " hover:text-gray-900 dark:hover:text-white"
-                                        }
-                                    `}
+                                <TouchableOpacity
+                                    key={currency.value}
+                                    onPress={() =>
+                                        updatePurchaseForm(
+                                            "currency",
+                                            currency.value
+                                        )
+                                    }
+                                    className={`flex-1 items-center p-3 rounded-xl border ${
+                                        selected
+                                            ? "border-green-500 bg-green-50 dark:bg-green-900/20"
+                                            : "border-gray-200 dark:border-gray-700"
+                                    }`}
                                 >
-                                    <Icon size={17} />
-                                    <span className="text-center">
-                                        {section.label}
-                                    </span>
-                                </button>
+                                    <Text
+                                        className={`text-sm font-semibold ${
+                                            selected
+                                                ? "text-green-700 dark:text-green-400"
+                                                : "text-gray-600 dark:text-gray-300"
+                                        }`}
+                                    >
+                                        {currency.label}
+                                    </Text>
+                                </TouchableOpacity>
                             );
                         })}
-                    </div>
-                </div>
+                    </View>
+                </View>
 
-                {/* BODY */}
-                <div className="flex-1 overflow-y-auto overflow-y-auto
-  scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin p-3 sm:p-6">
+                {/* AMOUNT */}
+                <View className="mb-5">
+                    <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                        Purchase Amount
+                    </Text>
 
-                    {/* CREATE STORY */}
-                    {activeSection === "story" && (
-                        <div>
-                            <div className="mb-2">
-                                <div className="flex items-center gap-2">
-                                    <BookOpen className="text-green-600" />
-                                    <h3 className="font-bold text-lg">
-                                        Create Story or Write-up
-                                    </h3>
-                                </div>
+                    <View className="flex-row items-center border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 rounded-xl px-3">
+                        <MaterialCommunityIcons
+                            name="wallet-outline"
+                            size={19}
+                            color="#9ca3af"
+                        />
 
-                                <p className="text-sm  mt-2">
-                                    Share your knowledge with your audience.
-                                    Your story will be published as a normal post.
-                                </p>
-                            </div>
+                        <TextInput
+                            value={purchaseForm.amount}
+                            onChangeText={(value) =>
+                                updatePurchaseForm("amount", value)
+                            }
+                            keyboardType="decimal-pad"
+                            placeholder="5000"
+                            placeholderTextColor="#9ca3af"
+                            className="flex-1 p-3 text-sm text-gray-900 dark:text-white"
+                        />
+                    </View>
+                </View>
 
-                            <form onSubmit={handlePublishStory}>
-                                <div className="border border-gray-200 dark:border-gray-700 rounded-2xl overflow-hidden">
-                                    <div className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-                                        <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                                            <UserRound className="text-green-700 dark:text-green-400" />
-                                        </div>
+                {/* DESCRIPTION */}
+                <View className="mb-5">
+                    <Text className="text-sm font-semibold text-gray-800 dark:text-gray-200 mb-2">
+                        Short Description
+                    </Text>
 
-                                        <div>
-                                            <p className="font-semibold text-sm">
-                                                {profile?.display_name || "Your Author Name"}
-                                            </p>
+                    <TextInput
+                        value={purchaseForm.description}
+                        onChangeText={(value) =>
+                            updatePurchaseForm("description", value)
+                        }
+                        multiline
+                        maxLength={1000}
+                        textAlignVertical="top"
+                        placeholder="Briefly explain what buyers will receive..."
+                        placeholderTextColor="#9ca3af"
+                        className="min-h-[100px] rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm text-gray-900 dark:text-white"
+                    />
+                </View>
 
-                                            <p className="text-xs ">
-                                                Author write-up
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <textarea
-                                        value={story}
-                                        onChange={(e) => setStory(e.target.value)}
-                                        rows={9}
-                                        maxLength={10000}
-                                        placeholder="Write your story, knowledge or message here..."
-                                        className="w-full no-scrollbar resize-y min-h-[180px] p-4 outline-none bg-white dark:bg-gray-950 text-sm leading-7 placeholder:text-gray-400"
-                                    />
-
-                                    <div className="flex items-center justify-between gap-3 px-4 py-3 border-t border-gray-200 dark:border-gray-700">
-                                        <span className="text-xs text-gray-400">
-                                            {story.length}/10,000 characters
-                                        </span>
-
-                                        <button
-                                            type="submit"
-                                            disabled={publishingStory || !story.trim()}
-                                            className="inline-flex items-center gap-2 px-5 py-2.5 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl text-sm font-semibold"
-                                        >
-                                            {publishingStory ? (
-                                                <Loader2 size={17} className="animate-spin" />
-                                            ) : (
-                                                <Send size={17} />
-                                            )}
-
-                                            {publishingStory
-                                                ? "Publishing..."
-                                                : "Publish Story"}
-                                        </button>
-                                    </div>
-                                </div>
-                            </form>
-                        </div>
-                    )}
-
-                    {/* PROFILE FORM */}
-                    {activeSection === "profile" && (
-                        <div>
-                            <div className="mb-5">
-                                <div className="flex items-center gap-2">
-                                    <UserRound className="text-green-600" />
-                                    <h3 className="font-bold text-lg">
-                                        {profile ? "Edit Your Profile" : "Create Your Profile"}
-                                    </h3>
-                                </div>
-
-                                <p className="text-sm  mt-2">
-                                    These details will appear on your public author page.
-                                </p>
-                            </div>
-
-                            <form
-                                onSubmit={handleSaveProfile}
-                                className="space-y-5"
-                            >
-                                {/* COVER IMAGE */}
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Author Cover Book
-                                    </label>
-
-                                    <label className="block cursor-pointer">
-                                        <div className="h-40 sm:h-52 rounded-2xl border-2 border-dashed border-gray-300 dark:border-gray-700 overflow-hidden bg-gray-50 dark:bg-gray-900 flex items-center justify-center">
-                                            {coverPreview ? (
-                                                <img
-                                                    src={coverPreview}
-                                                    alt="Author cover"
-                                                    className="w-full h-full object-cover"
-                                                />
-                                            ) : (
-                                                <div className="text-center text-gray-400">
-                                                    <ImagePlus size={30} className="mx-auto mb-2" />
-                                                    <p className="text-sm font-medium">
-                                                        Choose cover image
-                                                    </p>
-                                                    <p className="text-xs mt-1">
-                                                        JPG, PNG or WEBP · Max 5MB
-                                                    </p>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        <input
-                                            type="file"
-                                            accept="image/jpeg,image/png,image/webp"
-                                            onChange={handleCoverChange}
-                                            className="hidden"
-                                        />
-                                    </label>
-                                </div>
-
-                                <div className="grid sm:grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block text-sm font-semibold mb-2">
-                                            Username
-                                        </label>
-
-                                        <input
-                                            name="username"
-                                            value={form.username}
-                                            onChange={updateForm}
-                                            placeholder="e.g. islamicwriter"
-                                            required
-                                            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                        />
-
-                                        <p className="text-xs text-gray-400 mt-1">
-                                            Used in your public profile URL.
-                                        </p>
-                                    </div>
-
-                                    <div>
-                                        <label className="block text-sm font-semibold mb-2">
-                                            Display Name
-                                        </label>
-
-                                        <input
-                                            name="display_name"
-                                            value={form.display_name}
-                                            onChange={updateForm}
-                                            placeholder="Your author name"
-                                            required
-                                            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Specialization
-                                    </label>
-
-                                    <input
-                                        name="specialization"
-                                        value={form.specialization}
-                                        onChange={updateForm}
-                                        placeholder="e.g. Islamic Studies, History, Education"
-                                        className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Biography
-                                    </label>
-
-                                    <textarea
-                                        name="bio"
-                                        value={form.bio}
-                                        onChange={updateForm}
-                                        rows={5}
-                                        maxLength={2000}
-                                        placeholder="Tell readers about yourself..."
-                                        className="w-full resize-y no-scrollbar rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    />
-
-                                    <p className="text-xs text-gray-400 mt-1 text-right">
-                                        {form.bio.length}/2000
-                                    </p>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Website
-                                    </label>
-
-                                    <input
-                                        type="url"
-                                        name="website"
-                                        value={form.website}
-                                        onChange={updateForm}
-                                        placeholder="https://example.com"
-                                        className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    />
-                                </div>
-
-                                <button
-                                    type="submit"
-                                    disabled={savingProfile}
-                                    className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl p-3.5 font-semibold"
-                                >
-                                    {savingProfile ? (
-                                        <Loader2 size={18} className="animate-spin" />
-                                    ) : (
-                                        <Save size={18} />
-                                    )}
-
-                                    {savingProfile
-                                        ? "Saving Profile..."
-                                        : "Save Author Profile"}
-                                </button>
-  
-                            </form>
-                        </div>
-                    )}
-
-                    {/* PURCHASE CONTENT */}
-                    {activeSection === "purchase" && (
-                        <div>
-                            <div className="mb-5">
-                                <div className="flex items-center gap-2">
-                                    <ShoppingBag className="text-amber-600" />
-                                    <h3 className="font-bold text-lg">
-                                        Create Purchase Content
-                                    </h3>
-                                </div>
-
-                                <p className="text-sm  mt-2">
-                                    Add content that readers can purchase from your public author page.
-                                </p>
-                            </div>
-
-                            {!profile && (
-                                <div className="mb-5 p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-300 text-sm">
-                                    Save your author profile before creating purchase content.
-                                </div>
-                            )}
-
-                            <form
-                                onSubmit={handleCreatePurchase}
-                                className="space-y-4 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 sm:p-5"
-                            >
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Content Title
-                                    </label>
-
-                                    <input
-                                        name="title"
-                                        value={purchaseForm.title}
-                                        onChange={updatePurchaseForm}
-                                        placeholder="e.g. Complete Islamic Studies Guide"
-                                        maxLength={200}
-                                        required
-                                        className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    />
-                                </div>
-
-                                 <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Currency
-                                    </label>
-
-                                    <select
-                                        name="currency"
-                                        value={purchaseForm.currency}
-                                        onChange={updatePurchaseForm}
-                                        required
-                                        className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    >
-                                        <option value="">Currency</option>
-                                        <option value="$">USD ($)</option>
-                                        <option value="₦">NGN (₦)</option>
-                                        <option value="€">EUR (€)</option>
-                                        </select>
-                                </div>
- 
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Purchase Amount  
-                                    </label>
-
-                                    <div className="relative">
-                                        <input
-                                            type="number"
-                                            name="amount"
-                                            value={purchaseForm.amount}
-                                            onChange={updatePurchaseForm}
-                                            min="0.01"
-                                            step="0.01"
-                                            placeholder="5000"
-                                            required
-                                            className="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 pl-9 text-sm outline-none focus:border-green-500"
-                                        />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="block text-sm font-semibold mb-2">
-                                        Short Description
-                                    </label>
-
-                                    <textarea
-                                        name="description"
-                                        value={purchaseForm.description}
-                                        onChange={updatePurchaseForm}
-                                        rows={3}
-                                        maxLength={1000}
-                                        placeholder="Briefly explain what buyers will receive..."
-                                        required
-                                        className="w-full resize-y rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-3 text-sm outline-none focus:border-green-500"
-                                    />
-                                </div>
-
-                                <button
-                                    type="submit"
-                                    disabled={savingPurchase || !profile}
-                                    className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white rounded-xl p-3.5 font-semibold"
-                                >
-                                    {savingPurchase ? (
-                                        <Loader2 size={18} className="animate-spin" />
-                                    ) : (
-                                        <Plus size={18} />
-                                    )}
-
-                                    {savingPurchase
-                                        ? "Creating..."
-                                        : "Create Purchase Content"}
-                                </button>
-                            </form>
-
-                            {/* EXISTING PURCHASE CONTENT */}
-                            <div className="mt-8">
-                                <div className="flex items-center justify-between gap-3 mb-4">
-                                    <div>
-                                        <h4 className="font-bold">
-                                            Your Purchase Content
-                                        </h4>
-
-                                        <p className="text-xs  mt-1">
-                                            Manage content listed on your author page.
-                                        </p>
-                                    </div>
-
-                                    <span className="text-xs font-semibold bg-gray-100 dark:bg-gray-800 px-3 py-1.5 rounded-full">
-                                        {purchaseContents.length} items
-                                    </span>
-                                </div>
-
-                                {loadingPurchases ? (
-                                    <div className="py-8 flex justify-center">
-                                        <Loader2 className="animate-spin text-green-600" />
-                                    </div>
-                                ) : purchaseContents.length === 0 ? (
-                                    <div className="text-center py-10 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700">
-                                        <ShoppingBag
-                                            size={32}
-                                            className="mx-auto text-gray-400"
-                                        />
-
-                                        <p className="font-semibold mt-3">
-                                            No purchase content yet
-                                        </p>
-
-                                        <p className="text-xs  mt-1">
-                                            Your created content will appear here.
-                                        </p>
-                                    </div>
-                                ) : (
-                                    <div className="space-y-3">
-                                        {purchaseContents.map((item) => (
-                                            <div
-                                                key={item.id}
-                                                className="flex items-start gap-3 p-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900"
-                                            >
-                                                <div className="w-10 h-10 shrink-0 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-                                                    <Wallet className="text-amber-700 dark:text-amber-400" />
-                                                </div>
-
-                                                <div className="flex-1 min-w-0">
-                                                    <h5 className="font-semibold text-sm break-words">
-                                                        {item.title}
-                                                    </h5>
-
-                                                    <p className="text-green-700 dark:text-green-400 font-bold text-sm mt-1">
-                                                        {item.currency}{Number(item.amount).toLocaleString("en-NG")}
-                                                    </p>
-
-                                                    <p className="text-xs  mt-2 whitespace-pre-wrap break-words">
-                                                        {item.description}
-                                                    </p>
-                                                </div>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDeletePurchase(item.id)}
-                                                    disabled={deletingId === item.id}
-                                                    title="Delete purchase content"
-                                                    className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 disabled:opacity-50"
-                                                >
-                                                    {deletingId === item.id ? (
-                                                        <Loader2 size={17} className="animate-spin" />
-                                                    ) : (
-                                                        <Trash2 size={17} />
-                                                    )}
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                        
-                {/* FOOTER */}
-                <div className="border-t border-gray-200 dark:border-gray-800 p-3 sm:px-6 flex justify-between items-center gap-3">
-                    {profile?.username ? (
-                        <a
-                            href={`/authors/${profile.username}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-2 text-sm text-green-700 dark:text-green-400 font-semibold hover:underline"
-                        >
-                            <ExternalLink size={15} />
-                            Public page
-                        </a>
+                <TouchableOpacity
+                    onPress={handleCreatePurchase}
+                    disabled={savingPurchase || !profile}
+                    className={`w-full flex-row items-center justify-center gap-2 rounded-xl p-4 ${
+                        savingPurchase || !profile
+                            ? "bg-green-400"
+                            : "bg-green-600"
+                    }`}
+                >
+                    {savingPurchase ? (
+                        <ActivityIndicator color="#fff" size="small" />
                     ) : (
-                        <span className="text-xs text-gray-400">
-                            Create your profile to get a public page.
-                        </span>
+                        <Ionicons
+                            name="add-circle-outline"
+                            size={20}
+                            color="#fff"
+                        />
                     )}
 
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-5 py-2.5 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm font-semibold"
+                    <Text className="text-white font-semibold">
+                        {savingPurchase
+                            ? "Creating..."
+                            : "Create Purchase Content"}
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+            {/* EXISTING PURCHASE CONTENT */}
+            <View className="mb-4">
+                <View className="flex-row items-center justify-between gap-3 mb-4">
+                    <View className="flex-1">
+                        <Text className="font-bold text-gray-900 dark:text-white">
+                            Your Purchase Content
+                        </Text>
+
+                        <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            Manage content listed on your author page.
+                        </Text>
+                    </View>
+
+                    <View className="bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-full">
+                        <Text className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                            {purchaseContents.length} items
+                        </Text>
+                    </View>
+                </View>
+
+                {loadingPurchases ? (
+                    <View className="py-10 items-center">
+                        <ActivityIndicator
+                            size="large"
+                            color="#16a34a"
+                        />
+                    </View>
+                ) : purchaseContents.length === 0 ? (
+                    <View className="items-center py-10 rounded-2xl border border-dashed border-gray-300 dark:border-gray-700">
+                        <Ionicons
+                            name="bag-outline"
+                            size={35}
+                            color="#9ca3af"
+                        />
+
+                        <Text className="font-semibold text-gray-800 dark:text-gray-200 mt-3">
+                            No purchase content yet
+                        </Text>
+
+                        <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            Your created content will appear here.
+                        </Text>
+                    </View>
+                ) : (
+                    <View className="gap-3">
+                        {purchaseContents.map((item) => (
+                            <View
+                                key={item.id}
+                                className="flex-row items-start gap-3 p-4 rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900"
+                            >
+                                <View className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 items-center justify-center">
+                                    <MaterialCommunityIcons
+                                        name="wallet-outline"
+                                        size={21}
+                                        color="#b45309"
+                                    />
+                                </View>
+
+                                <View className="flex-1 min-w-0">
+                                    <Text className="font-semibold text-sm text-gray-900 dark:text-white">
+                                        {item.title}
+                                    </Text>
+
+                                    <Text className="text-green-700 dark:text-green-400 font-bold text-sm mt-1">
+                                        {item.currency}
+                                        {Number(item.amount).toLocaleString("en-NG")}
+                                    </Text>
+
+                                    <Text className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                                        {item.description}
+                                    </Text>
+                                </View>
+
+                                <TouchableOpacity
+                                    onPress={() =>
+                                        handleDeletePurchase(item.id)
+                                    }
+                                    disabled={deletingId === item.id}
+                                    className="w-9 h-9 items-center justify-center rounded-lg bg-red-50 dark:bg-red-900/20"
+                                >
+                                    {deletingId === item.id ? (
+                                        <ActivityIndicator
+                                            size="small"
+                                            color="#dc2626"
+                                        />
+                                    ) : (
+                                        <Ionicons
+                                            name="trash-outline"
+                                            size={18}
+                                            color="#dc2626"
+                                        />
+                                    )}
+                                </TouchableOpacity>
+                            </View>
+                        ))}
+                    </View>
+                )}
+            </View>
+        </View>
+    );
+
+    return (
+        <Modal
+            visible={true}
+            transparent
+            animationType="slide"
+            statusBarTranslucent
+            onRequestClose={onClose}
+        >
+            <KeyboardAvoidingView
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
+                className="flex-1 bg-black/60 justify-center px-2 py-4"
+            >
+                <View className="w-full max-w-3xl max-h-[95%] self-center bg-white dark:bg-gray-950 rounded-3xl overflow-hidden">
+                    {/* HEADER */}
+                    <View className="flex-row items-center justify-between gap-3 p-4 border-b border-gray-200 dark:border-gray-800">
+                        <View className="flex-1">
+                            <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                                {profile
+                                    ? "Manage Author Profile"
+                                    : "Create Author Profile"}
+                            </Text>
+
+                            <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                                Manage your stories, profile and paid content.
+                            </Text>
+                        </View>
+
+                        <TouchableOpacity
+                            onPress={onClose}
+                            className="w-10 h-10 rounded-xl items-center justify-center bg-gray-100 dark:bg-gray-800"
+                        >
+                            <Ionicons
+                                name="close"
+                                size={23}
+                                color="#9ca3af"
+                            />
+                        </TouchableOpacity>
+                    </View>
+
+                    {/* NAVIGATION */}
+                    <View className="px-3 pt-4">
+                        <View className="flex-row gap-2 bg-gray-100 dark:bg-gray-900 p-1.5 rounded-xl">
+                            {sections.map((section) => {
+                                const active =
+                                    activeSection === section.id;
+
+                                const label =
+                                    section.id === "profile"
+                                        ? profile
+                                            ? "Edit Profile"
+                                            : "Create Profile"
+                                        : section.label;
+
+                                return (
+                                    <TouchableOpacity
+                                        key={section.id}
+                                        onPress={() =>
+                                            setActiveSection(section.id)
+                                        }
+                                        className={`flex-1 items-center justify-center gap-1 px-1 py-3 rounded-lg ${
+                                            active
+                                                ? "bg-white dark:bg-gray-800"
+                                                : ""
+                                        }`}
+                                    >
+                                        <MaterialCommunityIcons
+                                            name={section.icon}
+                                            size={19}
+                                            color={
+                                                active
+                                                    ? "#15803d"
+                                                    : "#9ca3af"
+                                            }
+                                        />
+
+                                        <Text
+                                            className={`text-center text-[10px] font-semibold ${
+                                                active
+                                                    ? "text-green-700 dark:text-green-400"
+                                                    : "text-gray-500 dark:text-gray-400"
+                                            }`}
+                                        >
+                                            {label}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    </View>
+
+                    {/* BODY */}
+                    <ScrollView
+                        className="flex-1"
+                        contentContainerStyle={{
+                            padding: 16,
+                            paddingBottom: 25,
+                        }}
+                        keyboardShouldPersistTaps="handled"
+                        showsVerticalScrollIndicator={false}
                     >
-                        Close
-                    </button>
-                </div>
-            </div>
-        </div>
+                        {activeSection === "story" &&
+                            renderStorySection()}
+
+                        {activeSection === "profile" &&
+                            renderProfileSection()}
+
+                        {activeSection === "purchase" &&
+                            renderPurchaseSection()}
+                    </ScrollView>
+
+                    {/* FOOTER */}
+                    <View className="border-t border-gray-200 dark:border-gray-800 p-3 flex-row justify-between items-center gap-3">
+                        {profile?.username ? (
+                            <TouchableOpacity
+                                onPress={openPublicPage}
+                                className="flex-row items-center gap-2 flex-1"
+                            >
+                                <Ionicons
+                                    name="open-outline"
+                                    size={17}
+                                    color="#15803d"
+                                />
+
+                                <Text className="text-sm text-green-700 dark:text-green-400 font-semibold">
+                                    Public page
+                                </Text>
+                            </TouchableOpacity>
+                        ) : (
+                            <Text className="text-xs text-gray-400 flex-1">
+                                Create your profile to get a public page.
+                            </Text>
+                        )}
+
+                        <TouchableOpacity
+                            onPress={onClose}
+                            className="px-5 py-3 rounded-xl bg-gray-100 dark:bg-gray-800"
+                        >
+                            <Text className="text-sm font-semibold text-gray-800 dark:text-white">
+                                Close
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </KeyboardAvoidingView>
+        </Modal>
     );
 }

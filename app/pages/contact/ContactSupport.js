@@ -1,661 +1,770 @@
+
+import React, { useState } from "react";
+
 import {
-    Mail,
-    MessageCircle,
-    Phone,
-    HelpCircle,
-     ShieldCheck, BadgeAlert, Scale, HeartHandshake,
-    Loader2,
-} from "lucide-react";
-import { useState } from "react";
-import { toast } from "react-toastify";
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    TextInput,
+    Modal,
+    ActivityIndicator,
+    Alert,
+    Linking,
+    KeyboardAvoidingView,
+    Platform,
+    StatusBar,
+} from "react-native";
+
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
 import Accordion from "./Accordion";
 
-
-
 export default function ContactSupport() {
-    
-const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [showSupportModal, setShowSupportModal] = useState(false);
 
-const [showSupportModal,setShowSupportModal]=useState(false);
+    const [formData, setFormData] = useState({
+        fullName: "",
+        email: "",
+        issue: "",
+        message: "",
+    });
 
-const [formData,setFormData]=useState({
-    fullName:"",
-    email:"",
-    issue:"",
-    message:"",
-});
+    const openSupportModal = (issue = "") => {
+        setFormData((prev) => ({
+            ...prev,
+            issue,
+        }));
 
+        setShowSupportModal(true);
+    };
 
-const openSupportModal=(issue="")=>{
+    const closeSupportModal = () => {
+        if (loading) return;
+        setShowSupportModal(false);
+    };
 
-    setFormData((prev)=>({
-        ...prev,
-        issue
-    }));
+    const handleChange = (name, value) => {
+        setFormData((prev) => ({
+            ...prev,
+            [name]: value,
+        }));
+    };
 
-    setShowSupportModal(true);
-
-};
-
-
-const closeSupportModal=()=>{
-
-    setShowSupportModal(false);
-
-};
-
-
-const handleChange = (e) => {
-    setFormData((prev) => ({
-        ...prev,
-        [e.target.name]: e.target.value,
-    }));
-};
-
-
-const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    setLoading(true);
-
-    try {
-
-        const response = await api.post(
-            "/api/support/contact",
-            formData
-        );
-
-        toast.success(response.data.message);
-
-        setFormData({
-            fullName: "",
-            email: "",
-            issue: "",
-            message: "",
-        });
-
-        // Close modal
-        closeSupportModal();
-    } catch (error) {
-
-        if (error.response?.data?.errors) {
-
-            Object.values(
-                error.response.data.errors
-            ).forEach((err) => {
-
-                toast.error(err[0]);
-
-            });
-
-        } else {
-
-            toast.error(
-                error.response?.data?.message ||
-                "Unable to submit your request."
+    const handleSubmit = async () => {
+        if (
+            !formData.fullName.trim() ||
+            !formData.email.trim() ||
+            !formData.issue.trim() ||
+            !formData.message.trim()
+        ) {
+            Alert.alert(
+                "Incomplete Information",
+                "Please complete all fields before submitting."
             );
-
+            return;
         }
 
-    } finally {
+        setLoading(true);
 
-        setLoading(false);
+        try {
+            const response = await api.post(
+                "/api/support/contact",
+                formData
+            );
 
-    }
-};
+            setFormData({
+                fullName: "",
+                email: "",
+                issue: "",
+                message: "",
+            });
 
+            setShowSupportModal(false);
+
+            Alert.alert(
+                "Request Submitted",
+                response.data.message || "Your support request has been submitted successfully."
+            );
+        } catch (error) {
+            const validationErrors = error.response?.data?.errors;
+
+            if (validationErrors) {
+                const firstError = Object.values(validationErrors)
+                    .flat()
+                    .find(Boolean);
+
+                Alert.alert(
+                    "Validation Error",
+                    firstError || "Please check your submitted information."
+                );
+            } else {
+                Alert.alert(
+                    "Submission Failed",
+                    error.response?.data?.message ||
+                    "Unable to submit your request. Please try again."
+                );
+            }
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const openWhatsApp = async () => {
+        const url = "https://wa.link/cjgjw0";
+
+        try {
+            await Linking.openURL(url);
+        } catch {
+            Alert.alert(
+                "Unable to Open WhatsApp",
+                "Please try again or install WhatsApp on your device."
+            );
+        }
+    };
+
+    const openPhone = async () => {
+        try {
+            await Linking.openURL("tel:+23409150965341");
+        } catch {
+            Alert.alert("Unable to Make Call", "Please try again.");
+        }
+    };
+
+    const supportIssues = [
+        "Login - Internal Server Error",
+        "Login - Network Error",
+        "Login - Incorrect Email or Password",
+        "Registration - Email Already Exists",
+        "Registration - Phone Number Already Exists",
+        "Forgot Password Issues",
+        "Reset Password Issues",
+        "Advertisement Approval Issues",
+        "Job Creator Profile Approval",
+        "Job Finder Profile Approval",
+        "Report a Bug",
+        "Other Support Issues",
+    ];
+
+    const SupportCard = ({
+        icon,
+        iconFamily = "ionicons",
+        color,
+        title,
+        description,
+        subtitle,
+        onPress,
+    }) => (
+        <TouchableOpacity
+            onPress={onPress}
+            activeOpacity={0.75}
+            className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm mb-4"
+        >
+            <View className="mb-4">
+                {iconFamily === "material" ? (
+                    <MaterialCommunityIcons
+                        name={icon}
+                        size={38}
+                        color={color}
+                    />
+                ) : (
+                    <Ionicons
+                        name={icon}
+                        size={38}
+                        color={color}
+                    />
+                )}
+            </View>
+
+            <Text className="text-xl font-bold text-gray-900 mb-2">
+                {title}
+            </Text>
+
+            <Text className="text-sm text-gray-600 leading-5">
+                {description}
+            </Text>
+
+            {subtitle ? (
+                <Text className="text-xs text-gray-500 mt-3 leading-5">
+                    {subtitle}
+                </Text>
+            ) : null}
+        </TouchableOpacity>
+    );
+
+    const PolicyBullet = ({ children, color = "#059669" }) => (
+        <View className="flex-row items-start mb-3">
+            <Ionicons
+                name="checkmark-circle"
+                size={17}
+                color={color}
+                style={{ marginTop: 2, marginRight: 9 }}
+            />
+
+            <Text className="flex-1 text-sm text-gray-700 leading-6">
+                {children}
+            </Text>
+        </View>
+    );
+
+    const PolicyCard = ({
+        title,
+        icon,
+        color,
+        children,
+    }) => (
+        <View className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 mb-4">
+            <View className="flex-row items-center mb-4">
+                <Ionicons
+                    name={icon}
+                    size={27}
+                    color={color}
+                />
+
+                <Text className="font-bold text-lg text-gray-900 ml-3">
+                    {title}
+                </Text>
+            </View>
+
+            {children}
+        </View>
+    );
 
     return (
-        <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] p-4 md:p-8">
-            <div className="max-w-7xl mx-auto">
-                {/* Heading */}
-                
+        <View className="flex-1 bg-gray-50">
+            <StatusBar
+                barStyle="dark-content"
+                backgroundColor="#f9fafb"
+            />
+
+            <ScrollView
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                    paddingHorizontal: 16,
+                    paddingTop: 20,
+                    paddingBottom: 40,
+                }}
+            >
+                {/* Commitment Section */}
+
+                <View className="mb-8 mt-8 rounded-3xl overflow-hidden border border-emerald-200 bg-white">
+
+                    <View className="p-5 border-b border-emerald-200">
+
+                        <View className="flex-row items-center mb-4">
+
+                            <View className="p-4 rounded-2xl bg-emerald-600 mr-4">
+                                <Ionicons
+                                    name="shield-checkmark"
+                                    size={35}
+                                    color="#ffffff"
+                                />
+                            </View>
+
+                            <View className="flex-1">
+                                <Text className="text-2xl font-bold text-emerald-700 mb-1">
+                                    Our Commitment
+                                </Text>
+
+                                <Text className="text-xs text-gray-600 leading-5">
+                                    Promoting Halal values, beneficial knowledge,
+                                    ethical businesses, and the positive development
+                                    of Islam and humanity.
+                                </Text>
+                            </View>
+
+                        </View>
+
+                        <Text className="text-sm text-gray-700 leading-6">
+                            Our platform is committed to providing a safe,
+                            trustworthy, and family-friendly environment for
+                            students, teachers, businesses, communities, and
+                            organizations. We encourage lawful (Halal),
+                            beneficial, and ethical activities that contribute
+                            positively to society and support the growth and
+                            development of Islam through education, employment,
+                            technology, and community engagement.
+                        </Text>
+
+                    </View>
+
+                    <View className="p-3">
+
+                        {/* What We Support */}
+
+                        <PolicyCard
+                            title="What We Support"
+                            icon="heart"
+                            color="#059669"
+                        >
+                            <PolicyBullet>
+                                Halal products, businesses, and services.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Educational and beneficial content.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Ethical employment opportunities.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Sponsored advertisements that comply with our policies.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Family-friendly communities and channels.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Technology, innovation, and professional development.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Charitable and community initiatives.
+                            </PolicyBullet>
+
+                            <PolicyBullet>
+                                Positive contributions towards the development of Islam and humanity.
+                            </PolicyBullet>
+                        </PolicyCard>
+
+                        {/* Prohibited Activities */}
+
+                        <PolicyCard
+                            title="Prohibited Activities"
+                            icon="alert-circle"
+                            color="#dc2626"
+                        >
+                            <PolicyBullet color="#dc2626">
+                                Gambling, betting, and unlawful financial schemes.
+                            </PolicyBullet>
+
+                            <PolicyBullet color="#dc2626">
+                                Adult or inappropriate materials.
+                            </PolicyBullet>
+
+                            <PolicyBullet color="#dc2626">
+                                Fraudulent activities and fake identities.
+                            </PolicyBullet>
 
-<div className="mb-10 mt-14 rounded-3xl overflow-hidden border border-emerald-200 
-bg-[var(--bg-color)] text-[var(--text-color)]">
+                            <PolicyBullet color="#dc2626">
+                                Fake employment opportunities and scams.
+                            </PolicyBullet>
 
+                            <PolicyBullet color="#dc2626">
+                                Illegal products or prohibited services.
+                            </PolicyBullet>
 
-    <div className="p-8 border-b border-emerald-200">
+                            <PolicyBullet color="#dc2626">
+                                Harassment, bullying, and abusive conduct.
+                            </PolicyBullet>
 
-        <div className="flex items-center gap-4 mb-4">
+                            <PolicyBullet color="#dc2626">
+                                Misleading advertisements or sponsored content.
+                            </PolicyBullet>
 
-            <div className="p-4 rounded-2xl bg-emerald-600 text-white shadow-lg">
-                <ShieldCheck size={35} />
-            </div>
+                            <PolicyBullet color="#dc2626">
+                                Content promoting Haram or prohibited activities.
+                            </PolicyBullet>
+                        </PolicyCard>
 
-            <div>
-                <h1 className="sm:text-3xl text-xl font-bold text-emerald-700">
-                    Our Commitment
-                </h1>
+                    </View>
 
-                <p className="text-sm">
-                    Promoting Halal values, beneficial knowledge,
-                    ethical businesses, and the positive development
-                    of Islam and humanity.
-                </p>
-            </div>
+                    {/* Platform Policy */}
 
-        </div>
+                    <View className="px-4 pb-4">
 
-        <p className="leading-6 text-sm ">
-            Our platform is committed to providing a safe,
-            trustworthy, and family-friendly environment for
-            students, teachers, businesses, communities, and
-            organizations. We encourage lawful (Halal),
-            beneficial, and ethical activities that contribute
-            positively to society and support the growth and
-            development of Islam through education, employment,
-            technology, and community engagement.
-        </p>
+                        <View className="rounded-2xl p-3">
 
-    </div>
+                            <View className="flex-row items-center mb-4">
 
+                                <Ionicons
+                                    name="scale"
+                                    size={30}
+                                    color="#dc2626"
+                                />
 
-    <div className="grid lg:grid-cols-2 gap-3 sm:p-4 p-2">
+                                <Text className="flex-1 font-bold text-xl text-red-600 ml-3">
+                                    Platform Policy & User Ban Notice
+                                </Text>
 
-        <div className="bg-white rounded-2xl shadow-md sm:p-4 p-2">
+                            </View>
 
-            <div className="flex gap-3 items-center mb-4">
+                            <Text className="text-sm text-gray-700 leading-6">
+                                Every advertisement, product, channel,
+                                community, post, video, reel, sponsored
+                                content, job profile, and user account may be
+                                reviewed by our moderation team. Users found
+                                violating our Community Guidelines or Platform
+                                Policies may be subject to disciplinary actions.
+                            </Text>
 
-                <HeartHandshake
-                    className="text-emerald-600"
-                    size={28}
-                />
+                            <View className="mt-3">
+                                <PolicyBullet color="#dc2626">
+                                    Removal of prohibited content.
+                                </PolicyBullet>
 
-                <h2 className="font-bold text-xl">
-                    What We Support
-                </h2>
+                                <PolicyBullet color="#dc2626">
+                                    Advertisement or product rejection.
+                                </PolicyBullet>
 
-            </div>
+                                <PolicyBullet color="#dc2626">
+                                    Suspension of account privileges.
+                                </PolicyBullet>
 
-            <ul className="space-y-3 text-sm list-disc ml-5">
+                                <PolicyBullet color="#dc2626">
+                                    Temporary account restrictions.
+                                </PolicyBullet>
 
-                <li>
-                    Halal products, businesses, and services.
-                </li>
+                                <PolicyBullet color="#dc2626">
+                                    Permanent account termination (ban).
+                                </PolicyBullet>
 
-                <li>
-                    Educational and beneficial content.
-                </li>
+                                <PolicyBullet color="#dc2626">
+                                    Reporting unlawful activities to the appropriate authorities where required by law.
+                                </PolicyBullet>
+                            </View>
 
-                <li>
-                    Ethical employment opportunities.
-                </li>
+                            <View className="mt-4 rounded-2xl bg-white border border-red-200 p-4">
 
-                <li>
-                    Sponsored advertisements that comply with
-                    our policies.
-                </li>
+                                <Text className="font-bold text-red-600 leading-7">
+                                    IMPORTANT NOTICE:
+                                </Text>
 
-                <li>
-                    Family-friendly communities and channels.
-                </li>
+                                <Text className="mt-2 text-sm text-gray-700 leading-6">
+                                    Any user found promoting fraud, fake
+                                    identities, prohibited (Haram) activities,
+                                    illegal services, misleading advertisements,
+                                    or attempting to harm other members of our
+                                    community may be permanently banned from the
+                                    platform without prior notice.
+                                </Text>
 
-                <li>
-                    Technology, innovation, and professional
-                    development.
-                </li>
+                            </View>
 
-                <li>
-                    Charitable and community initiatives.
-                </li>
+                        </View>
 
-                <li>
-                    Positive contributions towards the
-                    development of Islam and humanity.
-                </li>
+                    </View>
 
-            </ul>
+                </View>
 
-        </div>
+                {/* Support Center Heading */}
 
+                <View className="mt-2 rounded-2xl bg-white shadow-sm p-5 mb-8 border border-gray-100">
 
-        <div className="bg-white rounded-2xl shadow-md sm:p-4 p-2">
-
-            <div className="flex gap-3 items-center mb-4">
-
-                <BadgeAlert
-                    className="text-red-600"
-                    size={28}
-                />
-
-                <h2 className="font-bold text-xl">
-                    Prohibited Activities
-                </h2>
-
-            </div>
-
-            <ul className="space-y-3 text-sm list-disc ml-5">
-
-                <li>
-                    Gambling, betting, and unlawful financial
-                    schemes.
-                </li>
-
-                <li>
-                    Adult or inappropriate materials.
-                </li>
-
-                <li>
-                    Fraudulent activities and fake identities.
-                </li>
-
-                <li>
-                    Fake employment opportunities and scams.
-                </li>
-
-                <li>
-                    Illegal products or prohibited services.
-                </li>
-
-                <li>
-                    Harassment, bullying, and abusive conduct.
-                </li>
-
-                <li>
-                    Misleading advertisements or sponsored
-                    content.
-                </li>
-
-                <li>
-                    Content promoting Haram or prohibited
-                    activities.
-                </li>
-
-            </ul>
-
-        </div>
-
-    </div>
-
-    <div className="px-8 pb-2">
-
-        <div className="rounded-2xl sm:p-6 p-2 ">
-
-            <div className="flex items-center gap-3 mb-4">
-
-                <Scale
-                    className="text-red-600"
-                    size={30}
-                />
-
-                <h2 className="font-bold sm:text-2xl text-xl text-red-600">
-                    Platform Policy & User Ban Notice
-                </h2>
-
-            </div>
-
-            <p className="text-sm leading-6">
-                Every advertisement, product, channel,
-                community, post, video, reel, sponsored
-                content, job profile, and user account may be
-                reviewed by our moderation team. Users found
-                violating our Community Guidelines or Platform
-                Policies may be subject to disciplinary actions.
-            </p>
-
-            <ul className="mt-2 space-y-3 list-disc ml-5 text-sm">
-
-                <li>
-                    Removal of prohibited content.
-                </li>
-
-                <li>
-                    Advertisement or product rejection.
-                </li>
-
-                <li>
-                    Suspension of account privileges.
-                </li>
-
-                <li>
-                    Temporary account restrictions.
-                </li>
-
-                <li>
-                    Permanent account termination (ban).
-                </li>
-
-                <li>
-                    Reporting unlawful activities to the
-                    appropriate authorities where required by
-                    law.
-                </li>
-
-            </ul>
-
-            <div className="mt-3 rounded-2xl bg-white border border-red-200 p-5">
-
-                <p className="font-semibold text-red-600 leading-8">
-                    IMPORTANT NOTICE:
-                </p>
-
-                <p className="mt-2 text-sm leading-6">
-                    Any user found promoting fraud, fake
-                    identities, prohibited (Haram) activities,
-                    illegal services, misleading advertisements,
-                    or attempting to harm other members of our
-                    community may be permanently banned from the
-                    platform without prior notice.
-                </p>
-
-            </div>
-
-        </div>
-
-    </div>
-
-</div>
-
-                <div className="mt-2 rounded-2xl shadow-xl  p-4 text-center shadow-lg mb-10">
-                    <h1 className="text-2xl font-bold text-gray-800">
+                    <Text className="text-2xl font-bold text-gray-900 text-center">
                         Contact & Support Center
-                    </h1>
+                    </Text>
 
-                    <p className="text-gray-600 mt-3 max-w-3xl mx-auto">
+                    <Text className="text-gray-600 text-sm mt-3 text-center leading-6">
                         Need help? We're here to assist you. Please
                         select your issue category and provide a detailed
                         description so we can resolve it quickly.
-                    </p>
-                </div>
+                    </Text>
+
+                </View>
+
+                {/* Accordion */}
 
                 <Accordion />
 
                 {/* Contact Cards */}
 
-                <div className="grid lg:grid-cols-3 gap-6 mt-10">
-                    <div
-                      onClick={()=>openSupportModal("Email Support")}
-                      className="bg-white shadow-lg rounded-2xl p-6 border cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300"
-                      >
+                <View className="mt-10">
 
-                          <Mail
-                          className="text-blue-600 mb-4"
-                          size={40}
-                          />
+                    <Text className="text-xl font-bold text-gray-900 mb-5">
+                        Get In Touch
+                    </Text>
 
-                          <h2 className="text-xl font-bold mb-2">
-                              Email Support
-                          </h2>
-
-                          <p className="text-gray-600 text-sm">
-                              Email us for more Information
-                          </p>
-
-                          <p className="text-sm text-gray-500 mt-2">
-                              Available 24/7 for all support requests.
-                          </p>
-
-                      </div>
-
-                    <a
-                    href="https://wa.link/cjgjw0"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block bg-white shadow-lg rounded-2xl p-6 border cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300"
-                >
-                    <MessageCircle
-                        className="text-green-600 mb-4"
-                        size={40}
+                    <SupportCard
+                        icon="mail"
+                        color="#2563eb"
+                        title="Email Support"
+                        description="Email us for more Information"
+                        subtitle="Available 24/7 for all support requests."
+                        onPress={() => openSupportModal("Email Support")}
                     />
 
-                    <h2 className="text-xl font-bold mb-2">
-                        WhatsApp Support
-                    </h2>
+                    <SupportCard
+                        icon="logo-whatsapp"
+                        color="#16a34a"
+                        title="WhatsApp Support"
+                        description="Click to Start Chatting"
+                        subtitle="Chat with our support team directly."
+                        onPress={openWhatsApp}
+                    />
 
-                    <p className="text-gray-600 text-sm">
-                        Click to Start Chatting
-                    </p>
+                    <SupportCard
+                        icon="call"
+                        color="#9333ea"
+                        title="Support Hours"
+                        description="+23409150965341"
+                        subtitle="Monday - Saturday, 8:00 AM - 6:00 PM"
+                        onPress={openPhone}
+                    />
 
-                    <p className="text-sm text-gray-500 mt-2 ">
-                        Chat with our support team directly.
-                    </p>
-                </a>
-
-                    <div  className="bg-white shadow-lg rounded-2xl p-6 border cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300"
-                      >
-                        <Phone
-                            className="text-purple-600 mb-4"
-                            size={40}
-                        />
-
-                        <h2 className="text-xl font-bold mb-2">
-                            Support Hours
-                        </h2>
-
-                        <p className="text-gray-600 text-sm">
-                            +23409150965341
-                        </p>
-
-                        <p className="text-sm text-gray-500 mt-2 text-sm">
-                           Monday - Saturday, 8:00 AM - 6:00 PM
-                        </p>
-                    </div>
-                </div>
-
-                {/* Contact Form */}
-
+                </View>
 
                 {/* Footer */}
 
-                <div className="mt-6 rounded-2xl shadow-xl  p-4 text-center shadow-lg">
-                    <HelpCircle
+                <View className="mt-4 rounded-2xl bg-white shadow-sm border border-gray-100 p-5 items-center">
+
+                    <Ionicons
+                        name="help-circle-outline"
                         size={50}
-                        className="mx-auto mb-4"
+                        color="#059669"
                     />
 
-                    <h2 className="text-xl sm:text-2xl font-bold">
+                    <Text className="text-xl font-bold text-gray-900 mt-3 text-center">
                         We're Here To Help
-                    </h2>
+                    </Text>
 
-                    <p className="mt-3 max-w-3xl mx-auto text-sm">
+                    <Text className="mt-3 text-sm text-gray-600 text-center leading-6">
                         Kindly provide accurate information and
                         screenshots whenever possible. This helps our
                         support team resolve your issue faster and keeps
                         our platform safe for everyone.
-                    </p>
-                </div>
-            </div>
-
-            {
-showSupportModal && (
-
-<div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-
-<div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh]
-scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin overflow-y-auto p-8 relative">
-
-
-<button
-onClick={closeSupportModal}
-className="absolute right-5 top-5 text-gray-500 hover:text-red-600 text-2xl"
->
-×
-
-</button>
-
-
-<h2 className="sm:text-3xl text-xl font-bold mb-6">
-Submit a Support Request
-</h2>
-
-
-
-<form
-onSubmit={handleSubmit}
-className="space-y-5"
->
-
-<div>
-
-<label className="font-semibold">
-Full Name
-</label>
-
-<input
-type="text"
-name="fullName"
-required
-value={formData.fullName}
-onChange={handleChange}
-placeholder="Enter your name"
-className="w-full border rounded-xl p-3 mt-2"
-/>
-
-</div>
-
-
-
-<div>
-
-<label className="font-semibold">
-Email Address
-</label>
-
-<input
-type="email"
-name="email"
-required
-value={formData.email}
-onChange={handleChange}
-placeholder="Enter your email"
-className="w-full border rounded-xl p-3 mt-2"
-/>
-
-</div>
-
-
-
-<div>
-
-<label className="font-semibold">
-Select Issue
-</label>
-
-<select
-name="issue"
-required
-value={formData.issue}
-onChange={handleChange}
-className="w-full border rounded-xl p-3 mt-2"
->
-
-<option value="">
-Select an Issue
-</option>
-
-
-<option>
-Login - Internal Server Error
-</option>
-
-<option>
-Login - Network Error
-</option>
-
-<option>
-Login - Incorrect Email or Password
-</option>
-
-<option>
-Registration - Email Already Exists
-</option>
-
-<option>
-Registration - Phone Number Already Exists
-</option>
-
-<option>
-Forgot Password Issues
-</option>
-
-<option>
-Reset Password Issues
-</option>
-
-<option>
-Advertisement Approval Issues
-</option>
-
-<option>
-Job Creator Profile Approval
-</option>
-
-<option>
-Job Finder Profile Approval
-</option>
-
-<option>
-Report a Bug
-</option>
-
-<option>
-Other Support Issues
-</option>
-
-</select>
-
-</div>
-
-
-
-<div>
-
-<label className="font-semibold">
-Describe Your Issue
-</label>
-
-<textarea
-rows={6}
-required
-name="message"
-value={formData.message}
-onChange={handleChange}
-placeholder="Please describe your issue."
-className="w-full border rounded-xl p-3 mt-2  scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-/>
-
-</div>
-
-
-
-<button
-type="submit"
-disabled={loading}
-className="w-full flex justify-center items-center gap-2 bg-blue-600 text-white py-4 rounded-xl hover:bg-blue-700 disabled:opacity-50"
->
-
-{
-loading ?
-
-<>
-<Loader2
-className="animate-spin"
-size={20}
-/>
-
-Submitting
-
-</>
-
-:
-
-"Submit Request"
-
-}
-
-
-</button>
-
-
-</form>
-
-</div>
-
-</div>
-
-)}
-        </div>
+                    </Text>
+
+                </View>
+
+            </ScrollView>
+
+            {/* Support Request Modal */}
+
+            <Modal
+                visible={showSupportModal}
+                transparent
+                animationType="slide"
+                onRequestClose={closeSupportModal}
+                statusBarTranslucent
+            >
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === "ios" ? "padding" : "height"}
+                    className="flex-1 justify-center bg-black/60 px-4 py-6"
+                >
+
+                    <View className="bg-white rounded-3xl overflow-hidden max-h-[90%]">
+
+                        {/* Modal Header */}
+
+                        <View className="flex-row items-center justify-between p-5 border-b border-gray-100">
+
+                            <View className="flex-1 pr-3">
+                                <Text className="text-xl font-bold text-gray-900">
+                                    Submit a Support Request
+                                </Text>
+
+                                <Text className="text-xs text-gray-500 mt-1">
+                                    Tell us how we can help you.
+                                </Text>
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={closeSupportModal}
+                                disabled={loading}
+                                className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
+                            >
+                                <Ionicons
+                                    name="close"
+                                    size={23}
+                                    color="#6b7280"
+                                />
+                            </TouchableOpacity>
+
+                        </View>
+
+                        <ScrollView
+                            keyboardShouldPersistTaps="handled"
+                            showsVerticalScrollIndicator={false}
+                            contentContainerStyle={{
+                                padding: 20,
+                                paddingBottom: 30,
+                            }}
+                        >
+
+                            {/* Full Name */}
+
+                            <View className="mb-5">
+
+                                <Text className="font-semibold text-gray-800 mb-2">
+                                    Full Name
+                                </Text>
+
+                                <TextInput
+                                    value={formData.fullName}
+                                    onChangeText={(value) =>
+                                        handleChange("fullName", value)
+                                    }
+                                    placeholder="Enter your name"
+                                    placeholderTextColor="#9ca3af"
+                                    editable={!loading}
+                                    className="border border-gray-200 rounded-xl px-4 py-3 text-gray-900 bg-gray-50"
+                                />
+
+                            </View>
+
+                            {/* Email */}
+
+                            <View className="mb-5">
+
+                                <Text className="font-semibold text-gray-800 mb-2">
+                                    Email Address
+                                </Text>
+
+                                <TextInput
+                                    value={formData.email}
+                                    onChangeText={(value) =>
+                                        handleChange("email", value)
+                                    }
+                                    placeholder="Enter your email"
+                                    placeholderTextColor="#9ca3af"
+                                    keyboardType="email-address"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    editable={!loading}
+                                    className="border border-gray-200 rounded-xl px-4 py-3 text-gray-900 bg-gray-50"
+                                />
+
+                            </View>
+
+                            {/* Issue Selection */}
+
+                            <View className="mb-5">
+
+                                <Text className="font-semibold text-gray-800 mb-2">
+                                    Select Issue
+                                </Text>
+
+                                <View className="border border-gray-200 rounded-xl bg-gray-50 overflow-hidden">
+
+                                    <ScrollView
+                                        nestedScrollEnabled
+                                        showsVerticalScrollIndicator
+                                        className="max-h-52"
+                                    >
+                                        {supportIssues.map((issue, index) => (
+                                            <TouchableOpacity
+                                                key={index}
+                                                disabled={loading}
+                                                onPress={() =>
+                                                    handleChange("issue", issue)
+                                                }
+                                                className={`px-4 py-3 border-b border-gray-100 flex-row items-center justify-between ${
+                                                    formData.issue === issue
+                                                        ? "bg-blue-50"
+                                                        : ""
+                                                }`}
+                                            >
+                                                <Text
+                                                    className={`flex-1 text-sm ${
+                                                        formData.issue === issue
+                                                            ? "text-blue-700 font-semibold"
+                                                            : "text-gray-700"
+                                                    }`}
+                                                >
+                                                    {issue}
+                                                </Text>
+
+                                                {formData.issue === issue && (
+                                                    <Ionicons
+                                                        name="checkmark-circle"
+                                                        size={19}
+                                                        color="#2563eb"
+                                                    />
+                                                )}
+                                            </TouchableOpacity>
+                                        ))}
+                                    </ScrollView>
+
+                                </View>
+
+                                {!formData.issue ? (
+                                    <Text className="text-xs text-gray-400 mt-2">
+                                        Tap to select an issue.
+                                    </Text>
+                                ) : (
+                                    <Text className="text-xs text-blue-600 mt-2">
+                                        Selected: {formData.issue}
+                                    </Text>
+                                )}
+
+                            </View>
+
+                            {/* Message */}
+
+                            <View className="mb-6">
+
+                                <Text className="font-semibold text-gray-800 mb-2">
+                                    Describe Your Issue
+                                </Text>
+
+                                <TextInput
+                                    value={formData.message}
+                                    onChangeText={(value) =>
+                                        handleChange("message", value)
+                                    }
+                                    placeholder="Please describe your issue."
+                                    placeholderTextColor="#9ca3af"
+                                    multiline
+                                    numberOfLines={6}
+                                    textAlignVertical="top"
+                                    editable={!loading}
+                                    className="border border-gray-200 rounded-xl px-4 py-3 text-gray-900 bg-gray-50 min-h-[140px]"
+                                />
+
+                            </View>
+
+                            {/* Submit */}
+
+                            <TouchableOpacity
+                                onPress={handleSubmit}
+                                disabled={loading}
+                                activeOpacity={0.8}
+                                className={`w-full flex-row justify-center items-center py-4 rounded-xl ${
+                                    loading ? "bg-blue-400" : "bg-blue-600"
+                                }`}
+                            >
+
+                                {loading ? (
+                                    <>
+                                        <ActivityIndicator
+                                            color="#ffffff"
+                                            size="small"
+                                        />
+
+                                        <Text className="text-white font-bold ml-2">
+                                            Submitting...
+                                        </Text>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Ionicons
+                                            name="send"
+                                            size={18}
+                                            color="#ffffff"
+                                        />
+
+                                        <Text className="text-white font-bold ml-2">
+                                            Submit Request
+                                        </Text>
+                                    </>
+                                )}
+
+                            </TouchableOpacity>
+
+                        </ScrollView>
+
+                    </View>
+
+                </KeyboardAvoidingView>
+            </Modal>
+
+        </View>
     );
 }

@@ -1,17 +1,60 @@
-import { Delete } from "lucide-react";
+
+import React, { useEffect, useRef } from "react";
+import {
+    View,
+    Text,
+    Animated,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 
 const Toast = ({ message, show }) => {
-  return (
-    <div
-      className={`fixed top-5 right-5 z-[10000] transition-all duration-300 z-50 ${
-        show ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-5"
-      }`}
-    >
-      <div className="bg-black text-white px-4 py-3 rounded-lg shadow-lg inline-flex items-center gap-2">
-        <Delete /> {message}
-      </div>
-    </div>
-  );
+    const translateY = useRef(new Animated.Value(-20)).current;
+    const opacity = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        Animated.parallel([
+            Animated.timing(opacity, {
+                toValue: show ? 1 : 0,
+                duration: 300,
+                useNativeDriver: true,
+            }),
+            Animated.timing(translateY, {
+                toValue: show ? 0 : -20,
+                duration: 300,
+                useNativeDriver: true,
+            }),
+        ]).start();
+    }, [show, opacity, translateY]);
+
+    if (!message && !show) return null;
+
+    return (
+        <Animated.View
+            pointerEvents="none"
+            style={{
+                position: "absolute",
+                top: 20,
+                left: 16,
+                right: 16,
+                zIndex: 10000,
+                elevation: 10000,
+                opacity,
+                transform: [{ translateY }],
+            }}
+        >
+            <View className="bg-black flex-row items-center gap-2 px-4 py-3 rounded-lg shadow-lg">
+                <Ionicons
+                    name="close-circle"
+                    size={21}
+                    color="#ffffff"
+                />
+
+                <Text className="flex-1 text-white text-sm font-medium">
+                    {message}
+                </Text>
+            </View>
+        </Animated.View>
+    );
 };
 
 export default Toast;

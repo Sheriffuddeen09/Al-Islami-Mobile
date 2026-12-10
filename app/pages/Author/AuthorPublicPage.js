@@ -1,41 +1,192 @@
-import React, { useEffect, useState } from "react";
-import { useParams, Link } from "react-router-dom";
-import api from "../../Api/axios";
-import toast from "react-hot-toast";
+
+import React, { useEffect, useState, useCallback } from "react";
+
 import {
-    UserRound,
-    BadgeCheck,
-    Globe,
-    BookOpen,
-    ShoppingBag,
-    Heart,
-    Loader2,
-    ArrowLeft,
-    Wallet,
-    RefreshCw,
-    MessageCircle
-} from "lucide-react";
+    View,
+    Text,
+    ImageBackground,
+    ScrollView,
+    TouchableOpacity,
+    ActivityIndicator,
+    Alert,
+    Linking,
+    RefreshControl,
+    Pressable,
+} from "react-native";
 
-const STORAGE_URL = "http://127.0.0.1:8000/storage";
+import { useNavigation, useRoute } from "@react-navigation/native";
 
-export default function AuthorPublicPage({ currentUser, setMessages, setActiveChat, togglePopup }) {
-    const { username } = useParams();
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+
+import api from "../../Api/axios";
+
+const API_URL = "http://127.0.0.1:8000";
+const STORAGE_URL = `${API_URL}/storage`;
+
+// --------------------------------------------------
+// HELPERS
+// --------------------------------------------------
+
+const getStorageUrl = (path) => {
+    if (!path) return null;
+
+    if (path.startsWith("http://") || path.startsWith("https://")) {
+        return path;
+    }
+
+    return `${STORAGE_URL}/${path.replace(/^\/?storage\//, "").replace(/^\//, "")}`;
+};
+
+const showMessage = (message, title = "Al-Islami") => {
+    Alert.alert(title, message);
+};
+
+const formatAmount = (amount) => {
+    return Number(amount || 0).toLocaleString("en-NG");
+};
+
+// --------------------------------------------------
+// REUSABLE EXPANDABLE TEXT
+// --------------------------------------------------
+
+function ExpandableText({
+    content,
+    textClassName = "text-sm leading-7 text-gray-600 dark:text-gray-300",
+}) {
+    const [expanded, setExpanded] = useState(false);
+    const [hasMore, setHasMore] = useState(false);
+
+    useEffect(() => {
+        setExpanded(false);
+        setHasMore(false);
+    }, [content]);
+
+    return (
+        <View className="relative">
+            {/* Hidden text measures the complete content */}
+            <Text
+                className={`${textClassName} absolute opacity-0`}
+                onTextLayout={(event) => {
+                    const lines = event.nativeEvent.lines || [];
+                    setHasMore(lines.length > 2);
+                }}
+                accessible={false}
+                pointerEvents="none"
+            >
+                {content}
+            </Text>
+
+            <Text
+                className={textClassName}
+                numberOfLines={expanded ? undefined : 2}
+            >
+                {content}
+            </Text>
+
+            {hasMore && (
+                <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => setExpanded((previous) => !previous)}
+                    className="self-start mt-2"
+                >
+                    <Text className="font-bold text-green-700 dark:text-green-400 text-sm">
+                        {expanded ? "See Less" : "See More"}
+                    </Text>
+                </TouchableOpacity>
+            )}
+        </View>
+    );
+}
+
+// --------------------------------------------------
+// SECTION HEADING
+// --------------------------------------------------
+
+function SectionHeading({
+    icon,
+    title,
+    subtitle,
+    color = "amber",
+}) {
+    const backgrounds = {
+        amber: "bg-amber-100 dark:bg-amber-900/30",
+        blue: "bg-blue-100 dark:bg-blue-900/30",
+        green: "bg-green-100 dark:bg-green-900/30",
+    };
+
+    const iconColors = {
+        amber: "#b45309",
+        blue: "#1d4ed8",
+        green: "#15803d",
+    };
+
+    return (
+        <View className="flex-row items-center gap-3 mb-5">
+            <View
+                className={`w-11 h-11 rounded-xl items-center justify-center ${backgrounds[color]}`}
+            >
+                <Ionicons
+                    name={icon}
+                    size={23}
+                    color={iconColors[color]}
+                />
+            </View>
+
+            <View className="flex-1">
+                <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                    {title}
+                </Text>
+
+                {!!subtitle && (
+                    <Text className="text-xs mt-1 text-gray-500 dark:text-gray-400">
+                        {subtitle}
+                    </Text>
+                )}
+            </View>
+        </View>
+    );
+}
+
+// --------------------------------------------------
+// AUTHOR PUBLIC PAGE
+// --------------------------------------------------
+
+export default function AuthorPublicPage({
+    currentUser,
+    setMessages,
+    setActiveChat,
+    togglePopup,
+    handleMessageOpen,
+}) {
+    const navigation = useNavigation();
+    const route = useRoute();
+
+    // Pass username when navigating to this screen:
+    // navigation.navigate("AuthorPublicPage", { username })
+
+    const username = route.params?.username;
 
     const [profile, setProfile] = useState(null);
     const [author, setAuthor] = useState(null);
+
     const [posts, setPosts] = useState([]);
     const [purchaseContents, setPurchaseContents] = useState([]);
+
     const [visiblePurchaseContents, setVisiblePurchaseContents] = useState(5);
+    const [visiblePosts, setVisiblePosts] = useState(5);
+
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+
     const [followLoading, setFollowLoading] = useState(false);
     const [isFollowing, setIsFollowing] = useState(false);
+
     const [loadingMessageId, setLoadingMessageId] = useState(null);
-    const [visiblePosts, setVisiblePosts] = useState(5);
+
     const currentUserId = Number(currentUser?.id);
     const authorId = Number(author?.id);
 
     const targetProfile = profile?.currentUser ?? profile;
-
     const targetUserId = Number(targetProfile?.id);
 
     const isOwnProfile =
@@ -43,70 +194,109 @@ export default function AuthorPublicPage({ currentUser, setMessages, setActiveCh
         authorId > 0 &&
         currentUserId === authorId;
 
-        console.log('owner', isOwnProfile)
+    // --------------------------------------------------
+    // LOAD AUTHOR
+    // --------------------------------------------------
 
-    const loadAuthor = async () => {
-        setLoading(true);
+    const loadAuthor = useCallback(async (isRefresh = false) => {
+        if (!username) {
+            setLoading(false);
+            return;
+        }
+
+        if (isRefresh) {
+            setRefreshing(true);
+        } else {
+            setLoading(true);
+        }
 
         try {
             const { data } = await api.get(
-                `/api/authors/${username}`
+                `/api/authors/${encodeURIComponent(username)}`
             );
 
             setProfile(data.profile || null);
             setAuthor(data.author || data.profile?.user || null);
+
             setPosts(data.posts || []);
             setPurchaseContents(data.purchase_contents || []);
-        } catch (error) {
-            console.error("Author page error:", error);
 
-            toast.error(
+            setVisiblePosts(5);
+            setVisiblePurchaseContents(5);
+        } catch (error) {
+            console.error(
+                "Author page error:",
+                error.response?.data || error
+            );
+
+            showMessage(
                 error.response?.data?.message ||
-                "Unable to load this author profile."
+                "Unable to load this author profile.",
+                "Unable to Load Profile"
             );
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
-    };
+    }, [username]);
 
-    const loadFollowingStatus = async () => {
-        if (!currentUserId || !authorId || currentUserId === authorId) {
+    useEffect(() => {
+        loadAuthor();
+    }, [loadAuthor]);
+
+    // --------------------------------------------------
+    // LOAD FOLLOWING STATUS
+    // --------------------------------------------------
+
+    const loadFollowingStatus = useCallback(async () => {
+        if (
+            !currentUserId ||
+            !authorId ||
+            currentUserId === authorId
+        ) {
             setIsFollowing(false);
             return;
         }
 
         try {
-            const { data } = await api.get(
-                "/api/following/ids"
-            );
+            const { data } = await api.get("/api/following/ids");
 
             const ids = (data.following_ids || []).map(Number);
 
             setIsFollowing(ids.includes(authorId));
         } catch (error) {
-            console.error("Following status error:", error);
+            console.error(
+                "Following status error:",
+                error.response?.data || error
+            );
         }
-    };
-
-    useEffect(() => {
-        loadAuthor();
-    }, [username]);
+    }, [currentUserId, authorId]);
 
     useEffect(() => {
         loadFollowingStatus();
-    }, [currentUserId, authorId]);
+    }, [loadFollowingStatus]);
+
+    // --------------------------------------------------
+    // FOLLOW / UNFOLLOW
+    // --------------------------------------------------
 
     const handleFollow = async () => {
         if (!currentUserId) {
-            toast.error("Please sign in to follow this author.");
+            showMessage(
+                "Please sign in to follow this author."
+            );
             return;
         }
 
-        if (!authorId || isOwnProfile || followLoading) return;
+        if (!authorId || isOwnProfile || followLoading) {
+            return;
+        }
 
         setFollowLoading(true);
 
         const previousValue = isFollowing;
+
+        // Optimistic update
         setIsFollowing(!previousValue);
 
         try {
@@ -115,7 +305,7 @@ export default function AuthorPublicPage({ currentUser, setMessages, setActiveCh
                     `/api/users/${authorId}/follow`
                 );
 
-                toast.success(
+                showMessage(
                     data.message || "You unfollowed this author."
                 );
             } else {
@@ -124,7 +314,7 @@ export default function AuthorPublicPage({ currentUser, setMessages, setActiveCh
                     {}
                 );
 
-                toast.success(
+                showMessage(
                     data.message || "You are now following this author."
                 );
             }
@@ -136,7 +326,7 @@ export default function AuthorPublicPage({ currentUser, setMessages, setActiveCh
                 error.response?.data || error
             );
 
-            toast.error(
+            showMessage(
                 error.response?.data?.message ||
                 "Unable to update follow status."
             );
@@ -145,619 +335,623 @@ export default function AuthorPublicPage({ currentUser, setMessages, setActiveCh
         }
     };
 
+    // --------------------------------------------------
+    // OPEN CHAT WITH AUTHOR
+    // --------------------------------------------------
+
+    const handleOpenChat = async () => {
+        if (!currentUserId) {
+            showMessage("Please sign in to message this author.");
+            return;
+        }
+
+        if (!targetUserId) {
+            showMessage("User ID not found.");
+
+            console.error("Invalid author profile:", profile);
+
+            return;
+        }
+
+        if (loadingMessageId === targetUserId) {
+            return;
+        }
+
+        try {
+            setLoadingMessageId(targetUserId);
+
+            const { data } = await api.get(
+                `/api/create-chat/user/${targetUserId}`
+            );
+
+            setActiveChat?.(data.chat);
+            setMessages?.(data.messages);
+
+            togglePopup?.();
+
+            // Optional callback from the parent component
+            // if your chat system needs it.
+            handleMessageOpen?.();
+        } catch (error) {
+            console.error(
+                "Open chat error:",
+                error.response?.data || error
+            );
+
+            showMessage(
+                error.response?.data?.message ||
+                "Failed to open chat."
+            );
+        } finally {
+            setLoadingMessageId(null);
+        }
+    };
+
+    // --------------------------------------------------
+    // NAVIGATION
+    // --------------------------------------------------
+
+    const goBack = () => {
+        if (navigation.canGoBack()) {
+            navigation.goBack();
+        } else {
+            navigation.navigate("Home");
+        }
+    };
+
+    const openAuthorDashboard = () => {
+        navigation.navigate("AuthorDashboard");
+    };
+
+    const openPost = (postId) => {
+        navigation.navigate("PostDetails", {
+            id: postId,
+            postId,
+        });
+    };
+
+    const openWebsite = async () => {
+        if (!profile?.website) return;
+
+        let url = profile.website.trim();
+
+        if (!/^https?:\/\//i.test(url)) {
+            url = `https://${url}`;
+        }
+
+        try {
+            await Linking.openURL(url);
+        } catch (error) {
+            showMessage("Unable to open this website.");
+        }
+    };
+
+    // --------------------------------------------------
+    // LOADING SCREEN
+    // --------------------------------------------------
+
     if (loading) {
         return (
-            <div className="min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] flex items-center justify-center ">
-                <Loader2 className="animate-spin text-green-600" size={32} />
-            </div>
+            <View className="flex-1 min-h-[400px] items-center justify-center bg-gray-50 dark:bg-gray-950">
+                <ActivityIndicator
+                    size="large"
+                    color="#16a34a"
+                />
+
+                <Text className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+                    Loading author profile...
+                </Text>
+            </View>
         );
     }
+
+    // --------------------------------------------------
+    // AUTHOR NOT FOUND
+    // --------------------------------------------------
 
     if (!profile || !author) {
         return (
-            <div className="min-h-screen flex items-center justify-center p-3 bg-[var(--bg-color)] text-[var(--text-color)]">
-                <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-2xl p-8 text-center max-w-md w-full shadow">
-                    <UserRound size={42} className="mx-auto text-gray-400" />
+            <View className="flex-1 min-h-[450px] items-center justify-center bg-gray-50 dark:bg-gray-950 px-5">
+                <View className="w-full max-w-md bg-white dark:bg-gray-900 rounded-3xl p-7 items-center border border-gray-200 dark:border-gray-800">
+                    <View className="w-16 h-16 rounded-full bg-gray-100 dark:bg-gray-800 items-center justify-center">
+                        <Ionicons
+                            name="person-outline"
+                            size={38}
+                            color="#9ca3af"
+                        />
+                    </View>
 
-                    <h2 className="text-xl font-bold mt-4">
+                    <Text className="text-xl font-bold text-gray-900 dark:text-white mt-4">
                         Author not found
-                    </h2>
+                    </Text>
 
-                    <p className="text-sm mt-2">
+                    <Text className="text-sm text-gray-500 dark:text-gray-400 text-center mt-2">
                         This author profile may not be available.
-                    </p>
+                    </Text>
 
-                    <button
-                        type="button"
-                        onClick={loadAuthor}
-                        className="mt-5 inline-flex items-center gap-2 bg-green-600 text-white px-5 py-2.5 rounded-xl font-semibold"
+                    <TouchableOpacity
+                        onPress={() => loadAuthor()}
+                        className="mt-5 flex-row items-center gap-2 bg-green-600 px-5 py-3 rounded-xl"
+                        activeOpacity={0.8}
                     >
-                        <RefreshCw size={16} />
-                        Try Again
-                    </button>
-                </div>
-            </div>
+                        <Ionicons
+                            name="refresh"
+                            size={17}
+                            color="white"
+                        />
+
+                        <Text className="text-white font-semibold">
+                            Try Again
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </View>
         );
     }
 
-    const coverUrl = profile.cover_image
-        ? `${STORAGE_URL}/${profile.cover_image}`
-        : null;
+    const coverUrl = getStorageUrl(profile.cover_image);
+
+    // --------------------------------------------------
+    // MAIN SCREEN
+    // --------------------------------------------------
 
     return (
-        <div className="container mx-auto lg:max-w-xl w-full flex-1 mt-6 px-2
-        min-h-screen bg-[var(--bg-color)] text-[var(--text-color)]">
+        <View className="flex-1 bg-gray-50 dark:bg-gray-950">
 
-            {/* COVER */}
-            <div className="relative h-64 sm:h-80 bg-gradient-to-br from-green-800 via-emerald-700 to-teal-900">
-                {coverUrl && (
-                    <img
-                        src={coverUrl}
-                        alt={`${profile.display_name} cover`}
-                        className="w-full h-full object-cover"
+            <ScrollView
+                className="flex-1"
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => loadAuthor(true)}
+                        tintColor="#16a34a"
+                        colors={["#16a34a"]}
                     />
-                )}
+                }
+                contentContainerStyle={{
+                    paddingBottom: 35,
+                }}
+            >
 
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/20" />
+                {/* ---------------------------------- */}
+                {/* COVER */}
+                {/* ---------------------------------- */}
 
-                <div className="absolute top-5 left-4 sm:left-8">
-                    <Link
-                        to="/"
-                        className="inline-flex items-center gap-2 bg-black/30 hover:bg-black/50 text-white px-4 py-2.5 rounded-xl text-sm backdrop-blur-md"
+                <ImageBackground
+                    source={
+                        coverUrl
+                            ? { uri: coverUrl }
+                            : undefined
+                    }
+                    resizeMode="cover"
+                    className="h-64 w-full bg-green-900"
+                >
+                    {!coverUrl && (
+                        <View className="absolute inset-0 bg-green-900" />
+                    )}
+
+                    <View className="absolute inset-0 bg-black/50" />
+
+                    <TouchableOpacity
+                        onPress={goBack}
+                        activeOpacity={0.8}
+                        className="absolute top-5 left-4 flex-row items-center gap-2 bg-black/40 px-4 py-3 rounded-xl"
                     >
-                        <ArrowLeft size={17} />
-                        Back
-                    </Link>
-                </div>
+                        <Ionicons
+                            name="arrow-back"
+                            size={18}
+                            color="white"
+                        />
 
-                <div className="absolute bottom-6 left-4 right-4 sm:left-8 sm:right-8 max-w-6xl mx-auto">
-                    <p className="text-green-300 text-xs sm:text-sm font-semibold uppercase tracking-wider">
-                        Author Profile
-                    </p>
+                        <Text className="text-white text-sm font-semibold">
+                            Back
+                        </Text>
+                    </TouchableOpacity>
 
-                    <h1 className="text-3xl sm:text-4xl font-extrabold text-white mt-2 break-words">
-                        {profile.display_name}
-                    </h1>
+                    <View className="absolute bottom-6 left-5 right-5">
+                        <Text className="text-green-300 text-xs font-bold uppercase tracking-widest">
+                            Author Profile
+                        </Text>
 
-                    <p className="text-sm mt-2">
-                        @{profile.username}
-                    </p>
-                </div>
-            </div>
+                        <Text className="text-3xl font-extrabold text-white mt-2">
+                            {profile.display_name}
+                        </Text>
 
-            <div className="max-w-6xl mx-auto px-4 py-7 sm:py-10">
+                        <Text className="text-sm text-gray-200 mt-2">
+                            @{profile.username}
+                        </Text>
+                    </View>
+                </ImageBackground>
 
-                {/* PROFILE INFORMATION */}
-                <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-5 sm:p-7 shadow-sm">
+                <View className="px-3 py-6">
 
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5">
-                        <div className="flex items-start gap-4 min-w-0">
-                            <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-2xl bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                                <UserRound
-                                    size={35}
-                                    className="text-green-700 dark:text-green-400"
+                    {/* ---------------------------------- */}
+                    {/* PROFILE INFORMATION */}
+                    {/* ---------------------------------- */}
+
+                    <View className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl p-5">
+
+                        <View className="flex-row items-start gap-3">
+
+                            <View className="w-16 h-16 rounded-2xl bg-green-100 dark:bg-green-900/30 items-center justify-center">
+                                <Ionicons
+                                    name="person"
+                                    size={34}
+                                    color="#15803d"
                                 />
-                            </div>
+                            </View>
 
-                            <div className="min-w-0">
-                                <div className="flex items-center flex-wrap gap-2">
-                                    <h2 className="text-xl sm:text-2xl font-bold break-words">
+                            <View className="flex-1 min-w-0">
+                                <View className="flex-row items-center flex-wrap gap-2">
+                                    <Text className="text-xl font-bold text-gray-900 dark:text-white flex-shrink">
                                         {profile.display_name}
-                                    </h2>
+                                    </Text>
 
                                     {author.upgrade?.status === "approved" && (
-                                        <BadgeCheck
-                                            size={21}
-                                            className="text-blue-500 shrink-0"
-                                            fill="currentColor"
-                                            stroke="white"
+                                        <MaterialCommunityIcons
+                                            name="check-decagram"
+                                            size={22}
+                                            color="#3b82f6"
                                         />
                                     )}
-                                </div>
+                                </View>
 
                                 {profile.specialization && (
-                                    <p className="text-green-700 dark:text-green-400 font-semibold text-sm mt-2">
+                                    <Text className="text-sm font-semibold text-green-700 dark:text-green-400 mt-2">
                                         {profile.specialization}
-                                    </p>
+                                    </Text>
                                 )}
 
-                                <p className="text-xs mt-2">
+                                <Text className="text-xs text-gray-500 dark:text-gray-400 mt-2">
                                     @{profile.username}
-                                </p>
-                            </div>
-                        </div>
+                                </Text>
+                            </View>
+                        </View>
+
+                        {/* FOLLOW / MANAGE BUTTON */}
 
                         {!isOwnProfile && currentUserId > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleFollow}
+                            <TouchableOpacity
+                                onPress={handleFollow}
                                 disabled={followLoading}
-                                className={`
-                                    shrink-0 inline-flex items-center justify-center gap-2
-                                    px-6 py-3 rounded-xl text-sm font-semibold transition
-                                    disabled:opacity-60
-                                    ${isFollowing
-                                        ? "border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800"
-                                        : "bg-green-600 hover:bg-green-700 text-white"
-                                    }
-                                `}
+                                activeOpacity={0.8}
+                                className={`mt-5 flex-row items-center justify-center gap-2 px-5 py-3 rounded-xl ${
+                                    isFollowing
+                                        ? "border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800"
+                                        : "bg-green-600"
+                                }`}
                             >
                                 {followLoading ? (
-                                    <Loader2 size={17} className="animate-spin" />
+                                    <ActivityIndicator
+                                        size="small"
+                                        color={isFollowing ? "#16a34a" : "#ffffff"}
+                                    />
                                 ) : (
-                                    <Heart
-                                        size={17}
-                                        fill={isFollowing ? "currentColor" : "none"}
+                                    <Ionicons
+                                        name="heart"
+                                        size={18}
+                                        color={isFollowing ? "#16a34a" : "#ffffff"}
                                     />
                                 )}
 
-                                {isFollowing ? "Following" : "Follow Author"}
-                            </button>
+                                <Text
+                                    className={`font-semibold text-sm ${
+                                        isFollowing
+                                            ? "text-green-700 dark:text-green-400"
+                                            : "text-white"
+                                    }`}
+                                >
+                                    {isFollowing ? "Following" : "Follow Author"}
+                                </Text>
+                            </TouchableOpacity>
                         )}
 
                         {isOwnProfile && (
-                            <Link
-                                to="/author/dashboard"
-                                className="shrink-0 px-5 py-3 rounded-xl bg-green-600 hover:bg-green-700 text-white text-sm font-semibold text-center"
+                            <TouchableOpacity
+                                onPress={openAuthorDashboard}
+                                activeOpacity={0.8}
+                                className="mt-5 bg-green-600 px-5 py-3 rounded-xl items-center"
                             >
-                                Manage Profile
-                            </Link>
+                                <Text className="text-white font-semibold text-sm">
+                                    Manage Profile
+                                </Text>
+                            </TouchableOpacity>
                         )}
-                    </div>
 
-                    <div className="mt-6 pt-5 border-t border-gray-100 dark:border-gray-800">
-                        <h3 className="font-bold text-sm mb-2">
-                            About the Author
-                        </h3>
+                        {/* ABOUT AUTHOR */}
 
-                        <p className="text-sm text-gray-600 dark:text-gray-300 whitespace-pre-wrap leading-7">
-                            {profile.bio || "This author has not added a biography yet."}
-                        </p>
+                        <View className="mt-6 pt-5 border-t border-gray-100 dark:border-gray-800">
+                            <Text className="font-bold text-sm text-gray-900 dark:text-white mb-2">
+                                About the Author
+                            </Text>
 
-                        {profile.website && (
-                            <a
-                                href={profile.website}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-2 text-blue-600 hover:underline text-sm mt-4"
-                            >
-                                <Globe size={16} />
-                                Visit Website
-                            </a>
-                        )}
-                    </div>
-                </div>
+                            <Text className="text-sm leading-7 text-gray-600 dark:text-gray-300">
+                                {profile.bio ||
+                                    "This author has not added a biography yet."}
+                            </Text>
 
-                {/* PURCHASE CONTENT */}
-                <section className="mt-5">
-                    <div className="flex items-center gap-3 mb-5">
-                        <div className="w-11 h-11 rounded-xl bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center">
-                            <ShoppingBag className="text-amber-700 dark:text-amber-400" />
-                        </div>
+                            {profile.website && (
+                                <TouchableOpacity
+                                    onPress={openWebsite}
+                                    activeOpacity={0.7}
+                                    className="flex-row items-center gap-2 mt-4"
+                                >
+                                    <Ionicons
+                                        name="globe-outline"
+                                        size={17}
+                                        color="#2563eb"
+                                    />
 
-                        <div>
-                            <h2 className="text-xl font-bold">
-                                Purchase Content
-                            </h2>
+                                    <Text className="text-blue-600 dark:text-blue-400 text-sm font-semibold">
+                                        Visit Website
+                                    </Text>
 
-                            <p className="text-xs mt-1">
-                                Premium content offered by this author.
-                            </p>
-                        </div>
-                    </div>
+                                    <Ionicons
+                                        name="open-outline"
+                                        size={14}
+                                        color="#2563eb"
+                                    />
+                                </TouchableOpacity>
+                            )}
+                        </View>
+                    </View>
 
-                            
-                {purchaseContents.length === 0 ? (
-                    <div className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-2xl p-8 text-center">
-                        <ShoppingBag className="mx-auto text-gray-400" size={32} />
+                    {/* ---------------------------------- */}
+                    {/* PURCHASE CONTENT */}
+                    {/* ---------------------------------- */}
 
-                        <p className="font-semibold mt-3">
-                            No purchase content available
-                        </p>
+                    <View className="mt-7">
 
-                        <p className="text-sm mt-1">
-                            This author has not added any premium content yet.
-                        </p>
-                    </div>
-                ) : (
-                    <>
-              
-<div className="flex flex-col gap-4">
-    {purchaseContents
-        .slice(0, visiblePurchaseContents)
-        .map((item) => (
-            <div
-                key={item.id}
-                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4 sm:p-5 shadow-sm"
-            >
-                {/* FIRST ROW: ICON, TITLE, PRICE AND MESSAGE */}
-                <div className="flex items-center gap-3">
+                        <SectionHeading
+                            icon="bag-handle-outline"
+                            title="Purchase Content"
+                            subtitle="Premium content offered by this author."
+                            color="amber"
+                        />
 
-                    {/* ICON */}
-                    <div className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-900/20 flex items-center justify-center shrink-0">
-                        <BookOpen className="text-amber-700 dark:text-amber-400" />
-                    </div>
+                        {purchaseContents.length === 0 ? (
+                            <View className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-2xl p-7 items-center">
+                                <Ionicons
+                                    name="bag-outline"
+                                    size={34}
+                                    color="#9ca3af"
+                                />
 
-                    {/* TITLE */}
-                    <div className="flex-1 min-w-0">
-                        <h3 className="font-bold break-words">
-                            {item.title}
-                        </h3>
-                    </div>
+                                <Text className="font-semibold text-gray-900 dark:text-white mt-3">
+                                    No purchase content available
+                                </Text>
 
-                    {/* PRICE */}
-                    <div className="shrink-0 inline-flex items-center gap-2">
-                        <p className="text-[14px] ">
-                            Price
-                        </p>
-
-                        <p className="text-base sm:text-xl font-extrabold text-green-700 dark:text-green-400">
-                            {item.currency}
-                            {Number(item.amount).toLocaleString("en-NG")}
-                        </p>
-                    </div>
-
-                    {/* MESSAGE BUTTON */}
-                    {!isOwnProfile && currentUserId > 0 && (
-                    <button
-                        type="button"
-                        onClick={async () => {
-                            if (!targetUserId) {
-                                toast.error("User ID not found.");
-                                console.error("Invalid profile:", profile);
-                                return;
-                            }
-
-                            try {
-                                setLoadingMessageId(targetUserId);
-
-                                const { data } = await api.get(
-                                    `/api/create-chat/user/${targetUserId}`
-                                );
-
-                                setActiveChat(data.chat);
-                                setMessages(data.messages);
-                                togglePopup();
-
-                            } catch (err) {
-                                console.error(
-                                    "Open chat error:",
-                                    err.response?.data || err
-                                );
-
-                                toast.error(
-                                    err.response?.data?.message ||
-                                    "Failed to open chat"
-                                );
-                            } finally {
-                                setLoadingMessageId(null);
-                            }
-                        }}
-                        disabled={loadingMessageId === targetUserId}
-                        className="inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold text-sm transition shrink-0"
-                    >
-                        {loadingMessageId === targetUserId ? (
-                            <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
+                                <Text className="text-sm text-gray-500 dark:text-gray-400 text-center mt-2">
+                                    This author has not added any premium content yet.
+                                </Text>
+                            </View>
                         ) : (
                             <>
-                                <MessageCircle size={15} />
-                                <span className="hidden sm:inline">Message</span>
+                                <View className="gap-4">
+                                    {purchaseContents
+                                        .slice(0, visiblePurchaseContents)
+                                        .map((item) => (
+                                            <View
+                                                key={item.id}
+                                                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-4"
+                                            >
+
+                                                {/* TITLE AND PRICE */}
+
+                                                <View className="flex-row items-center gap-3">
+
+                                                    <View className="w-11 h-11 rounded-xl bg-amber-50 dark:bg-amber-900/20 items-center justify-center">
+                                                        <Ionicons
+                                                            name="book-outline"
+                                                            size={23}
+                                                            color="#b45309"
+                                                        />
+                                                    </View>
+
+                                                    <View className="flex-1 min-w-0">
+                                                        <Text className="font-bold text-gray-900 dark:text-white">
+                                                            {item.title}
+                                                        </Text>
+                                                    </View>
+
+                                                    <View className="items-end">
+                                                        <Text className="text-xs text-gray-500 dark:text-gray-400">
+                                                            Price
+                                                        </Text>
+
+                                                        <Text className="text-base font-extrabold text-green-700 dark:text-green-400">
+                                                            {item.currency}
+                                                            {formatAmount(item.amount)}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                {/* MESSAGE AUTHOR */}
+
+                                                {!isOwnProfile && currentUserId > 0 && (
+                                                    <TouchableOpacity
+                                                        onPress={handleOpenChat}
+                                                        disabled={
+                                                            loadingMessageId === targetUserId
+                                                        }
+                                                        activeOpacity={0.8}
+                                                        className="mt-4 bg-green-600 rounded-xl px-4 py-3 flex-row items-center justify-center gap-2"
+                                                    >
+                                                        {loadingMessageId === targetUserId ? (
+                                                            <ActivityIndicator
+                                                                size="small"
+                                                                color="#ffffff"
+                                                            />
+                                                        ) : (
+                                                            <Ionicons
+                                                                name="chatbubble-ellipses-outline"
+                                                                size={18}
+                                                                color="white"
+                                                            />
+                                                        )}
+
+                                                        <Text className="text-white font-semibold text-sm">
+                                                            {loadingMessageId === targetUserId
+                                                                ? "Opening Chat..."
+                                                                : "Message Author"}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                )}
+
+                                                {/* DESCRIPTION */}
+
+                                                {!!item.description && (
+                                                    <View className="mt-4 pt-3 border-t border-gray-100 dark:border-gray-800">
+                                                        <ExpandableText
+                                                            content={item.description}
+                                                            textClassName="text-sm leading-6 text-gray-600 dark:text-gray-300"
+                                                        />
+                                                    </View>
+                                                )}
+                                            </View>
+                                        ))}
+                                </View>
+
+                                {/* SEE MORE / SEE LESS */}
+
+                                {purchaseContents.length > 5 && (
+                                    <TouchableOpacity
+                                        onPress={() => {
+                                            setVisiblePurchaseContents((previous) =>
+                                                previous < purchaseContents.length
+                                                    ? Math.min(
+                                                        previous + 5,
+                                                        purchaseContents.length
+                                                    )
+                                                    : 5
+                                            );
+                                        }}
+                                        className="items-center mt-5 py-2"
+                                    >
+                                        <Text className="text-sm font-bold text-green-700 dark:text-green-400">
+                                            {visiblePurchaseContents < purchaseContents.length
+                                                ? "See More"
+                                                : "See Less"}
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
                             </>
                         )}
-                    </button>
-                    )}
-                </div>
+                    </View>
 
-                {/* SECOND ROW: DESCRIPTION */}
-                {item.description && (
-                    <PurchaseDescription description={item.description} />
-                )}
-            </div>
-        ))}
-</div>
+                    {/* ---------------------------------- */}
+                    {/* AUTHOR POSTS */}
+                    {/* ---------------------------------- */}
 
-{/* SEE MORE / SEE LESS */}
-{purchaseContents.length > 5 && (
-    <div className="flex justify-center mt-5">
-        {visiblePurchaseContents < purchaseContents.length ? (
-            <button
-                type="button"
-                onClick={() =>
-                    setVisiblePurchaseContents((previous) =>
-                        Math.min(previous + 5, purchaseContents.length)
-                    )
-                }
-                className="text-sm font-semibold text-green-700 dark:text-green-400 hover:underline"
-            >
-                See More
-            </button>
-        ) : (
-            <button
-                type="button"
-                onClick={() => setVisiblePurchaseContents(5)}
-                className="text-sm font-semibold text-green-700 dark:text-green-400 hover:underline"
-            >
-                See Less
-            </button>
-        )}
-    </div>
-)}
-</>
-)}
+                    <View className="mt-10">
 
-                </section>
+                        <SectionHeading
+                            icon="book-outline"
+                            title="Stories and Write-ups"
+                            subtitle={`Posts shared by ${profile.display_name}.`}
+                            color="blue"
+                        />
 
-                {/* AUTHOR POSTS */}
-               
-<section className="mt-11">
-    <div className="flex items-center gap-3 mb-5">
-        <div className="w-11 h-11 rounded-xl bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center">
-            <BookOpen className="text-blue-700 dark:text-blue-400" />
-        </div>
-
-        <div>
-            <h2 className="text-xl font-bold">
-                Stories and Write-ups
-            </h2>
-
-            <p className="text-xs mt-1">
-                Posts shared by {profile.display_name}.
-            </p>
-        </div>
-    </div>
-
-    {posts.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-2xl p-8 text-center">
-            <BookOpen className="mx-auto text-gray-400" size={32} />
-
-            <p className="font-semibold mt-3">
-                No stories published yet
-            </p>
-        </div>
-    ) : (
-        <>
-            <div className="space-y-4">
-                {posts.slice(0, visiblePosts).map((post) => (
-                    <article
-                        key={post.id}
-                        className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5 sm:p-6 shadow-sm"
-                    >
-                        <div className="flex items-center gap-3 mb-4">
-                            <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-                                <UserRound
-                                    className="text-green-700 dark:text-green-400"
-                                    size={20}
+                        {posts.length === 0 ? (
+                            <View className="bg-white dark:bg-gray-900 border border-dashed border-gray-300 dark:border-gray-700 rounded-2xl p-7 items-center">
+                                <Ionicons
+                                    name="document-text-outline"
+                                    size={34}
+                                    color="#9ca3af"
                                 />
-                            </div>
 
-                            <div>
-                                <p className="font-semibold text-sm">
-                                    {profile.display_name}
-                                </p>
+                                <Text className="font-semibold text-gray-900 dark:text-white mt-3">
+                                    No stories published yet
+                                </Text>
+                            </View>
+                        ) : (
+                            <>
+                                <View className="gap-4">
+                                    {posts
+                                        .slice(0, visiblePosts)
+                                        .map((post) => (
+                                            <View
+                                                key={post.id}
+                                                className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl p-5"
+                                            >
 
-                                <p className="text-xs text-gray-400">
-                                    Author write-up
-                                </p>
-                            </div>
-                        </div>
+                                                {/* AUTHOR */}
 
-                        <PostDescription content={post.content || ""} />
+                                                <View className="flex-row items-center gap-3 mb-4">
+                                                    <View className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 items-center justify-center">
+                                                        <Ionicons
+                                                            name="person"
+                                                            size={21}
+                                                            color="#15803d"
+                                                        />
+                                                    </View>
 
-                        <Link
-                            to={`/post/${post.id}`}
-                            className="inline-block text-sm text-green-700 dark:text-green-400 font-semibold mt-4 hover:underline"
-                        >
-                            View post
-                        </Link>
-                    </article>
-                ))}
-            </div>
+                                                    <View className="flex-1">
+                                                        <Text className="font-semibold text-sm text-gray-900 dark:text-white">
+                                                            {profile.display_name}
+                                                        </Text>
 
-            {posts.length > 5 && (
-                <div className="flex justify-center mt-6">
-                    {visiblePosts < posts.length ? (
-                        <button
-                            type="button"
-                            onClick={() =>
-                                setVisiblePosts(prev =>
-                                    Math.min(prev + 5, posts.length)
-                                )
-                            }
-                            className="text-sm font-semibold text-green-700 dark:text-green-400 hover:underline"
-                        >
-                            See More
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={() => setVisiblePosts(5)}
-                            className="text-sm font-semibold text-green-700 dark:text-green-400 hover:underline"
-                        >
-                            See Less
-                        </button>
-                    )}
-                </div>
-            )}
-        </>
-    )}
-</section>
+                                                        <Text className="text-xs text-gray-400 mt-1">
+                                                            Author write-up
+                                                        </Text>
+                                                    </View>
+                                                </View>
 
-            </div>
-        </div>
+                                                {/* POST CONTENT */}
+
+                                                <ExpandableText
+                                                    content={post.content || ""}
+                                                    textClassName="text-sm leading-7 text-gray-700 dark:text-gray-300"
+                                                />
+
+                                                {/* VIEW POST */}
+
+                                                <TouchableOpacity
+                                                    onPress={() => openPost(post.id)}
+                                                    activeOpacity={0.7}
+                                                    className="self-start mt-4 flex-row items-center gap-2"
+                                                >
+                                                    <Text className="text-sm font-bold text-green-700 dark:text-green-400">
+                                                        View Post
+                                                    </Text>
+
+                                                    <Ionicons
+                                                        name="arrow-forward"
+                                                        size={15}
+                                                        color="#15803d"
+                                                    />
+                                                </TouchableOpacity>
+                                            </View>
+                                        ))}
+                                </View>
+
+                                {/* SEE MORE / SEE LESS */}
+
+                                {posts.length > 5 && (
+                                    <TouchableOpacity
+                                        onPress={() => {
+                                            setVisiblePosts((previous) =>
+                                                previous < posts.length
+                                                    ? Math.min(previous + 5, posts.length)
+                                                    : 5
+                                            );
+                                        }}
+                                        className="items-center mt-6 py-2"
+                                    >
+                                        <Text className="text-sm font-bold text-green-700 dark:text-green-400">
+                                            {visiblePosts < posts.length
+                                                ? "See More"
+                                                : "See Less"}
+                                        </Text>
+                                    </TouchableOpacity>
+                                )}
+                            </>
+                        )}
+                    </View>
+
+                </View>
+            </ScrollView>
+        </View>
     );
 }
-
-
-const PurchaseDescription = ({ description }) => {
-    const [expanded, setExpanded] = useState(false);
-    const [hasMore, setHasMore] = useState(false);
-    const textRef = React.useRef(null);
-    const containerRef = React.useRef(null);
-
-    React.useEffect(() => {
-        const checkOverflow = () => {
-            const element = textRef.current;
-            const container = containerRef.current;
-
-            if (!element || !container) return;
-
-            const lineHeight = parseFloat(
-                getComputedStyle(element).lineHeight
-            );
-
-            setHasMore(
-                element.scrollHeight > lineHeight * 2 + 1
-            );
-        };
-
-        checkOverflow();
-
-        const observer = new ResizeObserver(checkOverflow);
-
-        if (containerRef.current) {
-            observer.observe(containerRef.current);
-        }
-
-        window.addEventListener("resize", checkOverflow);
-
-        return () => {
-            observer.disconnect();
-            window.removeEventListener("resize", checkOverflow);
-        };
-    }, [description]);
-
-    return (
-        <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
-            <div ref={containerRef} className="relative">
-                {/* Full text used only for measuring */}
-                <p
-                    ref={textRef}
-                    aria-hidden="true"
-                    className="absolute top-0 left-0 invisible pointer-events-none w-full text-sm leading-6 whitespace-pre-wrap break-words"
-                >
-                    {description}
-                </p>
-
-                {expanded ? (
-                    <p className="text-sm leading-6 whitespace-pre-wrap break-words">
-                        {description}
-                        {hasMore && (
-                            <button
-                                type="button"
-                                onClick={() => setExpanded(false)}
-                                className="inline ml-1 font-semibold text-green-700 dark:text-green-400 hover:underline whitespace-nowrap"
-                            >
-                                See Less
-                            </button>
-                        )}
-                    </p>
-                ) : (
-                    <div className="relative">
-                        <p className="text-sm leading-6 whitespace-pre-wrap break-words line-clamp-2">
-                            {description}
-                        </p>
-
-                        {hasMore && (
-                            <span className="absolute bottom-0 right-0 pl-1 bg-white dark:bg-gray-900 text-sm leading-6 whitespace-nowrap">
-                                <button
-                                    type="button"
-                                    onClick={() => setExpanded(true)}
-                                    className="font-semibold text-green-700 dark:text-green-400 hover:underline"
-                                >
-                                    See More
-                                </button>
-                            </span>
-                        )}
-                    </div>
-                )}
-            </div>
-        </div>
-    );
-};
-
-
-
-const PostDescription = ({ content }) => {
-    const [expanded, setExpanded] = useState(false);
-    const [hasMore, setHasMore] = useState(false);
-    const textRef = React.useRef(null);
-    const containerRef = React.useRef(null);
-
-    React.useEffect(() => {
-        const checkOverflow = () => {
-            const element = textRef.current;
-            const container = containerRef.current;
-
-            if (!element || !container) return;
-
-            const lineHeight = parseFloat(
-                getComputedStyle(element).lineHeight
-            );
-
-            setHasMore(
-                element.scrollHeight > lineHeight * 2 + 1
-            );
-        };
-
-        checkOverflow();
-
-        const observer = new ResizeObserver(checkOverflow);
-
-        if (containerRef.current) {
-            observer.observe(containerRef.current);
-        }
-
-        window.addEventListener("resize", checkOverflow);
-
-        return () => {
-            observer.disconnect();
-            window.removeEventListener("resize", checkOverflow);
-        };
-    }, [content]);
-
-    return (
-        <div ref={containerRef} className="relative">
-            {/* Full text used only for measuring */}
-            <p
-                ref={textRef}
-                aria-hidden="true"
-                className="absolute top-0 left-0 invisible pointer-events-none w-full text-sm leading-7 whitespace-pre-wrap break-words"
-            >
-                {content}
-            </p>
-
-            {expanded ? (
-                <p className="text-sm leading-7 whitespace-pre-wrap break-words">
-                    {content}
-                    {hasMore && (
-                        <button
-                            type="button"
-                            onClick={() => setExpanded(false)}
-                            className="inline ml-1 font-semibold text-green-700 dark:text-green-400 hover:underline whitespace-nowrap"
-                        >
-                            See Less
-                        </button>
-                    )}
-                </p>
-            ) : (
-                <div className="relative">
-                    <p className="text-sm leading-7 whitespace-pre-wrap break-words line-clamp-2">
-                        {content}
-                    </p>
-
-                    {hasMore && (
-                        <span className="absolute bottom-0 right-0 pl-1 bg-white dark:bg-gray-900 text-sm leading-7 whitespace-nowrap">
-                            <button
-                                type="button"
-                                onClick={() => setExpanded(true)}
-                                className="font-semibold text-green-700 dark:text-green-400 hover:underline"
-                            >
-                                See More
-                            </button>
-                        </span>
-                    )}
-                </div>
-            )}
-        </div>
-    );
-};

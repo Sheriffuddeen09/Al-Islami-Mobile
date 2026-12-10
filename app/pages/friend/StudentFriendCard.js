@@ -1,153 +1,223 @@
-import { Link } from "react-router-dom";
+
+import React, { useState } from "react";
+import {
+    View,
+    Text,
+    TouchableOpacity,
+    ActivityIndicator,
+    Alert,
+} from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+
 import api from "../../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 import { useAuth } from "../../layout/AuthProvider";
 
+export default function StudentFriendCard({
+    loadingId,
+    requestStatus,
+    setLoadingId,
+    student,
+    setStudents,
+    setRequestStatus,
+    getInitial,
+    getColor,
+    fetchMyRequests,
+}) {
+    const navigation = useNavigation();
+    const { user } = useAuth();
 
+    const authReady = user !== null;
 
-export default function StudentFriendCard({loadingId, requestStatus, setLoadingId, student, setStudents, 
-                                           setRequestStatus, getInitial, getColor, fetchMyRequests,}) {
- 
- const { user } = useAuth();
-  const authReady = user !== null;
+    const [removing, setRemoving] = useState(false);
 
-  const sendLiveRequest = async (studentId) => {
-  return api.post("/api/student-friend/request", {
-    student_id: studentId,
-  });
-};
+    const sendLiveRequest = async (studentId) => {
+        return api.post("/api/student-friend/request", {
+            student_id: studentId,
+        });
+    };
 
-  
-  
     const handleRequest = async (studentId) => {
-  if (loadingId !== null) return;
-  if (!authReady) return;
+        if (loadingId !== null) return;
 
-  setLoadingId(studentId);
+        if (!authReady) {
+            Alert.alert("Please wait", "Your account is still loading.");
+            return;
+        }
 
-  try {
-    await sendLiveRequest(studentId);
+        setLoadingId(studentId);
 
-    setRequestStatus(prev => ({
-      ...prev,
-      [studentId]: "pending",
-    }));
+        try {
+            await sendLiveRequest(studentId);
 
+            setRequestStatus((previous) => ({
+                ...previous,
+                [studentId]: "pending",
+            }));
 
-    // 🔥 Remove from list immediately
-    setStudents(prev => prev.filter(s => s.id !== studentId));
+            // Remove the student immediately from the suggestions.
+            setStudents((previous) =>
+                previous.filter((item) => item.id !== studentId)
+            );
 
-    await fetchMyRequests();
+            await fetchMyRequests();
 
-    toast.success("Request sent");
+            Alert.alert("Success", "Friend request sent.");
+        } catch (error) {
+            Alert.alert(
+                "Request failed",
+                error.response?.data?.message || "Unable to send friend request."
+            );
+        } finally {
+            setLoadingId(null);
+        }
+    };
 
+    const removeTemporarily = async (studentId) => {
+        if (removing) return;
 
-  } catch (err) {
-    toast.error(err.response?.data?.message);
-  } finally {
-    setLoadingId(null);
-  }
-};
+        setRemoving(true);
 
+        try {
+            await api.post(`/api/student-request/hide/${studentId}`);
 
-  const removeTemporarily = async (studentId) => {
-  try {
-    await api.post(`/api/student-request/hide/${studentId}`);
-    toast.success("Friend Remove");
+            setStudents((previous) =>
+                previous.filter((item) => item.id !== studentId)
+            );
+        } catch (error) {
+            console.error("Failed to hide student:", error);
 
-    setStudents(prev => prev.filter(p => p.id !== studentId));
-  } catch (err) {
-    console.error(err);
-  }
-};
+            Alert.alert(
+                "Error",
+                error.response?.data?.message || "Unable to remove this suggestion."
+            );
+        } finally {
+            setRemoving(false);
+        }
+    };
 
-  
+    const openProfile = () => {
+        navigation.navigate("UserProfile", {
+            userId: student.id,
+        });
+    };
 
+    const currentStatus = requestStatus?.[student.id];
+    const isLoading = loadingId === student.id;
 
+    const buttonLabel =
+        currentStatus === "pending"
+            ? "Pending"
+            : currentStatus === "accepted"
+                ? "Accepted"
+                : "Add Friend";
 
-  return (
-    <>
-    <div className=""> 
-   
-   <Toaster position="top-right" />
+    return (
+        <View className="w-full items-center">
 
-    <div className="relative inline-flex flex-wrap">
-        <div
-    key={student.id}
-    className="bg-white rounded-lg w-72 lg:w-56 md:w-60 h-72 overflow-hidden shadow-xl border border-gray-300 group px-4 py-2 transform transition duration-300 flex flex-col mx-auto justify-center relative"
-  > 
-      <Link to={`/profile/${student.id}`}>
-        <div className={`sm:w-32 sm:h-32 w-24 h-24 rounded-full flex items-center 
-        justify-center text-[80px] font-bold text-white mx-auto ${getColor(student.first_name)}`}>
-          {getInitial(student.first_name)}
-        </div> 
+            <View className="relative w-full max-w-[300px] overflow-hidden rounded-xl border border-gray-300 bg-white px-4 py-5 shadow-lg dark:border-gray-700 dark:bg-gray-900">
 
-          {/* <h3 className="font-semibold text-xs mb-1 text-black text-center">
-            {student.role}
-          </h3> */}
-        {(student.first_name || student.last_name) && (
-          <h3 className="font-semibold text-lg mb-1 text-black text-center">
-            {student.first_name} {student.last_name} 
-          </h3>
-        )}
-       </Link>
+                {/* REMOVE SUGGESTION */}
+                <TouchableOpacity
+                    onPress={() => removeTemporarily(student.id)}
+                    disabled={removing}
+                    activeOpacity={0.7}
+                    className="absolute right-3 top-3 z-10 h-9 w-9 items-center justify-center rounded-full bg-gray-200 dark:bg-gray-700"
+                >
+                    {removing ? (
+                        <ActivityIndicator size="small" color="#6b7280" />
+                    ) : (
+                        <Ionicons
+                            name="close"
+                            size={23}
+                            color="#374151"
+                        />
+                    )}
+                </TouchableOpacity>
 
+                {/* STUDENT PROFILE */}
+                <TouchableOpacity
+                    onPress={openProfile}
+                    activeOpacity={0.8}
+                    className="mt-5 items-center"
+                >
+                    <View
+                        style={{
+                            backgroundColor: getColor
+                                ? getColor(student.first_name)
+                                : "#3b82f6",
+                        }}
+                        className="h-28 w-28 items-center justify-center rounded-full"
+                    >
+                        <Text className="text-5xl font-bold text-white">
+                            {getInitial
+                                ? getInitial(student.first_name)
+                                : student.first_name?.charAt(0)?.toUpperCase() || "?"}
+                        </Text>
+                    </View>
 
+                    {(student.first_name || student.last_name) && (
+                        <Text
+                            numberOfLines={2}
+                            className="mt-4 text-center text-lg font-bold text-gray-900 dark:text-white"
+                        >
+                            {student.first_name} {student.last_name}
+                        </Text>
+                    )}
+                </TouchableOpacity>
 
-          <button
-  onClick={() => handleRequest(student.id)}
-  disabled={loadingId === student.id}
-  className="text-white"
->
-  {loadingId === student.id ? (
-    <p className="bg-gray-500 rounded-lg px-4 text-xs py-3 flex justify-center mx-auto items-center ">
-      <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
-    </p>
-  ) : (
-    <>
-          {requestStatus[student.id] === "declined" && (
-            <p className="bg-blue-700 rounded-lg px-4 hover:scale-105  mt-3 text-sm py-3 hover:bg-blue-800">
-              Add Friend
-            </p>
-          )}
-           {requestStatus[student.id] === "pending" && (
-            <p className="bg-blue-700 rounded-lg px-4 hover:scale-105  mt-3 text-sm py-3 hover:bg-blue-800">
-              Pending
-            </p>
-          )}
+                {/* FRIEND REQUEST BUTTON */}
+                <TouchableOpacity
+                    onPress={() => handleRequest(student.id)}
+                    disabled={isLoading || !authReady}
+                    activeOpacity={0.8}
+                    className={`mt-5 w-full flex-row items-center justify-center rounded-lg py-3 ${
+                        isLoading
+                            ? "bg-gray-500"
+                            : currentStatus === "accepted"
+                                ? "bg-green-600"
+                                : "bg-blue-700"
+                    }`}
+                >
+                    {isLoading ? (
+                        <ActivityIndicator
+                            size="small"
+                            color="#ffffff"
+                        />
+                    ) : (
+                        <>
+                            {currentStatus === "pending" && (
+                                <Ionicons
+                                    name="time-outline"
+                                    size={17}
+                                    color="#ffffff"
+                                />
+                            )}
 
-          {requestStatus[student.id] === "accepted" && (
-            <p className="bg-blue-700 rounded-lg px-4 hover:scale-105  mt-3 text-sm py-3 hover:bg-blue-800">
-              Accepted
-            </p>
-          )}
+                            {currentStatus === "accepted" && (
+                                <Ionicons
+                                    name="checkmark-circle-outline"
+                                    size={17}
+                                    color="#ffffff"
+                                />
+                            )}
 
-          {!requestStatus[student.id] && (
-            <p className="bg-blue-700 rounded-lg px-4 hover:scale-105  mt-3 text-sm py-3 hover:bg-blue-800">
-              Add Friend
-            </p>
-          )}
-        </>
-      )}
-    </button>
+                            {!currentStatus ||
+                            currentStatus === "declined" ? (
+                                <Ionicons
+                                    name="person-add-outline"
+                                    size={17}
+                                    color="#ffffff"
+                                />
+                            ) : null}
 
-        </div>
-        <button
-            onClick={(e) => {
-              e.stopPropagation();
-              removeTemporarily(student.id);
-            }}
-
-      >
-                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-8 absolute right-4 
-                 text-black sm:right-4 top-2 p-1  bg-gray-200 rounded-full">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-              </button>
-       
-    </div>
-    </div>
-    </>
-
-  );
+                            <Text className="ml-2 text-sm font-semibold text-white">
+                                {buttonLabel}
+                            </Text>
+                        </>
+                    )}
+                </TouchableOpacity>
+            </View>
+        </View>
+    );
 }

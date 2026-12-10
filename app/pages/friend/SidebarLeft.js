@@ -1,21 +1,26 @@
 
-import { useState, useEffect, useRef } from "react";
-import { linkList, islamicApps } from "../homepageComponent/LinkData";
-import JobProfileModal from "../../job/JobProfileModal";
+import React, { useEffect, useState } from "react";
 import {
-    Briefcase,
-    PlusCircle,
-    Search,
-    CheckCircle2,
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
+    View,
+    Text,
+    ScrollView,
+    TouchableOpacity,
+    Modal,
+    Linking,
+    Alert,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { linkList, islamicApps } from "../homepageComponent/LinkData";
+import { useNavigation } from "@react-navigation/native";
 import { useAuth } from "../../layout/AuthProvider";
+
+import JobProfileModal from "../../job/JobProfileModal";
 import CreateAdvertisementModal from "../../advertisement/CreateAdvertisementModal";
 import CreateJobModal from "../../job/CreateJobModal";
 import CreatePostHome from "../post/CreatePostHome";
 
 export default function SidebarLeft({
-    fetchJobProfile, 
+    fetchJobProfile,
     show,
     setShow,
     jobProfile,
@@ -27,95 +32,30 @@ export default function SidebarLeft({
     setShowJobCreate,
     videoCount,
     handleVideoClick,
-    handlePostCreated}) {
+    handlePostCreated,
+}) {
+    const navigation = useNavigation();
+    const auth = useAuth();
+
+    // Supports either a context returning { user } or the user directly.
+    const authUser = auth?.user ?? auth;
 
     const [showCreatePost, setShowCreatePost] = useState(false);
-
     const [showAppDownload, setShowAppDownload] = useState(true);
     const [seeMoreApps, setSeeMoreApps] = useState(false);
-
-    const navigate = useNavigate();
-    const authUser = useAuth();
-
     const [successMessage, setSuccessMessage] = useState("");
-    const [showHeader, setShowHeader] = useState(true);
-
-    const lastScrollY = useRef(0);
-    const scrollTimeout = useRef(null);
-
-    const [isScrolling, setIsScrolling] = useState(false);
-    const scrollTimerRef = useRef(null);
-
-    const handleMessagesScroll = () => {
-        setIsScrolling(true);
-
-        clearTimeout(scrollTimerRef.current);
-
-        scrollTimerRef.current = setTimeout(() => {
-            setIsScrolling(false);
-        }, 700);
-    };
 
     useEffect(() => {
-        return () => {
-            clearTimeout(scrollTimerRef.current);
-            clearTimeout(scrollTimeout.current);
-        };
-    }, []);
+        if (!successMessage) return;
 
-    useEffect(() => {
-        const handleScroll = () => {
-            const currentScrollY = window.scrollY;
-
-            if (currentScrollY <= 10) {
-                setShowHeader(true);
-                lastScrollY.current = currentScrollY;
-                return;
-            }
-
-            if (currentScrollY > lastScrollY.current) {
-                setShowHeader(false);
-            }
-
-            if (currentScrollY < lastScrollY.current) {
-                setShowHeader(true);
-            }
-
-            lastScrollY.current = currentScrollY;
-
-            clearTimeout(scrollTimeout.current);
-
-            scrollTimeout.current = setTimeout(() => {
-                setShowHeader(true);
-            }, 500);
-        };
-
-        window.addEventListener("scroll", handleScroll, {
-            passive: true,
-        });
-
-        return () => {
-            window.removeEventListener("scroll", handleScroll);
-            clearTimeout(scrollTimeout.current);
-        };
-    }, []);
-
-    const handleJobCreated = (job) => {
-
-        setShowJobCreate(false);
-
-        setSuccessMessage(
-            "🎉 Job created successfully. It is now waiting for admin approval."
-        );
-
-        setTimeout(() => {
+        const timer = setTimeout(() => {
             setSuccessMessage("");
         }, 5000);
 
-    };
+        return () => clearTimeout(timer);
+    }, [successMessage]);
 
     const filteredLinks = linkList.filter((item) => {
-
         if (
             item.admin_choice &&
             item.admin_choice !== authUser?.admin_choice
@@ -127,310 +67,260 @@ export default function SidebarLeft({
     });
 
     const isPendingProfile = !jobProfile;
-    const isApprovedProfile = jobProfile;
+    const isApprovedProfile = !!jobProfile;
+
+    // Update these names to match the screens registered in your navigator.
+    const routeMap = {
+        "/job-finder": "JobFinder",
+        "/post/video": "ReelVideo",
+    };
+
+    const navigateToLink = (link, screen) => {
+        const routeName = screen || routeMap[link];
+
+        if (routeName) {
+            navigation.navigate(routeName);
+            return;
+        }
+
+        // If your LinkData contains route names rather than URL paths,
+        // those names can be used directly.
+        if (link && !link.startsWith("/")) {
+            navigation.navigate(link);
+            return;
+        }
+
+        Alert.alert(
+            "Navigation",
+            `Please add the screen mapping for ${link} in SidebarLeft.`
+        );
+    };
+
+    const handleJobAction = () => {
+        if (isPendingProfile) {
+            setShow(true);
+            return;
+        }
+
+        if (isApprovedProfile && jobProfile?.type === "creator") {
+            setShowJobCreate(true);
+            return;
+        }
+
+        if (isApprovedProfile && jobProfile?.type === "finder") {
+            navigation.navigate("JobFinder");
+        }
+    };
+
+    const handleItemPress = (item) => {
+        if (item.jobAction) {
+            handleJobAction();
+            return;
+        }
+
+        if (item.createPost) {
+            setShowCreatePost((previous) => !previous);
+            return;
+        }
+
+        if (item.toggle) {
+            setShowAdvertisement(!showAdvertisement);
+            return;
+        }
+
+        if (item.appDownload) {
+            setShowAppDownload((previous) => !previous);
+            return;
+        }
+
+        if (item.link === "/post/video") {
+            handleVideoClick?.();
+            navigateToLink(item.link, item.screen);
+            return;
+        }
+
+        if (item.link) {
+            navigateToLink(item.link, item.screen);
+        }
+    };
+
+    const handleJobCreated = () => {
+        setShowJobCreate(false);
+
+        setSuccessMessage(
+            "Job created successfully. It is now waiting for admin approval."
+        );
+    };
+
+    const openExternalLink = async (url) => {
+        if (!url) return;
+
+        try {
+            await Linking.openURL(url);
+        } catch {
+            Alert.alert("Unable to open link", "Please try again later.");
+        }
+    };
+
+    // LinkData should provide iconName instead of web JSX icons.
+    const renderIcon = (iconName, size = 22, color = "currentColor") => {
+        return (
+            <Ionicons
+                name={iconName || "ellipse-outline"}
+                size={size}
+                color={color === "currentColor" ? "#64748b" : color}
+            />
+        );
+    };
+
+    const getJobIcon = () => {
+        if (isPendingProfile) return "briefcase-outline";
+        if (jobProfile?.type === "creator") return "add-circle-outline";
+        return "search-outline";
+    };
 
     return (
-        <>
+        <View className="flex-1 bg-white dark:bg-gray-950">
 
-            <aside
-            onScroll={handleMessagesScroll}
-            className={`
-                fixed hidden sm:block
-                top-[75px] left-2
-                h-[90vh] w-72
-                shadow-md p-4 z-40
-                bg-[var(--bg-color)] border-r
-                text-[var(--text-color)]
-                transform transition-transform duration-300
-
-                overflow-y-auto
-
-                scrollbar-thin
-                scrollbar-track-transparent
-
-                ${
-                isScrolling
-                    ? "scrollbar-thumb-gray-200"
-                    : "scrollbar-thumb-transparent"
-                }
-            `}
+            {/* SIDEBAR CONTENT */}
+            <ScrollView
+                className="flex-1"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 30 }}
             >
+                <View className="px-3 pt-4">
 
-                <div className="mb-6">
+                    {/* SUCCESS MESSAGE */}
+                    {!!successMessage && (
+                        <View className="mb-4 rounded-xl bg-green-100 p-3">
+                            <Text className="text-sm font-medium text-green-800">
+                                {successMessage}
+                            </Text>
+                        </View>
+                    )}
 
-                    <ul>
+                    {filteredLinks.map((item) => (
+                        <View key={item.id}>
 
-                        {filteredLinks.map((list) => (
-
-                            list.jobAction ? (
-
-                                // JOB PROFILE / FIND bold
-
-                                <li
-                                    key={list.id}
-                                    onClick={() => {
-
-                                        if (isPendingProfile) {
-                                            setShow(true);
-                                            return;
-                                        }
-
-                                        if (
-                                            isApprovedProfile &&
-                                            jobProfile?.type === "creator"
-                                        ) {
-                                            setShowJobCreate(true);
-                                            return;
-                                        }
-
-                                        if (
-                                            isApprovedProfile &&
-                                            jobProfile?.type === "finder"
-                                        ) {
-                                            navigate("/job-finder");
-                                            return;
-                                        }
-
-                                    }}
-                                    className="
-                                        flex items-center gap-3 p-2
-                                        hover:border border-green-700
-                                        rounded-lg transition cursor-pointer
-                                    "
+                            {/* JOB PROFILE / FIND JOB */}
+                            {item.jobAction ? (
+                                <TouchableOpacity
+                                    activeOpacity={0.7}
+                                    onPress={handleJobAction}
+                                    className="mb-2 flex-row items-center rounded-xl p-3"
                                 >
+                                    <View className="mr-3 h-9 w-9 items-center justify-center rounded-full">
+                                        {renderIcon(getJobIcon(), 23)}
+                                    </View>
 
-                                    <div
-                                        className="
-                                            w-8 h-8 flex items-center
-                                            justify-center rounded-full
-                                            text-[var(--text-color)]
-                                            text-lg font-semibold
-                                        "
-                                    >
-
-                                        {isPendingProfile ? (
-                                            <Briefcase size={22} />
-                                        ) : jobProfile?.type === "creator" ? (
-                                            <PlusCircle size={22} />
-                                        ) : (
-                                            <Search size={22} />
-                                        )}
-
-                                    </div>
-
-                                    <div className="flex flex-col">
-
-                                        <span
-                                            className="
-                                                text-[var(--text-color)]
-                                                text-sm
-                                            "
-                                        >
-                                            {isPendingProfile
-                                                ? "Post / Find Halal Job"
-                                                : jobProfile?.type === "creator"
-                                                    ? "Post Job"
-                                                    : "Find Job"}
-                                        </span>
-
-                                    </div>
-
-                                </li>
-
+                                    <Text className="flex-1 text-sm font-medium text-gray-800 dark:text-gray-100">
+                                        {isPendingProfile
+                                            ? "Post / Find Halal Job"
+                                            : jobProfile?.type === "creator"
+                                                ? "Post Job"
+                                                : "Find Job"}
+                                    </Text>
+                                </TouchableOpacity>
                             ) : (
-
-                                // OTHER SIDEBAR ITEMS
-
-                                <li key={list.id}>
-
-                                    <div
-                                        onClick={() => {
-
-                                            // CREATE POST
-                                            if (list.createPost) {
-                                                setShowCreatePost(
-                                                    (prev) => !prev
-                                                );
-                                                return;
-                                            }
-
-                                            // ADVERTISEMENT
-                                            if (list.toggle) {
-                                                setShowAdvertisement(
-                                                    !showAdvertisement
-                                                );
-                                                return;
-                                            }
-
-                                            // APP DOWNLOAD
-                                            if (list.appDownload) {
-                                                setShowAppDownload(
-                                                    !showAppDownload
-                                                );
-                                                return;
-                                            }
-
-                                            // VIDEO
-                                            if (list.link === "/post/video") {
-                                                handleVideoClick();
-                                                navigate(list.link);
-                                                return;
-                                            }
-
-                                            // NORMAL NAVIGATION
-                                            if (list.link) {
-                                                navigate(list.link);
-                                            }
-
-                                        }}
-                                        className={`
-                                            flex items-center gap-3 p-2
-                                            rounded-lg transition
-                                            cursor-pointer
-                                            hover:border border-green-700
-                                            ${
-                                                list.createPost
-                                                    ? "font-semibold"
-                                                    : ""
-                                            }
-                                        `}
+                                <>
+                                    {/* OTHER SIDEBAR ITEMS */}
+                                    <TouchableOpacity
+                                        activeOpacity={0.7}
+                                        onPress={() => handleItemPress(item)}
+                                        className="mb-1 flex-row items-center rounded-xl p-3"
                                     >
+                                        <View className="relative mr-3 h-9 w-9 items-center justify-center rounded-full">
+                                            {renderIcon(item.iconName, 23)}
 
-                                        <div
-                                            className="
-                                                relative w-8 h-8
-                                                flex items-center
-                                                justify-center rounded-full
-                                                text-[var(--text-color)]
-                                                text-lg font-semibold
-                                            "
-                                        >
-
-                                            {list.icon}
-
-                                            {/* VIDEO COUNT */}
-                                            {list.link === "/post/video" &&
+                                            {item.link === "/post/video" &&
                                                 videoCount > 0 && (
-
-                                                    <span
-                                                        className="
-                                                            absolute -top-2 -right-2
-                                                            min-w-[18px] h-[18px]
-                                                            flex items-center justify-center
-                                                            bg-red-500 text-white
-                                                            text-[10px] 
-                                                            px-1 rounded-full
-                                                        "
-                                                    >
-                                                        {videoCount > 15
-                                                            ? "15+"
-                                                            : videoCount}
-                                                    </span>
-
+                                                    <View className="absolute -right-2 -top-2 min-w-[19px] items-center justify-center rounded-full bg-red-500 px-1 py-0.5">
+                                                        <Text className="text-[10px] font-bold text-white">
+                                                            {videoCount > 15
+                                                                ? "15+"
+                                                                : videoCount}
+                                                        </Text>
+                                                    </View>
                                                 )}
+                                        </View>
 
-                                        </div>
-
-                                        <div className="flex flex-col flex-1">
-
-                                            <span
-                                                className="
-                                                    text-sm
-                                                    text-[var(--text-color)]
-                                                "
-                                            >
-                                                {list.name}
-                                            </span>
-
-                                        </div>
-
-                                    </div>
-
+                                        <Text
+                                            className={`flex-1 text-sm text-gray-800 dark:text-gray-100 ${
+                                                item.createPost
+                                                    ? "font-bold"
+                                                    : "font-medium"
+                                            }`}
+                                        >
+                                            {item.name}
+                                        </Text>
+                                    </TouchableOpacity>
 
                                     {/* ISLAMIC APP DOWNLOAD LIST */}
-
-                                    {list.appDownload && showAppDownload && (
-
-                                        <div className="ml-10 space-y-2">
+                                    {item.appDownload && showAppDownload && (
+                                        <View className="ml-10 mb-3">
 
                                             {(seeMoreApps
                                                 ? islamicApps
                                                 : islamicApps.slice(0, 5)
                                             ).map((app) => (
-
-                                                <button
+                                                <TouchableOpacity
                                                     key={app.id}
-                                                    type="button"
-                                                    onClick={() =>
-                                                        window.open(
-                                                            app.link,
-                                                            "_blank",
-                                                            "noopener,noreferrer"
-                                                        )
+                                                    activeOpacity={0.7}
+                                                    onPress={() =>
+                                                        openExternalLink(app.link)
                                                     }
-                                                    className="
-                                                        w-full text-left
-                                                        hover:border border-green-700
-                                                        flex items-center gap-2
-                                                        text-sm p-2 rounded-lg
-                                                        text-[var(--text-color)]
-                                                    "
+                                                    className="mb-1 flex-row items-center rounded-lg p-2"
                                                 >
+                                                    {renderIcon(
+                                                        app.iconName,
+                                                        18
+                                                    )}
 
-                                                    {app.icon}
-
-                                                    <span>{app.name}</span>
-
-                                                </button>
-
+                                                    <Text className="ml-2 flex-1 text-sm text-gray-700 dark:text-gray-200">
+                                                        {app.name}
+                                                    </Text>
+                                                </TouchableOpacity>
                                             ))}
 
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    setSeeMoreApps(!seeMoreApps)
+                                            <TouchableOpacity
+                                                onPress={() =>
+                                                    setSeeMoreApps(
+                                                        (previous) => !previous
+                                                    )
                                                 }
-                                                className="
-                                                    text-sm font-semibold
-                                                    text-blue-600 pb-2
-                                                "
+                                                className="py-2"
                                             >
-                                                {seeMoreApps
-                                                    ? "See Less"
-                                                    : "See More"}
-                                            </button>
-
-                                        </div>
-
+                                                <Text className="text-sm font-semibold text-blue-600">
+                                                    {seeMoreApps
+                                                        ? "See Less"
+                                                        : "See More"}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
                                     )}
-
-                                </li>
-
-                            )
-
-                        ))}
-
-                    </ul>
-
-                </div>
-
-            </aside>
-
+                                </>
+                            )}
+                        </View>
+                    ))}
+                </View>
+            </ScrollView>
 
             {/* CREATE POST MODAL */}
-
-            {showCreatePost && (
-                 <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-3">
-                <CreatePostHome
-                    handlePostCreated={handlePostCreated}
-                    onClose={() => setShowCreatePost(false)}
-                />
-            </div>
-            )}
-
+            <Modal
+                visible={showCreatePost}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowCreatePost(false)}
+            >
+                <View className="flex-1 justify-center bg-black/70 p-3">
+                    <CreatePostHome
+                        handlePostCreated={handlePostCreated}
+                        onClose={() => setShowCreatePost(false)}
+                    />
+                </View>
+            </Modal>
 
             {/* JOB PROFILE MODAL */}
-
             <JobProfileModal
                 onClose={() => setShow(false)}
                 show={show}
@@ -439,117 +329,70 @@ export default function SidebarLeft({
                 setShowSuccessModal={setShowSuccessModal}
             />
 
-
             {/* JOB PROFILE SUCCESS MODAL */}
+            <Modal
+                visible={!!showSuccessModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowSuccessModal(false)}
+            >
+                <View className="flex-1 items-center justify-center bg-black/60 px-5">
+                    <View className="w-full max-w-lg rounded-3xl bg-white p-6">
 
-            {showSuccessModal && (
-
-                <div
-                    className="
-                        fixed inset-0 z-50
-                        flex items-center justify-center
-                        bg-black/50 p-4
-                    "
-                >
-
-                    <div
-                        className="
-                            bg-white rounded-3xl shadow-2xl
-                            max-w-lg w-full p-8 text-center
-                        "
-                    >
-
-                        <div
-                            className="
-                                w-20 h-20 rounded-full
-                                bg-green-700 mx-auto
-                                flex items-center justify-center mb-5
-                            "
-                        >
-
-                            <CheckCircle2
-                                size={50}
-                                className="text-green-600"
+                        <View className="mb-5 h-20 w-20 self-center items-center justify-center rounded-full bg-green-100">
+                            <Ionicons
+                                name="checkmark-circle"
+                                size={55}
+                                color="#16a34a"
                             />
+                        </View>
 
-                        </div>
-
-                        <h2 className="text-2xl font-bold mb-3">
+                        <Text className="mb-3 text-center text-2xl font-bold text-gray-900">
                             Thank You!
-                        </h2>
+                        </Text>
 
-                        <p className="text-gray-600 leading-7">
-                            Your Job Profile has been
-                            submitted successfully.
-                        </p>
+                        <Text className="text-center leading-6 text-gray-600">
+                            Your Job Profile has been submitted successfully.
+                        </Text>
 
-                        <p className="text-gray-600 leading-7 mt-3">
-                            Please wait for platform
-                            approval before you can
-                            continue to post jobs or
-                            search for jobs on our
+                        <Text className="mt-3 text-center leading-6 text-gray-600">
+                            Please wait for platform approval before you can
+                            continue to post jobs or search for jobs on our
                             platform.
-                        </p>
+                        </Text>
 
-                        <div
-                            className="
-                                mt-6 rounded-2xl
-                                bg-blue-50 border border-blue-200
-                                p-4 text-sm text-gray-700
-                            "
+                        <View className="mt-5 rounded-2xl border border-blue-200 bg-blue-50 p-4">
+                            <Text className="text-sm leading-6 text-gray-700">
+                                Your profile is currently under review. You
+                                will gain access to job-related features once
+                                it has been approved.
+                            </Text>
+                        </View>
+
+                        <TouchableOpacity
+                            onPress={() => setShowSuccessModal(false)}
+                            className="mt-7 items-center rounded-xl bg-blue-600 py-3"
                         >
-                            Your profile is currently
-                            under review. You will gain
-                            access to job-related
-                            features once it has been
-                            approved.
-                        </div>
-
-                        <button
-                            onClick={() =>
-                                setShowSuccessModal(false)
-                            }
-                            className="
-                                mt-8 bg-blue-600 text-white
-                                px-8 py-3 rounded-xl
-                                hover:bg-blue-700 transition-all
-                            "
-                        >
-                            Continue
-                        </button>
-
-                    </div>
-
-                </div>
-
-            )}
-
+                            <Text className="font-semibold text-white">
+                                Continue
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
 
             {/* ADVERTISEMENT MODAL */}
-
-            {showAdvertisement && (
-
-                <div>
-
-                    <CreateAdvertisementModal
-                        onClose={() => setShowAdvertisement(false)}
-                        isOpen={showAdvertisement}
-                    />
-
-                </div>
-
-            )}
-
+            <CreateAdvertisementModal
+                onClose={() => setShowAdvertisement(false)}
+                isOpen={showAdvertisement}
+            />
 
             {/* CREATE JOB MODAL */}
-
             <CreateJobModal
                 open={showJobCreate}
                 onClose={() => setShowJobCreate(false)}
                 onCreated={handleJobCreated}
             />
-
-        </>
+        </View>
     );
 }
- 
