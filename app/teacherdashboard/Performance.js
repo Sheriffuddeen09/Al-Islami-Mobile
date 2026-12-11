@@ -1,11 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+
+import React, { useEffect, useMemo, useState } from "react";
+
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  PieChart, Pie, Cell
-} from "recharts";
+  View,
+  Text,
+  ScrollView,
+  ActivityIndicator,
+  TextInput,
+  Pressable,
+  Dimensions,
+} from "react-native";
+
+import {
+  BarChart,
+  PieChart,
+} from "react-native-chart-kit";
+
+import { CalendarDays, Filter, X } from "lucide-react-native";
+
 import api from "../Api/axios";
 
 const COLORS = ["#16a34a", "#dc2626"];
+const screenWidth = Dimensions.get("window").width;
 
 export default function Performance() {
   const [students, setStudents] = useState([]);
@@ -13,186 +29,455 @@ export default function Performance() {
   const [performance, setPerformance] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  /* FILTER STATE */
+  // FILTER STATE
   const [selectedClass, setSelectedClass] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
 
+  // FETCH ANALYTICS
   useEffect(() => {
-  const fetchAnalytics = async () => {
-    try {
-      const [
-        studentsRes,
-        accuracyRes,
-        performanceRes,
-      ] = await Promise.all([
-        api.get("/api/analytics/students"),
-        api.get("/api/analytics/accuracy"),
-        api.get("/api/analytics/performance"),
-      ]);
+    const fetchAnalytics = async () => {
+      try {
+        const [
+          studentsRes,
+          accuracyRes,
+          performanceRes,
+        ] = await Promise.all([
+          api.get("/api/analytics/students"),
+          api.get("/api/analytics/accuracy"),
+          api.get("/api/analytics/performance"),
+        ]);
 
-      setStudents(studentsRes.data);
-      setAccuracy(accuracyRes.data);
-      setPerformance(performanceRes.data); // ✅ REQUIRED
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+        setStudents(studentsRes.data);
+        setAccuracy(accuracyRes.data);
+        setPerformance(performanceRes.data);
+      } catch (err) {
+        console.error("Analytics error:", err);
+      } finally {
+        setLoading(false);
+      }
+    };
 
-  fetchAnalytics();
-}, []);
+    fetchAnalytics();
+  }, []);
 
-  /* ===== FILTER LOGIC ===== */
+  // AVAILABLE CLASSES
+  const classes = useMemo(() => {
+    return [
+      "all",
+      ...new Set(
+        students
+          .map((student) => student.class)
+          .filter(Boolean)
+      ),
+    ];
+  }, [students]);
+
+  // FILTER STUDENTS
   const filteredStudents = useMemo(() => {
-    return students.filter(s => {
-      if (selectedClass !== "all" && s.class !== selectedClass) return false;
+    return students.filter((student) => {
+      if (
+        selectedClass !== "all" &&
+        student.class !== selectedClass
+      ) {
+        return false;
+      }
 
-      if (startDate && new Date(s.created_at) < new Date(startDate)) return false;
-      if (endDate && new Date(s.created_at) > new Date(endDate)) return false;
+      if (startDate) {
+        const studentDate = new Date(student.created_at);
+        const fromDate = new Date(startDate);
+
+        if (studentDate < fromDate) return false;
+      }
+
+      if (endDate) {
+        const studentDate = new Date(student.created_at);
+        const toDate = new Date(endDate);
+
+        toDate.setHours(23, 59, 59, 999);
+
+        if (studentDate > toDate) return false;
+      }
 
       return true;
     });
   }, [students, selectedClass, startDate, endDate]);
 
-  if (loading) return (
-      <div className="text-black flex items-center justify-center h-10">
-        <div className="text-black animate-spin rounded-full h-6 w-6 my-10 border-t-4 border-blue-500 border-solid"></div>
-      </div>
+  if (loading) {
+    return (
+      <View className="flex-1 items-center justify-center py-10">
+        <ActivityIndicator size="large" color="#2563EB" />
+        <Text className="text-gray-500 mt-3">
+          Loading performance...
+        </Text>
+      </View>
     );
+  }
 
-  /* ===== CHART DATA ===== */
-  const performanceChart = [
-  { name: "Assignments", score: performance?.assignments ?? 0 },
-  { name: "Exams", score: performance?.exams ?? 0 },
-];
+  // CHART VALUES
+  const assignmentScore = Number(performance?.assignments ?? 0);
+  const examScore = Number(performance?.exams ?? 0);
 
+  const assignmentAccuracy = Number(
+    accuracy?.assignment_accuracy ?? 0
+  );
 
-  const accuracyChart = [
-  { name: "Assignment Accuracy", value: accuracy?.assignment_accuracy ?? 0 },
-  { name: "Exam Accuracy", value: accuracy?.exam_accuracy ?? 0 },
-];
+  const examAccuracy = Number(
+    accuracy?.exam_accuracy ?? 0
+  );
 
+  const overallPerformance = (
+    (assignmentScore + examScore) / 2
+  ).toFixed(1);
+
+  const performanceData = {
+    labels: ["Assignments", "Exams"],
+    datasets: [
+      {
+        data: [assignmentScore, examScore],
+      },
+    ],
+  };
+
+  const accuracyData = [
+    {
+      name: "Assignment Accuracy",
+      population: assignmentAccuracy,
+      color: COLORS[0],
+      legendFontColor: "#374151",
+      legendFontSize: 11,
+    },
+    {
+      name: "Exam Accuracy",
+      population: examAccuracy,
+      color: COLORS[1],
+      legendFontColor: "#374151",
+      legendFontSize: 11,
+    },
+  ].filter((item) => item.population > 0);
+
+  const chartConfig = {
+    backgroundGradientFrom: "#FFFFFF",
+    backgroundGradientTo: "#FFFFFF",
+    decimalPlaces: 1,
+    color: (opacity = 1) => `rgba(37, 99, 235, ${opacity})`,
+    labelColor: (opacity = 1) =>
+      `rgba(75, 85, 99, ${opacity})`,
+    propsForBackgroundLines: {
+      stroke: "#E5E7EB",
+    },
+    barPercentage: 0.6,
+  };
+
+  const clearFilters = () => {
+    setSelectedClass("all");
+    setStartDate("");
+    setEndDate("");
+  };
 
   return (
-    <div className="text-black sm:p-6 py-3 sm:space-y-8">
+    <ScrollView
+      className="flex-1 bg-gray-100"
+      contentContainerStyle={{ padding: 14, paddingBottom: 40 }}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* HEADER */}
+      <View className="border-b-2 border-blue-500 pb-3 mb-4">
+        <Text className="font-bold text-xl text-black">
+          Your Performance
+        </Text>
+      </View>
 
-      {/* ===== STATS ===== */}
-      <p className="font-bold border-b-2 p-2 text-xl border-blue-500 mb-3 -mt-5">
-        Your Performance
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-3 sm:gap-4 gap-1 mb-4">
-      <div className="bg-white p-4 rounded shadow text-center">
-        <p className="text-gray-500 text-sm">Assignment Accuracy</p>
-        <p className="text-2xl font-bold">
-          {accuracy?.assignment_accuracy?.toFixed(1) || '0.0'}%
-        </p>
-      </div>
+      {/* STATISTICS */}
+      <View className="gap-3 mb-6">
+        <StatCard
+          title="Assignment Accuracy"
+          value={`${assignmentAccuracy.toFixed(1)}%`}
+        />
 
-      <div className="bg-white p-4 rounded shadow text-center">
-        <p className="text-gray-500 text-sm">Exam Accuracy</p>
-        <p className="text-2xl font-bold">
-          {accuracy?.exam_accuracy?.toFixed(1) || '0.0'}%
-        </p>
-      </div>
+        <StatCard
+          title="Exam Accuracy"
+          value={`${examAccuracy.toFixed(1)}%`}
+        />
 
-      <div className="bg-white p-4 rounded shadow text-center">
-        <p className="text-gray-500 text-sm">Overall Performance</p>
-        <p className="text-2xl font-bold">
-          {(
-            (performance?.assignments + performance?.exams) / 2
-          ).toFixed(1)}%
-        </p>
-      </div>
-    </div>
+        <StatCard
+          title="Overall Performance"
+          value={`${overallPerformance}%`}
+        />
+      </View>
 
+      {/* FILTER BUTTON */}
+      <Pressable
+        onPress={() => setShowFilters(!showFilters)}
+        className="flex-row items-center justify-center gap-2 bg-white rounded-xl p-3 mb-4 border border-gray-200"
+      >
+        <Filter size={18} color="#2563EB" />
 
-      {/* ===== CHARTS ===== */}
-      <div className="text-black grid grid-cols-1 md:grid-cols-2 gap-6">
+        <Text className="text-blue-600 font-semibold">
+          {showFilters ? "Hide Filters" : "Filter Students"}
+        </Text>
+      </Pressable>
 
-        {/* BAR CHART */}
-        <div className="text-black bg-white p-4 rounded shadow">
-          <h3 className="text-black font-semibold mb-3">Performance Comparison</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <BarChart data={performanceChart}>
-              <XAxis dataKey="name" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="score" fill="#2563eb" />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+      {/* FILTERS */}
+      {showFilters && (
+        <View className="bg-white rounded-xl p-4 mb-5">
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="font-bold text-black">
+              Student Filters
+            </Text>
 
-        {/* PIE CHART */}
-        <div className="text-black bg-white p-4 rounded shadow">
-          <h3 className="text-black font-semibold mb-3">Answer Accuracy</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <PieChart>
-              <Pie
-                data={accuracyChart}
-                dataKey="value"
-                nameKey="name"
-                innerRadius={60}
-                outerRadius={90}
-                label
-              >
-                {accuracyChart.map((_, i) => (
-                  <Cell key={i} fill={COLORS[i]} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
+            <Pressable onPress={clearFilters}>
+              <Text className="text-red-600 font-semibold">
+                Clear
+              </Text>
+            </Pressable>
+          </View>
 
-      {/* ===== STUDENT TABLE =====  */}
+          <Text className="text-gray-600 text-sm mb-2">
+            Class
+          </Text>
 
-      <div>
-        <h2 className="text-black font-semibold my-3 text-sm">Student Performance</h2>
-    
-       <div className="overflow-x-auto max-h-[70vh] border rounded-lg shadow-md w-80 no-scrollbar sm:w-full scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-          <table className="min-w-full divide-y divide-white bg-white">
-                 {filteredStudents.length === 0 && (
-        <p className="text-gray-500 p-4 text-center whitespace-nowrap">No Student Performance Available</p>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            className="mb-4"
+          >
+            {classes.map((className) => {
+              const selected = selectedClass === className;
+
+              return (
+                <Pressable
+                  key={className}
+                  onPress={() => setSelectedClass(className)}
+                  className={`px-4 py-2 rounded-full mr-2 ${
+                    selected ? "bg-blue-600" : "bg-gray-100"
+                  }`}
+                >
+                  <Text
+                    className={`font-medium ${
+                      selected ? "text-white" : "text-gray-700"
+                    }`}
+                  >
+                    {className === "all" ? "All Classes" : className}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          <Text className="text-gray-600 text-sm mb-2">
+            Start Date (YYYY-MM-DD)
+          </Text>
+
+          <View className="flex-row items-center bg-gray-100 rounded-xl px-3 mb-3">
+            <CalendarDays size={18} color="#6B7280" />
+
+            <TextInput
+              value={startDate}
+              onChangeText={setStartDate}
+              placeholder="2026-01-01"
+              placeholderTextColor="#9CA3AF"
+              className="flex-1 p-3 text-black"
+              autoCapitalize="none"
+            />
+
+            {startDate ? (
+              <Pressable onPress={() => setStartDate("")}>
+                <X size={18} color="#6B7280" />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Text className="text-gray-600 text-sm mb-2">
+            End Date (YYYY-MM-DD)
+          </Text>
+
+          <View className="flex-row items-center bg-gray-100 rounded-xl px-3">
+            <CalendarDays size={18} color="#6B7280" />
+
+            <TextInput
+              value={endDate}
+              onChangeText={setEndDate}
+              placeholder="2026-12-31"
+              placeholderTextColor="#9CA3AF"
+              className="flex-1 p-3 text-black"
+              autoCapitalize="none"
+            />
+
+            {endDate ? (
+              <Pressable onPress={() => setEndDate("")}>
+                <X size={18} color="#6B7280" />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
       )}
-            <thead className="bg-gray-50 sticky top-0 z-10">
-              <tr>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium uppercase tracking-wider">Rank</th>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium uppercase tracking-wider">Name</th>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium whitespace-nowrap uppercase tracking-wider">Average</th>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium uppercase whitespace-nowrap tracking-wider">Assignment</th>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium uppercase tracking-wider">Exam</th>
-                <th className="px-4 py-3 text-left text-gray-600 font-medium uppercase tracking-wider">Badges</th>
-              </tr>
-            </thead>
-            <tbody className="bg-white divide-y divide-gray-200">
-              {filteredStudents.map(s => (
-                <tr key={s.id} className="hover:bg-gray-50 transition-colors duration-200">
-                  <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{s.rank}</td>
-                  <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{s.name}</td>
-                  <td>{(((s.assignment_avg ?? 0) + (s.exam_avg ?? 0)) / 2).toFixed(1)}%</td>
-                  <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{s.assignment_avg || "--"}</td>
-                  <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{s.exam_avg || "--"}</td>
-                  <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">{s.total_badges || "--"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        </div>
-      
-    </div>
+
+      {/* PERFORMANCE CHART */}
+      <View className="bg-white p-4 rounded-xl shadow-sm mb-5">
+        <Text className="font-semibold text-black mb-4">
+          Performance Comparison
+        </Text>
+
+        <BarChart
+          data={performanceData}
+          width={Math.max(screenWidth - 60, 260)}
+          height={240}
+          chartConfig={chartConfig}
+          fromZero
+          showValuesOnTopOfBars
+          yAxisSuffix="%"
+          style={{
+            borderRadius: 12,
+          }}
+        />
+      </View>
+
+      {/* ACCURACY CHART */}
+      <View className="bg-white p-4 rounded-xl shadow-sm mb-6">
+        <Text className="font-semibold text-black mb-4">
+          Answer Accuracy
+        </Text>
+
+        {accuracyData.length > 0 ? (
+          <PieChart
+            data={accuracyData}
+            width={Math.max(screenWidth - 60, 260)}
+            height={220}
+            chartConfig={chartConfig}
+            accessor="population"
+            backgroundColor="transparent"
+            paddingLeft="15"
+            absolute
+            hasLegend
+          />
+        ) : (
+          <View className="items-center py-10">
+            <Text className="text-gray-500">
+              No accuracy data available
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {/* STUDENT PERFORMANCE */}
+      <View>
+        <View className="flex-row items-center justify-between mb-3">
+          <Text className="font-semibold text-black text-base">
+            Student Performance
+          </Text>
+
+          <Text className="text-gray-500 text-xs">
+            {filteredStudents.length} students
+          </Text>
+        </View>
+
+        {filteredStudents.length === 0 ? (
+          <View className="bg-white rounded-xl p-6 items-center">
+            <Text className="text-gray-500 text-center">
+              No Student Performance Available
+            </Text>
+          </View>
+        ) : (
+          filteredStudents.map((student, index) => {
+            const assignment = Number(
+              student.assignment_avg ?? 0
+            );
+
+            const exam = Number(student.exam_avg ?? 0);
+
+            const average = (
+              (assignment + exam) / 2
+            ).toFixed(1);
+
+            return (
+              <View
+                key={student.id || index}
+                className="bg-white rounded-xl p-4 mb-3 shadow-sm"
+              >
+                <View className="flex-row items-center justify-between mb-3">
+                  <View className="flex-row items-center gap-2">
+                    <View className="bg-blue-100 rounded-full w-9 h-9 items-center justify-center">
+                      <Text className="font-bold text-blue-700">
+                        {student.rank || index + 1}
+                      </Text>
+                    </View>
+
+                    <View className="flex-1">
+                      <Text
+                        className="font-bold text-gray-900"
+                        numberOfLines={1}
+                      >
+                        {student.name}
+                      </Text>
+
+                      <Text className="text-gray-500 text-xs">
+                        Rank #{student.rank || index + 1}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View className="bg-green-100 px-3 py-2 rounded-lg">
+                    <Text className="text-green-700 font-bold">
+                      {average}%
+                    </Text>
+                  </View>
+                </View>
+
+                <View className="flex-row gap-2">
+                  <StudentMetric
+                    label="Assignment"
+                    value={student.assignment_avg}
+                  />
+
+                  <StudentMetric
+                    label="Exam"
+                    value={student.exam_avg}
+                  />
+
+                  <StudentMetric
+                    label="Badges"
+                    value={student.total_badges}
+                  />
+                </View>
+              </View>
+            );
+          })
+        )}
+      </View>
+    </ScrollView>
   );
 }
 
-/* ===== SMALL CARD ===== */
+// STATISTICS CARD
 function StatCard({ title, value }) {
   return (
-    <div className="text-black bg-white rounded shadow p-4 text-center">
-      <p className="text-black text-sm text-gray-500">{title}</p>
-      <p className="text-black text-2xl font-bold">{value}</p>
-    </div>
+    <View className="bg-white rounded-xl shadow-sm p-4 items-center">
+      <Text className="text-gray-500 text-sm">
+        {title}
+      </Text>
+
+      <Text className="text-black text-2xl font-bold mt-1">
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+// STUDENT METRIC
+function StudentMetric({ label, value }) {
+  return (
+    <View className="flex-1 bg-gray-50 rounded-lg p-3">
+      <Text className="text-gray-500 text-xs">
+        {label}
+      </Text>
+
+      <Text className="font-semibold text-gray-900 mt-1">
+        {value === null || value === undefined || value === 0
+          ? "--"
+          : value}
+      </Text>
+    </View>
   );
 }

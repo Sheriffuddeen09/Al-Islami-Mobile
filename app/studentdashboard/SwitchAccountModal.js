@@ -1,4 +1,17 @@
-import { useEffect, useState } from "react";
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  ScrollView,
+  Pressable,
+  TextInput,
+  Image,
+  ActivityIndicator,
+  Alert,
+  Switch,
+} from "react-native";
 
 import {
   X,
@@ -6,10 +19,12 @@ import {
   Check,
   Trash2,
   User,
-  Loader2,
-} from "lucide-react";
-import api from "../Api/axios";
+  Eye,
+  EyeOff,
+} from "lucide-react-native";
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import api from "../Api/axios";
 
 export default function SwitchAccountModal({
   open,
@@ -17,431 +32,449 @@ export default function SwitchAccountModal({
   navigate,
   showNotification,
 }) {
+  const [accounts, setAccounts] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
 
-  const [accounts, setAccounts] =
-    useState([]);
+  const [loading, setLoading] = useState(false);
+  const [adding, setAdding] = useState(false);
 
-  const [loading, setLoading] =
-    useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
-  const [adding, setAdding] =
-    useState(false);
+  const [remember, setRemember] = useState(true);
+  const [showPassword, setShowPassword] = useState(false);
 
-  const [email, setEmail] =
-    useState("");
-
-  const [password, setPassword] =
-    useState("");
-
-  const [remember, setRemember] =
-    useState(true);
-  const [showPassword, setShowPassword ] = useState(false)
-  
-
-  const currentUser = JSON.parse(
-    localStorage.getItem("user")
-  );
-
-  // ================= LOAD ACCOUNTS =================
-  useEffect(() => {
-
-    const stored =
-      JSON.parse(
-        localStorage.getItem(
-          "accounts"
-        ) || "[]"
+  // Notifications
+  const notify = (message, type = "success") => {
+    if (showNotification) {
+      showNotification(message, type);
+    } else {
+      Alert.alert(
+        type === "error" ? "Error" : "Notification",
+        message
       );
+    }
+  };
 
-    setAccounts(stored);
+  // Load saved accounts and current user
+  useEffect(() => {
+    if (!open) return;
 
+    const loadAccounts = async () => {
+      try {
+        const storedAccounts = await AsyncStorage.getItem("accounts");
+        const storedUser = await AsyncStorage.getItem("user");
+
+        const parsedAccounts = storedAccounts
+          ? JSON.parse(storedAccounts)
+          : [];
+
+        setAccounts(
+          Array.isArray(parsedAccounts) ? parsedAccounts : []
+        );
+
+        setCurrentUser(
+          storedUser ? JSON.parse(storedUser) : null
+        );
+      } catch (error) {
+        console.error("Failed to load accounts:", error);
+        setAccounts([]);
+        setCurrentUser(null);
+      }
+    };
+
+    loadAccounts();
   }, [open]);
 
-  // ================= ADD ACCOUNT =================
+  // Add another account
   const addAccount = async () => {
-
-    if (!email || !password) {
-      showNotification(
-        "Email and password required",
-        "error"
-      );
+    if (!email.trim() || !password) {
+      notify("Email and password required", "error");
       return;
     }
 
-    try {
+    if (loading) return;
 
+    try {
       setLoading(true);
 
-      await api.get(
-        "/sanctum/csrf-cookie"
-      );
+      await api.get("/sanctum/csrf-cookie");
 
-      const res = await api.post(
-        "/api/login",
-        {
-          email,
-          password,
-          remember_me: remember,
-        }
-      );
+      const res = await api.post("/api/login", {
+        email: email.trim(),
+        password,
+        remember_me: remember,
+      });
 
       const newAccount = {
         token: res.data.token,
         user: res.data.user,
-        expires_at:
-          res.data.expires_at,
+        expires_at: res.data.expires_at,
       };
 
-      // 🔥 SAVE CURRENT USER
-      localStorage.setItem(
-        "token",
-        res.data.token
-      );
+      // Save active account credentials
+      await AsyncStorage.multiSet([
+        ["token", res.data.token],
+        ["user", JSON.stringify(res.data.user)],
+      ]);
 
-      localStorage.setItem(
-        "user",
-        JSON.stringify(
-          res.data.user
-        )
-      );
-
-      // 🔥 SAVE MULTIPLE ACCOUNTS
+      // Save multiple accounts without duplicates
       const updated = [
-
         newAccount,
-
         ...accounts.filter(
-          acc =>
-            acc.user.id !==
-            newAccount.user.id
+          (acc) => acc.user?.id !== newAccount.user?.id
         ),
       ];
 
-      localStorage.setItem(
+      await AsyncStorage.setItem(
+        "accounts",
+        JSON.stringify(updated)
+      );
+
+      setAccounts(updated);
+      setCurrentUser(res.data.user);
+
+      setAdding(false);
+      setEmail("");
+      setPassword("");
+      setShowPassword(false);
+
+      notify("Account added successfully", "success");
+    } catch (error) {
+      console.error("Account login failed:", error);
+
+      notify(
+        error.response?.data?.message ||
+          "Invalid login credentials",
+        "error"
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Switch account
+  const switchAccount = async (account) => {
+    if (!account?.token || !account?.user) {
+      notify("Account information is incomplete", "error");
+      return;
+    }
+
+    try {
+      await AsyncStorage.multiSet([
+        ["token", account.token],
+        ["user", JSON.stringify(account.user)],
+      ]);
+
+      setCurrentUser(account.user);
+
+      notify(
+        `Switched to ${account.user.first_name || account.user.email}`,
+        "success"
+      );
+
+      onClose?.();
+
+      const destination =
+        account.user.role === "student"
+          ? "/student/dashboard"
+          : "/admin/dashboard";
+
+      if (navigate) {
+        navigate(destination);
+      }
+    } catch (error) {
+      console.error("Account switch failed:", error);
+      notify("Failed to switch account", "error");
+    }
+  };
+
+  // Remove saved account
+  const removeAccount = async (id) => {
+    const updated = accounts.filter(
+      (acc) => acc.user?.id !== id
+    );
+
+    try {
+      await AsyncStorage.setItem(
         "accounts",
         JSON.stringify(updated)
       );
 
       setAccounts(updated);
 
-      setAdding(false);
-
-      setEmail("");
-
-      setPassword("");
-
-      showNotification(
-        "Account added successfully",
-        "success"
-      );
-
-    } catch (err) {
-
-      console.error(err);
-
-      showNotification(
-        "Invalid login credentials",
-        "error"
-      );
-
-    } finally {
-
-      setLoading(false);
+      notify("Account removed", "success");
+    } catch (error) {
+      console.error("Failed to remove account:", error);
+      notify("Failed to remove account", "error");
     }
   };
 
-  // ================= SWITCH ACCOUNT =================
-  const switchAccount = account => {
-
-    localStorage.setItem(
-      "token",
-      account.token
-    );
-
-    localStorage.setItem(
-      "user",
-      JSON.stringify(
-        account.user
-      )
-    );
-
-    showNotification(
-      `Switched to ${account.user.first_name}`,
-      "success"
-    );
-
-    navigate(
-      account.user.role ===
-        "student"
-        ? "/student/dashboard"
-        : "/admin/dashboard"
-    );
-
-    window.location.reload();
+  // Cancel adding account
+  const cancelAdding = () => {
+    setAdding(false);
+    setEmail("");
+    setPassword("");
+    setShowPassword(false);
   };
-
-  // ================= REMOVE =================
-  const removeAccount = id => {
-
-    const updated =
-      accounts.filter(
-        acc => acc.user.id !== id
-      );
-
-    setAccounts(updated);
-
-    localStorage.setItem(
-      "accounts",
-      JSON.stringify(updated)
-    );
-
-    showNotification(
-      "Account removed",
-      "success"
-    );
-  };
-
-  if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <Modal
+      visible={!!open}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View className="flex-1 bg-black/60 justify-center items-center px-4">
+        <View className="bg-white w-full max-w-md rounded-3xl overflow-hidden max-h-[90%]">
 
-      <div className="bg-white w-full max-w-md rounded-3xl overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
+          {/* HEADER */}
+          <View className="flex-row items-center justify-between px-5 py-4 border-b border-gray-200">
+            <View>
+              <Text className="text-xl font-bold text-gray-900">
+                Switch Account
+              </Text>
 
-        {/* HEADER */}
-        <div className="flex items-center justify-between px-5 py-4 border-b">
+              <Text className="text-sm text-gray-500 mt-1">
+                Manage your accounts
+              </Text>
+            </View>
 
-          <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              Switch Account
-            </h2>
-
-            <p className="text-sm text-gray-500">
-              Manage your accounts
-            </p>
-          </div>
-
-          <button
-            onClick={onClose}
-            className="w-10 h-10 rounded-full hover:bg-gray-100 flex items-center justify-center"
-          >
-            <X size={22} />
-          </button>
-        </div>
-
-        {/* ACCOUNT LIST */}
-        <div className="max-h-[400px] overflow-y-auto p-4 space-y-3">
-
-          {accounts.map(account => (
-
-            <div
-              key={account.user.id}
-              className="border rounded-2xl p-4 flex items-center justify-between hover:bg-gray-50 transition"
+            <Pressable
+              onPress={onClose}
+              className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
             >
+              <X size={22} color="#374151" />
+            </Pressable>
+          </View>
 
-              {/* LEFT */}
-              <div className="flex items-center gap-3">
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* ACCOUNT LIST */}
+            <View className="p-4">
+              {accounts.map((account) => {
+                const user = account.user || {};
 
-                {/* IMAGE */}
-                {account.user.image ? (
+                const isCurrent =
+                  currentUser?.id === user.id;
 
-                  <img
-                    src={
-                      account.user.image
-                    }
-                    alt=""
-                    className="w-14 h-14 rounded-full object-cover"
+                return (
+                  <View
+                    key={user.id}
+                    className="border border-gray-200 rounded-2xl p-3 mb-3"
+                  >
+                    <View className="flex-row items-center">
+
+                      {/* PROFILE IMAGE */}
+                      {user.image ? (
+                        <Image
+                          source={{ uri: user.image }}
+                          className="w-14 h-14 rounded-full bg-gray-100"
+                        />
+                      ) : (
+                        <View className="w-14 h-14 rounded-full bg-blue-100 items-center justify-center">
+                          <User size={26} color="#2563EB" />
+                        </View>
+                      )}
+
+                      {/* ACCOUNT INFO */}
+                      <View className="flex-1 ml-3">
+                        <Text
+                          className="font-semibold text-gray-900"
+                          numberOfLines={1}
+                        >
+                          {user.first_name || ""}{" "}
+                          {user.last_name || ""}
+                        </Text>
+
+                        <Text
+                          className="text-sm text-gray-500 mt-1"
+                          numberOfLines={1}
+                        >
+                          {user.email || ""}
+                        </Text>
+
+                        {isCurrent && (
+                          <View className="flex-row items-center mt-2">
+                            <Check size={14} color="#16A34A" />
+
+                            <Text className="text-green-600 text-xs font-semibold ml-1">
+                              Current account
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+
+                    {/* ACCOUNT ACTIONS */}
+                    <View className="flex-row items-center mt-3 gap-2">
+                      <Pressable
+                        onPress={() => switchAccount(account)}
+                        disabled={isCurrent}
+                        className={`flex-1 py-3 rounded-xl items-center justify-center ${
+                          isCurrent
+                            ? "bg-gray-200"
+                            : "bg-blue-600"
+                        }`}
+                      >
+                        <Text
+                          className={`font-semibold text-sm ${
+                            isCurrent
+                              ? "text-gray-500"
+                              : "text-white"
+                          }`}
+                        >
+                          {isCurrent ? "Active" : "Switch"}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => removeAccount(user.id)}
+                        className="w-12 h-12 rounded-xl bg-red-50 items-center justify-center"
+                      >
+                        <Trash2 size={19} color="#EF4444" />
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+
+              {/* EMPTY STATE */}
+              {!accounts.length && (
+                <View className="items-center py-10">
+                  <View className="w-16 h-16 rounded-full bg-gray-100 items-center justify-center mb-3">
+                    <User size={28} color="#9CA3AF" />
+                  </View>
+
+                  <Text className="text-gray-500 text-sm">
+                    No saved accounts
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* ADD ACCOUNT FORM */}
+            {adding ? (
+              <View className="border-t border-gray-200 p-5">
+
+                <Text className="text-lg font-bold text-gray-900 mb-4">
+                  Add another account
+                </Text>
+
+                {/* EMAIL */}
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="Email"
+                  placeholderTextColor="#9CA3AF"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!loading}
+                  className="w-full border border-gray-300 rounded-2xl px-4 py-4 text-gray-900 mb-4"
+                />
+
+                {/* PASSWORD */}
+                <View className="relative mb-4 justify-center">
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Password"
+                    placeholderTextColor="#9CA3AF"
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    editable={!loading}
+                    className="w-full border border-gray-300 rounded-2xl px-4 py-4 pr-12 text-gray-900"
                   />
 
-                ) : (
-
-                  <div className="w-14 h-14 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center">
-
-                    <User size={26} />
-                  </div>
-                )}
-
-                {/* INFO */}
-                <div>
-
-                  <h3 className="font-semibold text-gray-900">
-
-                    {
-                      account.user
-                        .first_name
-                    }{" "}
-
-                    {
-                      account.user
-                        .last_name
+                  <Pressable
+                    onPress={() =>
+                      setShowPassword((prev) => !prev)
                     }
-                  </h3>
+                    className="absolute right-4"
+                  >
+                    {showPassword ? (
+                      <EyeOff size={21} color="#6B7280" />
+                    ) : (
+                      <Eye size={21} color="#6B7280" />
+                    )}
+                  </Pressable>
+                </View>
 
-                  <p className="text-sm text-gray-500">
-                    {
-                      account.user
-                        .email
-                    }
-                  </p>
-                </div>
-              </div>
+                {/* REMEMBER ME */}
+                <View className="flex-row items-center justify-between mb-5">
+                  <Text className="text-gray-700 text-sm">
+                    Remember Me
+                  </Text>
 
-              {/* RIGHT */}
-              <div className="flex items-center gap-2">
+                  <Switch
+                    value={remember}
+                    onValueChange={setRemember}
+                    trackColor={{
+                      false: "#D1D5DB",
+                      true: "#93C5FD",
+                    }}
+                    thumbColor={remember ? "#2563EB" : "#F9FAFB"}
+                  />
+                </View>
 
-                {currentUser?.id ===
-                  account.user.id && (
+                {/* FORM ACTIONS */}
+                <View className="flex-row gap-3">
+                  <Pressable
+                    onPress={cancelAdding}
+                    disabled={loading}
+                    className="flex-1 py-4 rounded-2xl bg-gray-100 items-center"
+                  >
+                    <Text className="text-gray-700 font-semibold">
+                      Cancel
+                    </Text>
+                  </Pressable>
 
-                  <div className="w-7 h-7 rounded-full bg-green-100 text-green-600 flex items-center justify-center">
+                  <Pressable
+                    onPress={addAccount}
+                    disabled={loading}
+                    className="flex-1 py-4 rounded-2xl bg-blue-600 items-center justify-center flex-row"
+                  >
+                    {loading ? (
+                      <>
+                        <ActivityIndicator
+                          size="small"
+                          color="#FFFFFF"
+                        />
 
-                    <Check size={16} />
-                  </div>
-                )}
-
-                <button
-                  onClick={() =>
-                    switchAccount(
-                      account
-                    )
-                  }
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
+                        <Text className="text-white font-semibold ml-2">
+                          Adding
+                        </Text>
+                      </>
+                    ) : (
+                      <Text className="text-white font-semibold">
+                        Add Account
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              /* ADD ANOTHER ACCOUNT BUTTON */
+              <View className="border-t border-gray-200 p-4">
+                <Pressable
+                  onPress={() => setAdding(true)}
+                  className="w-full py-4 rounded-2xl bg-blue-50 flex-row items-center justify-center"
                 >
-                  Switch
-                </button>
+                  <Plus size={21} color="#2563EB" />
 
-                <button
-                  onClick={() =>
-                    removeAccount(
-                      account.user.id
-                    )
-                  }
-                  className="w-10 h-10 rounded-xl hover:bg-red-50 text-red-500 flex items-center justify-center"
-                >
-                  <Trash2 size={18} />
-                </button>
-              </div>
-            </div>
-          ))}
-
-          {/* EMPTY */}
-          {!accounts.length && (
-
-            <div className="text-center py-10 text-gray-500">
-
-              No saved accounts
-            </div>
-          )}
-        </div>
-
-        {/* ADD ACCOUNT */}
-        {adding ? (
-
-          <div className="border-t p-5 space-y-4">
-
-            <input
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={e =>
-                setEmail(
-                  e.target.value
-                )
-              }
-              className="w-full border rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            />
-
-            <div className="mb-6 relative">
-            <input
-               type={showPassword ? "text" : "password"}
-              placeholder="Password"
-              value={password}
-              onChange={e =>
-                setPassword(
-                  e.target.value
-                )
-              }
-              className="w-full border rounded-2xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
-            />
-                
-                <button
-          type="button"
-          onClick={() => setShowPassword(!showPassword)}
-          className="absolute right-3 top-4 text-gray-500"
-        >
-          {showPassword ? (
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="w-5 h-5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.5 10.5a3 3 0 104.5 4.5M9.75 14.25l4.5-4.5" />
-            </svg>
-          ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="w-5 h-5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 5c-7 0-10 7-10 7s3 7 10 7 10-7 10-7-3-7-10-7zM12 9a3 3 0 100 6 3 3 0 000-6z" />
-            </svg>
-          )}
-          </button>
-          </div>
-
-
-            {/* REMEMBER */}
-            <label className="flex items-center gap-2 text-sm text-gray-700">
-
-              <input
-                type="checkbox"
-                checked={remember}
-                onChange={e =>
-                  setRemember(
-                    e.target.checked
-                  )
-                }
-              />
-
-              Remember Me
-            </label>
-
-            {/* ACTIONS */}
-            <div className="flex gap-3">
-
-              <button
-                onClick={() =>
-                  setAdding(false)
-                }
-                className="flex-1 py-3 rounded-2xl bg-gray-100 hover:bg-gray-200"
-              >
-                Cancel
-              </button>
-
-              <button
-                disabled={loading}
-                onClick={addAccount}
-                className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center justify-center gap-2"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="animate-spin" size={18} />
-                    Adding
-                  </>
-                ) : (
-                  "Add Account"
-                )}
-              </button>
-            </div>
-          </div>
-
-        ) : (
-
-          <div className="border-t p-4">
-
-            <button
-              onClick={() =>
-                setAdding(true)
-              }
-              className="w-full py-4 rounded-2xl bg-blue-50 hover:bg-blue-100 text-blue-600 font-semibold flex items-center justify-center gap-3"
-            >
-              <Plus size={20} />
-
-              Add another account
-            </button>
-          </div>
-        )}
-      </div>
-    </div>
+                  <Text className="text-blue-600 font-semibold ml-2">
+                    Add another account
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

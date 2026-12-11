@@ -1,8 +1,21 @@
-import StudentRequest from "./StudentRequest";
-import { Link } from "react-router-dom";
-import StudentProfilePage from "./StudentProfile";
-import { useEffect, useState, useRef } from "react";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  ScrollView,
+  Modal,
+  ActivityIndicator,
+} from "react-native";
+import { Feather } from "@expo/vector-icons";
+
 import api from "../Api/axios";
+import { useAuth } from "../layout/AuthProvider";
+
+// Dashboard screens
+import StudentRequest from "./StudentRequest";
+import StudentProfilePage from "./StudentProfile";
 import AssignmentLibrary from "../assignment/AssignmentLibrary";
 import AssignmentResults from "../assignment/AssignmentResults";
 import ExamResults from "../exam/ExamResults";
@@ -12,1045 +25,887 @@ import CreatePost from "../pages/post/CreatePost";
 import PostLibrary from "../pages/post/PostLibrary";
 import Order from "../pages/sales/order/Order";
 import SaveOrder from "../pages/sales/order/SaveOrder";
-import { useAuth } from "../layout/AuthProvider";
-import { LayoutDashboard, Home, Library, PlusSquare, Settings,  Users, FileText, ClipboardList, CheckCircle,
-  BarChart3, ShoppingCart, Bookmark, Projector,
-  Workflow,
-  History,
-  Proportions,
-  Video, FilePlus, Clipboard, MessageSquare,
-MessageCircle,
-UserCheck2Icon} from "lucide-react";
+
 import ChatPage from "../chat/chatbox/Chatpage";
 import CreateProposal from "../pages/mentor/CreateProposal";
 import ProposalTeacherRequests from "../pages/mentor/ProposalTeacherRequests";
-import StudentProposalHistory from "../pages/mentor/StudentProposalHistory"; 
+import StudentProposalHistory from "../pages/mentor/StudentProposalHistory";
 import AcceptedTeacher from "../pages/mentor/AcceptedTeacher";
+
 import MyAdvertisements from "../advertisement/MyAdvertisements";
 import ReelViewerModal from "../pages/reel/ReelViewerModal";
 import GoLiveModal from "../live/GoLiveModal";
 import LiveBroadcaster from "../live/LiveBroadcaster";
+
 import CreateProduct from "../pages/sales/CreateProduct";
 import MyProducts from "../pages/sales/MyProduct";
 import MyProductReviews from "../pages/sales/MyProductReviews";
+
 import MyQuestionPage from "../components/MyQuestionPage";
 import AuthorDashboard from "../pages/Author/AuthorDashboard";
 
-export default function StudentDashboard ({ chats, image, setImage, postComments, setPostComments, myLoading, setLoading, showUsersPopup, setShowUsersPopup,
-        newComment, setNewComment, showEmoji, setShowEmoji, emojiList, setEmojiList, handlePostCreated,
-        togglePopup, savedCount, setSavedCount, setActiveChat, setMessages,
-        setChats, activeChat, messagesMap, setMessagesMap, setUiMode, uiMode, showSettings, setShowSettings,
-        incomingCall, setIncomingCall, callMode, setCallMode, meetingData, setMeetingData, commentsByPost, setCommentsByPost,
-        reelUsers, openUserReels,
-        sending, setSending, closeViewer, nextReel, 
-        previousReel, selectedReel, selectedUser,
-        markReelViewed, open, setOpen, openReport,
-        setOpenReport, showImagePicker, setShowImagePicker,
-        messageOpenShare, setMessageOpenShare, shares,
-        setShares, setMyReels, setReelUsers,
-        selectedReelIndex, selectedUserIndex,
-        setMediaIndex,
-        mediaIndex, setProgress, progress, setMessage,
-        message, setReaction, reaction, setShowOptions, showOptions, handleReelCreated,
-        video, setVideo, fetchUnreadCount, loadingChats, fetchChats,
-        fetchMyRequests, myRequests, loading, proposalRequests, proposalLoading, proposalPendingCounts
-      }){
+const GENERAL_MENU = [
+  { id: 1, label: "Dashboard", icon: "grid" },
+  { id: 2, label: "Library", icon: "book-open" },
+  { id: 3, label: "Create Post", icon: "plus-square" },
+  { id: 4, label: "Settings", icon: "settings" },
+  { id: 5, label: "Live Video", icon: "video" },
+];
 
- const [sidebarOpen, setSidebarOpen] = useState(false); // MOBILE SIDEBAR STATE
-      
-   const [visible, setVisible] = useState(1)
-        
-   const [pendingRequests, setPendingRequests] = useState(0);
-    const [isMenuOpen, setIsMenuOpen] = useState(false);
+const SECTION_MENU = [
+  { id: 6, label: "Create Proposal", icon: "git-branch" },
+  { id: 7, label: "Proposal History", icon: "clock" },
+  {
+    id: 8,
+    label: "Proposal Request",
+    icon: "layers",
+    proposalBadge: true,
+  },
+  {
+    id: 9,
+    label: "Teacher Request",
+    icon: "users",
+    showBadge: true,
+  },
+  { id: 10, label: "Review Teacher", icon: "user-check" },
+  { id: 11, label: "Continue Assignment", icon: "clipboard" },
+  { id: 12, label: "Continue Examination", icon: "file-text" },
+  { id: 13, label: "Assignment Result", icon: "check-circle" },
+  { id: 14, label: "Examination Result", icon: "bar-chart-2" },
+  { id: 15, label: "Advertisement Status", icon: "monitor" },
+  { id: 16, label: "Create Product", icon: "file-plus" },
+  { id: 17, label: "Product List", icon: "list" },
+  { id: 18, label: "Promote Product Visibility", icon: "trending-up", path: "ProductVisibility" },
+  { id: 19, label: "Product Reviews", icon: "message-square" },
+  {
+    id: 20,
+    label: "Product Order",
+    icon: "shopping-cart",
+  },
+  {
+    id: 21,
+    label: "Saved Order",
+    icon: "bookmark",
+    showcount: true,
+  },
+];
 
+const UPGRADE_REQUIRED_ITEMS = [16, 17, 18, 19];
 
-    const [showHeader, setShowHeader] = useState(true);
+export default function StudentDashboard({
+  chats,
+  image,
+  setImage,
+  postComments,
+  setPostComments,
+  myLoading,
+  setLoading,
+  showUsersPopup,
+  setShowUsersPopup,
+  newComment,
+  setNewComment,
+  showEmoji,
+  setShowEmoji,
+  emojiList,
+  setEmojiList,
+  handlePostCreated,
+  togglePopup,
+  savedCount,
+  setSavedCount,
+  setActiveChat,
+  setMessages,
+  setChats,
+  activeChat,
+  messagesMap,
+  setMessagesMap,
+  setUiMode,
+  uiMode,
+  showSettings,
+  setShowSettings,
+  incomingCall,
+  setIncomingCall,
+  callMode,
+  setCallMode,
+  meetingData,
+  setMeetingData,
+  commentsByPost,
+  setCommentsByPost,
+  reelUsers,
+  openUserReels,
+  sending,
+  setSending,
+  closeViewer,
+  nextReel,
+  previousReel,
+  selectedReel,
+  selectedUser,
+  markReelViewed,
+  open,
+  setOpen,
+  openReport,
+  setOpenReport,
+  showImagePicker,
+  setShowImagePicker,
+  messageOpenShare,
+  setMessageOpenShare,
+  shares,
+  setShares,
+  setMyReels,
+  setReelUsers,
+  selectedReelIndex,
+  selectedUserIndex,
+  setMediaIndex,
+  mediaIndex,
+  setProgress,
+  progress,
+  setMessage,
+  message,
+  setReaction,
+  reaction,
+  setShowOptions,
+  showOptions,
+  handleReelCreated,
+  video,
+  setVideo,
+  fetchUnreadCount,
+  loadingChats,
+  fetchChats,
+  fetchMyRequests,
+  myRequests,
+  loading,
+  proposalRequests,
+  proposalLoading,
+  proposalPendingCounts,
+  navigation,
+}) {
+  const [visible, setVisible] = useState(1);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
-    const [isScrolling, setIsScrolling] = useState(false);
+  const [pendingRequests, setPendingRequests] = useState(0);
+  const [proposalCounts, setProposalCounts] = useState(0);
 
-    const [showLiveModal, setShowLiveModal] = useState(false);
-    const [liveData, setLiveData] = useState(null);
-    const [livePost, setLivePost] = useState(null);
-    const [isLive, setIsLive] = useState(false);
- 
-    const [showUpgradeModal, setShowUpgradeModal] = useState(false);
-    
-    const {authUser} = useAuth()
+  const [showHeader, setShowHeader] = useState(true);
+  const [isScrolling, setIsScrolling] = useState(false);
 
-    console.log('user update ', authUser)
-const scrollTimerRef = useRef(null);
+  const [showLiveModal, setShowLiveModal] = useState(false);
+  const [liveData, setLiveData] = useState(null);
+  const [livePost, setLivePost] = useState(null);
+  const [isLive, setIsLive] = useState(false);
 
-const handleMessagesScroll = () => {
-  setIsScrolling(true);
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
-  clearTimeout(scrollTimerRef.current);
+  const { authUser } = useAuth();
+  const { user } = useAuth();
 
-  scrollTimerRef.current = setTimeout(() => {
-    setIsScrolling(false);
-  }, 700);
-};
+  const scrollTimerRef = useRef(null);
+  const headerTimerRef = useRef(null);
+  const lastScrollY = useRef(0);
 
-useEffect(() => {
-  return () => {
-    clearTimeout(scrollTimerRef.current);
-  };
-}, []);
+  const hasUpgradedProfile =
+    authUser?.upgrade?.status === "approved";
 
-const lastScrollY = useRef(0);
-const scrollTimeout = useRef(null);
+  // --------------------------------
+  // NOTIFICATION COUNTS
+  // --------------------------------
 
-useEffect(() => {
-    const handleScroll = () => {
-        const currentScrollY = window.scrollY;
-
-        // Always show header at the top
-        if (currentScrollY <= 10) {
-            setShowHeader(true);
-            lastScrollY.current = currentScrollY;
-            return;
-        }
-
-        // Scrolling down
-        if (currentScrollY > lastScrollY.current) {
-            setShowHeader(false);
-        }
-
-        // Scrolling up
-        if (currentScrollY < lastScrollY.current) {
-            setShowHeader(true);
-        }
-
-        lastScrollY.current = currentScrollY;
-
-        // If user stops scrolling, show header
-        clearTimeout(scrollTimeout.current);
-
-        scrollTimeout.current = setTimeout(() => {
-            setShowHeader(true);
-        }, 500);
-    };
-
-    window.addEventListener("scroll", handleScroll, { passive: true });
-
-    return () => {
-        window.removeEventListener("scroll", handleScroll);
-        clearTimeout(scrollTimeout.current);
-    };
-}, []);
-
-// Fetch notification count
-useEffect(() => {
-  fetchNotifications();
-}, []);
-
-const fetchNotifications = async () => {
-  try {
-    const res = await api.get("/api/notifications/requests");
-    setPendingRequests(res.data.pending_requests);
-  } catch (error) {
-    console.error(error);
-  }
-};
-
-const clearNotificationCount = async () => {
+  const fetchNotifications = useCallback(async () => {
     try {
-        await api.post("/api/notifications/requests/seen");
-
-        setPendingRequests(0);
+      const res = await api.get("/api/notifications/requests");
+      setPendingRequests(res.data.pending_requests || 0);
     } catch (error) {
-        console.error("Failed to clear notification count:", error);
+      console.error("Failed to fetch request notifications:", error);
     }
-};
+  }, []);
 
-// Clear notification count immediately when menu opens
-useEffect(() => {
-  if (isMenuOpen) {
-    setPendingRequests(0);
-  }
-}, [isMenuOpen]);
-
-   
-const handleToggleMenu = () => {
-  setIsMenuOpen(prev => !prev);
-};
-
-const [proposalCounts, setProposalCounts] = useState(0)
-    const [isProposal, setIsProposal] = useState(false);
-
+  const fetchProposalNotifications = useCallback(async () => {
+    try {
+      const res = await api.get("/api/notifications/proposals");
+      setProposalCounts(res.data.pending_requests || 0);
+    } catch (error) {
+      console.error("Failed to fetch proposal notifications:", error);
+    }
+  }, []);
 
   useEffect(() => {
-    fetchNotification();
-}, []);
+    fetchNotifications();
+    fetchProposalNotifications();
+  }, [fetchNotifications, fetchProposalNotifications]);
 
-const fetchNotification = async () => {
-    const res = await api.get("/api/notifications/proposals");
+  const clearNotificationCount = async () => {
+    try {
+      await api.post("/api/notifications/requests/seen");
+      setPendingRequests(0);
+    } catch (error) {
+      console.error("Failed to clear notification count:", error);
+    }
+  };
 
-    setProposalCounts(res.data.pending_requests);
-};
+  const clearSavedCount = async () => {
+    if (!user?.id) return;
+
+    try {
+      await api.post(`/api/saved-products/count/${user.id}/clear`);
+      setSavedCount(0);
+    } catch (error) {
+      console.error("Error clearing saved count:", error);
+    }
+  };
+
+  const fetchSavedCount = useCallback(async () => {
+    if (!user?.id) return;
+
+    try {
+      const res = await api.get(
+        `/api/saved-products/count/${user.id}`
+      );
+
+      setSavedCount(res.data.count || 0);
+    } catch (error) {
+      console.error("Failed to fetch saved count:", error);
+    }
+  }, [user?.id, setSavedCount]);
 
   useEffect(() => {
-    if (isProposal) {
+    fetchSavedCount();
+  }, [fetchSavedCount]);
+
+  // --------------------------------
+  // SCROLL BEHAVIOUR
+  // --------------------------------
+
+  const handleMessagesScroll = () => {
+    setIsScrolling(true);
+
+    clearTimeout(scrollTimerRef.current);
+
+    scrollTimerRef.current = setTimeout(() => {
+      setIsScrolling(false);
+    }, 700);
+  };
+
+  const handleMainScroll = (event) => {
+    const currentY = event.nativeEvent.contentOffset.y;
+
+    handleMessagesScroll();
+
+    if (currentY <= 10) {
+      setShowHeader(true);
+      lastScrollY.current = currentY;
+      return;
+    }
+
+    if (currentY > lastScrollY.current) {
+      setShowHeader(false);
+    } else if (currentY < lastScrollY.current) {
+      setShowHeader(true);
+    }
+
+    lastScrollY.current = currentY;
+
+    clearTimeout(headerTimerRef.current);
+
+    headerTimerRef.current = setTimeout(() => {
+      setShowHeader(true);
+    }, 500);
+  };
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(scrollTimerRef.current);
+      clearTimeout(headerTimerRef.current);
+    };
+  }, []);
+
+  // --------------------------------
+  // NAVIGATION / MENU
+  // --------------------------------
+
+  const handleVisible = (id) => {
+    setVisible(id);
+    setSidebarOpen(false);
+  };
+
+  const handleOpenModel = () => {
+    setSidebarOpen((prev) => !prev);
+  };
+
+  const handleMenuClick = async (item) => {
+    if (item.label === "Saved Order") {
+      await clearSavedCount();
+    }
+
+    if (item.id === 18) {
+      // This screen name must match your React Navigation route.
+      navigation?.navigate?.("ProductVisibility");
+    }
+  };
+
+  const handleSectionPress = async (item) => {
+    if (
+      UPGRADE_REQUIRED_ITEMS.includes(item.id) &&
+      !hasUpgradedProfile
+    ) {
+      setShowUpgradeModal(true);
+      setSidebarOpen(false);
+      return;
+    }
+
+    setVisible(item.id);
+    setSidebarOpen(false);
+
+    await handleMenuClick(item);
+
+    if (item.id === 8) {
+      await clearNotificationCount();
+    }
+
+    if (item.id === 7) {
       setProposalCounts(0);
     }
-  }, [isProposal]);
-
-
-
-  const handleToggleProposal = () => {
-    setIsProposal(prev => !prev);
   };
-   const { user } = useAuth();
-  
-    
-    
-    
-      useEffect(() => {
-        api.get("/api/notifications/requests").then(res => {
-          setPendingRequests(res.data.pending_requests);
-        });
-      }, []);
 
+  const handleGeneralPress = (id) => {
+    if (id === 5) {
+      setVisible(5);
+      setSidebarOpen(false);
+      return;
+    }
 
-          const handleVisible = (id) => {
-            setVisible(id)
-          }
-      
-          const handleOpenModel = () =>{
-            setSidebarOpen(!sidebarOpen)
-            console.log('click button')
-          }
-          
-      
-         const fetchSavedCount = async () => {
-                  try {
-                    const res = await api.get(`/api/saved-products/count/${user?.id}`);
-                    setSavedCount(res.data.count);
-                  } catch (err) {
-                    console.log(err);
-                  }
-                };
-        
-               useEffect(() => {
-              if (!user?.id) return;
-        
-              fetchSavedCount();
-            }, [user?.id]);
+    handleVisible(id);
+  };
 
-            const clearSavedCount = async () => {
-              if (!user?.id) return;
+  const goHome = () => {
+    setSidebarOpen(false);
+    navigation?.navigate?.("Home");
+  };
 
-              try {
-                  await api.post(`/api/saved-products/count/${user.id}/clear`);
+  // --------------------------------
+  // GENERAL MENU ITEM
+  // --------------------------------
 
-                  // Immediately remove the badge
-                  setSavedCount(0);
+  const renderGeneralItem = (item) => {
+    const active = visible === item.id;
 
-              } catch (err) {
-                  console.log("Error clearing saved count:", err);
-              }
-          };
-        
+    return (
+      <Pressable
+        key={item.id}
+        onPress={() => handleGeneralPress(item.id)}
+        className={`flex-row items-center rounded-xl px-3 py-3 mb-1 ${
+          active ? "bg-gray-600" : "active:bg-gray-200"
+        }`}
+      >
+        <Feather
+          name={item.icon}
+          size={19}
+          color={active ? "#ffffff" : "#6b21a8"}
+        />
 
-          const hasUpgradedProfile =
-          authUser?.upgrade?.status === "approved";
+        <Text
+          className={`ml-3 text-sm font-semibold ${
+            active ? "text-white" : "text-gray-800"
+          }`}
+        >
+          {item.label}
+        </Text>
+      </Pressable>
+    );
+  };
 
-const upgradeRequiredItems = [16, 17, 18, 19];
-      
-        const menu = [
-            {
-              id: 6,
-              label: "Create Proposal",
-              icon: Workflow,
-            },
-            {
-              id: 7,
-              label: "Proposal History",
-              icon: History,
-            },
-            {
-              id: 8,
-              label: "Proposal Request",
-              icon: Proportions,
-              proposalBadge: true,
-            },
-            {
-              id: 9,
-              label: "Teacher Request",
-              icon: Users,
-              showBadge: true,
-            },
-            {
-              id: 10,
-              label: "Review Teacher",
-              icon: Users,
-            },
-            {
-              id: 11,
-              label: "Continue Assignment",
-              icon: ClipboardList,
-            },
-            {
-              id: 12,
-              label: "Continue Examination",
-              icon: FileText,
-            },
-            {
-              id: 13,
-              label: "Assignment Result",
-              icon: CheckCircle,
-            },
-            {
-              id: 14,
-              label: "Examination Result",
-              icon: BarChart3,
-            },
-            { id: 15, label: "Advertisement Status", icon: Projector},
+  // --------------------------------
+  // UPGRADE-BASED MENU ITEMS
+  // --------------------------------
 
-            { id: 16, label: "Create Product", icon: FilePlus },
-            { id: 17, label: "Product List", icon: Clipboard },
-            {
-                  id: 18,
-                  label: " Promote Product Visibility",
-                  icon: BarChart3,
-                  path: "/dashboard/product-visibility",
-              },
-              {
-                id: 19,
-                label: "Product Reviews",
-                icon: MessageSquare,
-              },
-            {
-              id: 20,
-              label: "Product Order",
-              icon: ShoppingCart,
-              ordershow: true,
-            },
-            {
-              id: 21,
-              label: "Saved Order",
-              icon: Bookmark,
-              showcount: true,
-            },
+  const renderUpgradeMenuItem = (item) => {
+    const active = visible === item.id;
 
-            
-          ];
-      
-      const handleMenuClick = async (item) => {
-        if (item.label === "Saved Order") {
-          try {
-            await api.post(`/api/saved-products/count/${user.id}/clear`);
-            setSavedCount(0); // update UI after backend success
-          } catch (err) {
-            console.error(err);
-          }
-        }
-        };
+    const requiresUpgrade = UPGRADE_REQUIRED_ITEMS.includes(item.id);
+    const locked = requiresUpgrade && !hasUpgradedProfile;
+
+    let badgeCount = 0;
+
+    if (item.showBadge) {
+      badgeCount = pendingRequests;
+    } else if (item.proposalBadge) {
+      badgeCount = proposalCounts;
+    } else if (item.showcount) {
+      badgeCount = savedCount;
+    }
+
+    return (
+      <Pressable
+        key={item.id}
+        onPress={() => handleSectionPress(item)}
+        className={`flex-row items-center rounded-xl px-3 py-3 mb-1 ${
+          active ? "bg-gray-600" : "active:bg-gray-200"
+        } ${locked ? "opacity-60" : ""}`}
+      >
+        <Feather
+          name={item.icon}
+          size={18}
+          color={active ? "#ffffff" : "#6b21a8"}
+        />
+
+        <Text
+          className={`flex-1 ml-3 text-sm font-semibold ${
+            active ? "text-white" : "text-gray-800"
+          }`}
+        >
+          {item.label}
+        </Text>
+
+        {locked && (
+          <Text className="text-[10px] font-bold text-green-700 bg-green-100 px-2 py-1 rounded-full">
+            Upgrade
+          </Text>
+        )}
+
+        {!locked && badgeCount > 0 && (
+          <View className="bg-red-500 min-w-6 h-6 px-1 rounded-full items-center justify-center">
+            <Text className="text-white text-xs font-bold">
+              {badgeCount > 99 ? "99+" : badgeCount}
+            </Text>
+          </View>
+        )}
+      </Pressable>
+    );
+  };
+
+  // --------------------------------
+  // SIDEBAR CONTENT
+  // --------------------------------
+
+  const renderSidebar = () => (
+    <View className="flex-1 bg-white">
+      <View className="flex-row items-center justify-between px-4 pt-12 pb-7">
+        <View className="flex-row items-center">
+          <Text className="text-lg font-bold text-purple-700">
+            Al-Islami
+          </Text>
+          <Text className="text-lg font-bold text-gray-800">
+            {" "}• Knowledge
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={() => setSidebarOpen(false)}
+          className="p-2 rounded-lg bg-gray-100"
+        >
+          <Feather name="x" size={21} color="#111827" />
+        </Pressable>
+      </View>
+
+      <ScrollView
+        className="flex-1 px-3"
+        onScroll={handleMessagesScroll}
+        showsVerticalScrollIndicator={isScrolling}
+      >
+        <Text className="text-xs font-bold text-purple-800 mb-2 px-2">
+          GENERAL
+        </Text>
+
+        {GENERAL_MENU.map(renderGeneralItem)}
+
+        {authUser?.upgrade?.status === "approved" &&
+          authUser?.upgrade?.profile_type === "question_page" && (
+            <Pressable
+              onPress={() => handleVisible(51)}
+              className={`flex-row items-center rounded-xl px-3 py-3 mb-1 ${
+                visible === 51 ? "bg-gray-600" : "active:bg-gray-200"
+              }`}
+            >
+              <Feather
+                name="message-circle"
+                size={19}
+                color={visible === 51 ? "#ffffff" : "#6b21a8"}
+              />
+              <Text
+                className={`ml-3 text-sm font-semibold ${
+                  visible === 51 ? "text-white" : "text-gray-800"
+                }`}
+              >
+                Manage Questions
+              </Text>
+            </Pressable>
+          )}
+
+        {authUser?.upgrade?.status === "approved" &&
+          authUser?.upgrade?.profile_type === "author" && (
+            <Pressable
+              onPress={() => handleVisible(52)}
+              className={`flex-row items-center rounded-xl px-3 py-3 mb-1 ${
+                visible === 52 ? "bg-gray-600" : "active:bg-gray-200"
+              }`}
+            >
+              <Feather
+                name="user-check"
+                size={19}
+                color={visible === 52 ? "#ffffff" : "#6b21a8"}
+              />
+              <Text
+                className={`ml-3 text-sm font-semibold ${
+                  visible === 52 ? "text-white" : "text-gray-800"
+                }`}
+              >
+                Author Profile
+              </Text>
+            </Pressable>
+          )}
+
+        <Text className="text-xs font-bold text-purple-800 mt-7 mb-2 px-2">
+          SET SECTION
+        </Text>
+
+        {SECTION_MENU.map(renderUpgradeMenuItem)}
+
+        <View className="h-10" />
+      </ScrollView>
+    </View>
+  );
+
+  // --------------------------------
+  // MAIN SCREEN CONTENT
+  // --------------------------------
+
+  const renderCurrentScreen = () => {
+    switch (visible) {
+      case 1:
+        return (
+          <StudentProfilePage
+            togglePopup={togglePopup}
+            setActiveChat={setActiveChat}
+            chats={chats}
+            setMessages={setMessages}
+            image={image}
+            setImage={setImage}
+            video={video}
+            setVideo={setVideo}
+            postComments={postComments}
+            setPostComments={setPostComments}
+            loading={loading}
+            setLoading={setLoading}
+            showUsersPopup={showUsersPopup}
+            setShowUsersPopup={setShowUsersPopup}
+            newComment={newComment}
+            setNewComment={setNewComment}
+            commentsByPost={commentsByPost}
+            setCommentsByPost={setCommentsByPost}
+            showEmoji={showEmoji}
+            setShowEmoji={setShowEmoji}
+            emojiList={emojiList}
+            setEmojiList={setEmojiList}
+            setShowUpgradeModal={setShowUpgradeModal}
+            showUpgradeModal={showUpgradeModal}
+          />
+        );
+
+      case 2:
+        return <PostLibrary />;
+
+      case 3:
+        return (
+          <CreatePost
+            handlePostCreated={handlePostCreated}
+          />
+        );
+
+      case 4:
+        return (
+          <Setting
+            setShowUpgradeModal={setShowUpgradeModal}
+            showUpgradeModal={showUpgradeModal}
+            navigation={navigation}
+          />
+        );
+
+      case 5:
+        return (
+          <GoLiveModal
+            showLiveModal={showLiveModal}
+            setShowLiveModal={setShowLiveModal}
+            setLiveData={setLiveData}
+            setLivePost={setLivePost}
+            setIsLive={setIsLive}
+          />
+        );
+
+      case 6:
+        return (
+          <CreateProposal
+            togglePopup={togglePopup}
+            setActiveChat={setActiveChat}
+            chats={chats}
+            setMessages={setMessages}
+          />
+        );
+
+      case 7:
+        return <StudentProposalHistory />;
+
+      case 8:
+        return (
+          <ProposalTeacherRequests
+            setChats={setChats}
+            requests={proposalRequests}
+            loading={proposalLoading}
+            togglePopup={togglePopup}
+            proposalCounts={proposalPendingCounts}
+            chats={chats}
+            setActiveChat={setActiveChat}
+            setMessages={setMessages}
+          />
+        );
+
+      case 9:
+        return (
+          <StudentRequest
+            togglePopup={togglePopup}
+            setActiveChat={setActiveChat}
+            chats={chats}
+            setMessages={setMessages}
+            fetchMyRequests={fetchMyRequests}
+            loading={myLoading}
+            myRequests={myRequests}
+          />
+        );
+
+      case 10:
+        return <AcceptedTeacher />;
+
+      case 11:
+        return <AssignmentLibrary />;
+
+      case 12:
+        return <ExamLibrary />;
+
+      case 13:
+        return <AssignmentResults />;
+
+      case 14:
+        return <ExamResults />;
+
+      case 15:
+        return <MyAdvertisements />;
+
+      case 16:
+        return <CreateProduct />;
+
+      case 17:
+        return <MyProducts />;
+
+      case 19:
+        return <MyProductReviews />;
+
+      case 20:
+        return (
+          <Order
+            setChats={setChats}
+            togglePopup={togglePopup}
+            chats={chats}
+            setActiveChat={setActiveChat}
+            setMessages={setMessages}
+          />
+        );
+
+      case 21:
+        return <SaveOrder />;
+
+      case 51:
+        return <MyQuestionPage />;
+
+      case 52:
+        return <AuthorDashboard />;
+
+      default:
+        return (
+          <View className="flex-1 items-center justify-center p-6">
+            <Text className="text-gray-500 text-center">
+              Select a dashboard section from the menu.
+            </Text>
+          </View>
+        );
+    }
+  };
 
   return (
-<>
-
+    <View className="flex-1 bg-gray-100">
+      {/* CHAT PAGE */}
       <ChatPage
-                      fetchChats={fetchChats}
-                      loadingChats={loadingChats}
-                      fetchUnreadCount={fetchUnreadCount}
-                      chats={chats}
-                      handleReelCreated={handleReelCreated}
-                      setChats={setChats}
-                      activeChat={activeChat}
-                      setActiveChat={setActiveChat}
-                      messagesMap={messagesMap}
-                      setMessagesMap={setMessagesMap}
-                      setUiMode={setUiMode}
-                      uiMode={uiMode}
-                      togglePopup={togglePopup}
-                      showSettings={showSettings}
-                      setShowSettings={setShowSettings}
-                      setMessages={setMessages}
-                      setCallMode={setCallMode}
-                      callMode={callMode}
-                      setIncomingCall={setIncomingCall}
-                      incomingCall={incomingCall}
-                      setMeetingData={setMeetingData}
-                      meetingData={meetingData}
-                      openUserReels={openUserReels}
-                      reelUsers={reelUsers}
-                      
-                    
-                    />
-                  
-                  
-                          {selectedReel && (
-                              <ReelViewerModal
-                                  chats={chats}
-                                  user={selectedUser.user}
-                                  reel={selectedReel}
-                                  reelIndex={
-                                      selectedReelIndex
-                                  }
-                                  totalReels={
-                                      selectedUser.reels
-                                          .length
-                                  }
-                                  onClose={closeViewer}
-                                  onNext={nextReel}
-                                  onPrevious={
-                                      previousReel
-                                  }
-                                  showOptions={
-                                      showOptions
-                                  }
-                                  setShowOptions={
-                                      setShowOptions
-                                  }
-                                  message={message}
-                                  setMessage={setMessage}
-                                  
-                                  sending={sending}
-                                  setSending={setSending}
-                                  reaction={reaction}
-                                  setReelUsers={setReelUsers}
-                                  setMyReels={setMyReels}
-                                  setReaction={
-                                      setReaction
-                                  }
-                  
-                                  currentUserIndex={selectedUserIndex}
-                                  reelUsers={reelUsers}
-                                  currentUser={user}
-                  
-                                  selectedReel={selectedReel}
-                                  mediaIndex={mediaIndex}
-                                  setMediaIndex={setMediaIndex}
-                                  progress={progress}
-                                  setProgress={setProgress}
-                                  nextReel={nextReel}
-                  
-                                  markReelViewed={markReelViewed}
-                                  open={open}
-                                  setOpen={setOpen}
-                                  showImagePicker={showImagePicker}
-                                  setShowImagePicker={setShowImagePicker}
-                                  messageOpenShare={messageOpenShare}
-                                  setMessageOpenShare={setMessageOpenShare}
-                                  openReport={openReport}
-                                  setOpenReport={setOpenReport}
-                                  shares={shares}
-                                  setShares={setShares}
-                                  
-                              />
-                          )}
+        fetchChats={fetchChats}
+        loadingChats={loadingChats}
+        fetchUnreadCount={fetchUnreadCount}
+        chats={chats}
+        handleReelCreated={handleReelCreated}
+        setChats={setChats}
+        activeChat={activeChat}
+        setActiveChat={setActiveChat}
+        messagesMap={messagesMap}
+        setMessagesMap={setMessagesMap}
+        setUiMode={setUiMode}
+        uiMode={uiMode}
+        togglePopup={togglePopup}
+        showSettings={showSettings}
+        setShowSettings={setShowSettings}
+        setMessages={setMessages}
+        setCallMode={setCallMode}
+        callMode={callMode}
+        setIncomingCall={setIncomingCall}
+        incomingCall={incomingCall}
+        setMeetingData={setMeetingData}
+        meetingData={meetingData}
+        openUserReels={openUserReels}
+        reelUsers={reelUsers}
+      />
 
-    <div className="flex min-h-screen bg-[var(--bg-color)] text-[var(--text-color)] ">
-      <aside
-       onScroll={handleMessagesScroll}
-      className={`fixed top-0 left-0 lg:block hidden h-full lg:w-64 md:w-80 md:py-10 lg:py-0 w-72 bg-[var(--bg-color)] shadow-lg py-3 md:px-8 lg:px-2 px-4 z-40
-        transform transition-transform duration-300
-        ${
-      isScrolling
-        ? "scrollbar-thumb-green-500"
-        : "scrollbar-thumb-transparent"
-    }
-        ${sidebarOpen ? "translate-x-0" : "-translate-x-full"}
-        lg:translate-x-0
-        overflow-y-auto overflow-x-hidden
-        scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin`}
-    >
-               {/* CLOSE BUTTON (Mobile Only) */}
-       
-       
-               <div className="text-lg whitespace-nowrap font-bold flex items-center gap-2 mb-8 sm:mt-6 mt-12">
-                 <span className="text-purple-900">Islam Path</span>
-                 <span>Of Knowledge</span>
-               </div>
-       
-               <h3 className="text-xs text-purple-900 font-bold mb-2">GENERAL</h3>
-               <ul className="space-y-2">
+      {/* REEL VIEWER */}
+      {selectedReel && selectedUser && (
+        <ReelViewerModal
+          chats={chats}
+          user={selectedUser.user}
+          reel={selectedReel}
+          reelIndex={selectedReelIndex}
+          totalReels={selectedUser.reels?.length || 0}
+          onClose={closeViewer}
+          onNext={nextReel}
+          onPrevious={previousReel}
+          showOptions={showOptions}
+          setShowOptions={setShowOptions}
+          message={message}
+          setMessage={setMessage}
+          sending={sending}
+          setSending={setSending}
+          reaction={reaction}
+          setReelUsers={setReelUsers}
+          setMyReels={setMyReels}
+          setReaction={setReaction}
+          currentUserIndex={selectedUserIndex}
+          reelUsers={reelUsers}
+          currentUser={user}
+          selectedReel={selectedReel}
+          mediaIndex={mediaIndex}
+          setMediaIndex={setMediaIndex}
+          progress={progress}
+          setProgress={setProgress}
+          nextReel={nextReel}
+          markReelViewed={markReelViewed}
+          open={open}
+          setOpen={setOpen}
+          showImagePicker={showImagePicker}
+          setShowImagePicker={setShowImagePicker}
+          messageOpenShare={messageOpenShare}
+          setMessageOpenShare={setMessageOpenShare}
+          openReport={openReport}
+          setOpenReport={setOpenReport}
+          shares={shares}
+          setShares={setShares}
+        />
+      )}
 
-              {/* DASHBOARD */}
-              <li
-                onClick={() => handleVisible(1)}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 1
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                <LayoutDashboard size={18} />
-                Dashboard
-              </li>
-
-              {/* HOME */}
-              <Link to="/">
-                <li className="flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer hover:bg-gray-500 hover:text-gray-100">
-                  <Home size={18} />
-                  Home Page
-                </li>
-              </Link>
-
-              {/* LIBRARY */}
-              <li
-                onClick={() => handleVisible(2)}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 2
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                <Library size={18} />
-                Library
-              </li>
-
-              {/* CREATE POST */}
-              <li
-                onClick={() => handleVisible(3)}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 3
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                <PlusSquare size={18} />
-                Create Post
-              </li>
-
-              {/* SETTINGS */}
-              <li
-                onClick={() => handleVisible(4)}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 4
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                <Settings size={18} />
-                Setting
-              </li>
-
-
-               <li
-                onClick={() => {handleVisible(5);  handleOpenModel(); }}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 5
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                <Video size={18} />
-                Live Video
-              </li>
-
-                {authUser?.upgrade?.status === "approved" && authUser.upgrade.profile_type === "question_page" && (
-                  <li
-                onClick={() => {handleVisible(51);  handleOpenModel(); }}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 51
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                      <MessageCircle size={18} />
-                      Manage Questions
-                  </li>
-              )}
-
-              {authUser?.upgrade?.status === "approved" &&  authUser.upgrade.profile_type === "author" && (
-                  <li
-                onClick={() => {handleVisible(52);  handleOpenModel(); }}
-                className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                  visible === 52
-                    ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                }`}
-              >
-                      <UserCheck2Icon size={18} />
-                      Author Profile
-                  </li>
-              )}
-            </ul>
-             {/* Actual Menu */}
-             <div className= "">
-               <h3 className="text-xs text-purple-900 font-bold mt-6 mb-2">SET SECTION</h3>
-                    
-                  <ul className="space-y-2 mb-10">
-                {menu.map((item) => (
-                  <li
-                    key={item.id}
-                    onClick={async () => {
-                        if (
-                            upgradeRequiredItems.includes(item.id) &&
-                            !hasUpgradedProfile
-                        ) {
-                            setShowUpgradeModal(true);
-                            return;
-                        }
-
-                        setVisible(item.id);
-                        handleMenuClick(item);
-
-                        if (item.id === 8) {
-                            await clearNotificationCount();
-                            handleToggleMenu();
-                        }
-
-                        if (item.id === 7) {
-                            handleToggleProposal();
-                        }
-                    }}
-                    className={`flex items-center gap-2 p-2 relative rounded-lg text-sm font-semibold cursor-pointer transition-all duration-200
-                        ${
-                            visible === item.id
-                                ? "bg-gray-500 text-white"
-                                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                        }
-                        ${
-                            upgradeRequiredItems.includes(item.id) &&
-                            !hasUpgradedProfile
-                                ? "opacity-50"
-                                : ""
-                        }
-                    `}
-                >
-                    {/* ICON */}
-                    {item.icon && <item.icon size={18} />}
-
-                    {/* LABEL */}
-                    <span className="flex-1">
-                        {item.label}
-                    </span>
-
-                    {/* UPGRADE LABEL */}
-                    {upgradeRequiredItems.includes(item.id) &&
-                        !hasUpgradedProfile && (
-                            <span className="text-[10px] font-bold text-green-600 bg-green-100 px-2 py-0.5 rounded-full">
-                                Upgrade
-                            </span>
-                        )}
-
-                    {/* BADGE */}
-                    {item.showBadge && pendingRequests > 0 && (
-                        <span className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
-                            {pendingRequests}
-                        </span>
-                    )}
-
-                    {item.proposalBadge && proposalCounts > 0 && (
-                        <span className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
-                            {proposalCounts}
-                        </span>
-                    )}
-
-                    {/* PRODUCT VISIBILITY */}
-                    {item.id === 18 &&(
-                        <Link
-                            className="text-[var(--text-color)]"
-                            to="/dashboard/product-visibility"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                           
-                        </Link>
-                    )}
-
-                    {/* SAVED ORDER COUNT */}
-                    {item.showcount && savedCount > 0 && (
-                        <span
-                            onClick={async (e) => {
-                                e.stopPropagation();
-                                await clearSavedCount();
-                                handleMenuClick(item);
-                            }}
-                            className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full cursor-pointer"
-                        >
-                            {savedCount}
-                        </span>
-                    )}
-                </li>
-                ))}
-              </ul>
-
-             </div>
-       
-             </aside>
-
-              {/* Mobile View */}
-                 
-      <button
-          className={`
-              lg:hidden
-              fixed
-              top-3
-              right-4
-              z-50
-              bg-[var(--bg-color)]
-              text-[var(--text-color)]
-              p-2
-              rounded-lg
-              shadow
-              transition-all
-              duration-300
-              ease-in-out
-              ${
-                  sidebarOpen || uiMode !== "closed" || !showHeader
-                      ? "hidden"
-                      : "block"
-              }
-          `}
-          onClick={handleOpenModel}
+      {/* HEADER */}
+      <View
+        className={`flex-row items-center justify-between px-4 py-3 bg-white border-b border-gray-200 ${
+          showHeader ? "flex" : "hidden"
+        }`}
       >
-          ☰
-      </button>
+        <View>
+          <Text className="font-bold text-purple-700 text-lg">
+            Al-Islami
+          </Text>
+          <Text className="text-xs text-gray-500">
+            Student Dashboard
+          </Text>
+        </View>
 
-      {/* ---------------------- SIDEBAR ---------------------- */}
-      {/* Desktop: always visible. Mobile: slide-in */}
-                  <aside
-                   onScroll={handleMessagesScroll}
-                className={`fixed top-0 lg:hidden left-0 h-full lg:w-64 md:w-80 md:py-10 lg:py-0 w-72 bg-[var(--bg-color)] text-[var(--text-color)] shadow-lg py-3 md:px-8 lg:px-2 px-4 z-40
-                  transform transition-transform duration-300
-                  ${
-                    isScrolling
-                      ? "scrollbar-thumb-green-500"
-                      : "scrollbar-thumb-transparent"
-                  }
-                  ${sidebarOpen ? " block" : "hidden"}
-                  lg:translate-x-0
-                  overflow-y-auto overflow-x-hidden
-                  scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin`}
+        <Pressable
+          onPress={() => setSidebarOpen(true)}
+          className="p-2 rounded-lg bg-gray-100"
+        >
+          <Feather name="menu" size={24} color="#111827" />
+        </Pressable>
+      </View>
+
+      {/* MAIN DASHBOARD SCREEN */}
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ flexGrow: 1, padding: 12 }}
+        onScroll={handleMainScroll}
+        scrollEventThrottle={16}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {renderCurrentScreen()}
+      </ScrollView>
+
+      {/* MOBILE SIDEBAR DRAWER */}
+      <Modal
+        visible={sidebarOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSidebarOpen(false)}
+      >
+        <View className="flex-1 flex-row">
+          <View className="w-[82%] max-w-[340px] h-full bg-white">
+            {renderSidebar()}
+          </View>
+
+          <Pressable
+            onPress={() => setSidebarOpen(false)}
+            className="flex-1 bg-black/50"
+          />
+        </View>
+      </Modal>
+
+      {/* LIVE BROADCASTER */}
+      {isLive && liveData && livePost && (
+        <LiveBroadcaster
+          liveData={liveData}
+          post={livePost}
+          onEnded={() => {
+            setIsLive(false);
+            setLiveData(null);
+            setLivePost(null);
+          }}
+        />
+      )}
+
+      {/* UPGRADE MODAL PLACEHOLDER */}
+      {showUpgradeModal && (
+        <Modal
+          visible={showUpgradeModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowUpgradeModal(false)}
+        >
+          <View className="flex-1 bg-black/60 justify-center items-center px-5">
+            <View className="bg-white rounded-2xl p-5 w-full">
+              <View className="flex-row items-center justify-between mb-3">
+                <Text className="text-lg font-bold text-gray-900">
+                  Profile Upgrade Required
+                </Text>
+
+                <Pressable onPress={() => setShowUpgradeModal(false)}>
+                  <Feather name="x" size={22} color="#111827" />
+                </Pressable>
+              </View>
+
+              <Text className="text-gray-600 leading-6 mb-5">
+                Upgrade your profile to access this feature.
+              </Text>
+
+              <Pressable
+                onPress={() => {
+                  setShowUpgradeModal(false);
+                  setVisible(4);
+                }}
+                className="bg-purple-700 rounded-xl p-3 items-center"
               >
-                      {/* CLOSE BUTTON (Mobile Only) */}
-                      <button
-                        className="lg:hidden absolute top-7 right-2 text-xl"
-                        onClick={handleOpenModel}
-                      >
-                        ✕
-                      </button>
-
-                      <div className="text-lg whitespace-nowrap font-bold flex items-center gap-2 mb-8 sm:mt-6 mt-4">
-                        <span className="text-purple-400">Al</span>
-                        <span>•</span>
-                        <span>Islam</span>
-                      </div>
-
-                      <h3 className="text-xs text-purple-900 font-bold mb-2">GENERAL</h3>
-                      <ul className="space-y-2">
-
-                    {/* DASHBOARD */}
-                    <li
-                      onClick={() => {handleVisible(1); handleOpenModel()}}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                        visible === 1
-                          ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                      }`}
-                    >
-                      <LayoutDashboard size={18} />
-                      Dashboard
-                    </li>
-
-                    {/* HOME */}
-                    <Link to="/">
-                      <li className="flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer hover:bg-gray-500 hover:text-gray-100">
-                        <Home size={18} />
-                        Home Page
-                      </li>
-                    </Link>
-
-                    {/* LIBRARY */}
-                    <li
-                      onClick={() => {handleVisible(2); handleOpenModel()}}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                        visible === 2
-                          ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                      }`}
-                    >
-                      <Library size={18} />
-                      Library
-                    </li>
-
-                    {/* CREATE POST */}
-                    <li
-                      onClick={() => {handleVisible(3); handleOpenModel()}}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                        visible === 3
-                          ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                      }`}
-                    >
-                      <PlusSquare size={18} />
-                      Create Post
-                    </li>
-
-                    {/* SETTINGS */}
-                    <li
-                      onClick={() => {handleVisible(4); handleOpenModel()}}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                        visible === 4
-                          ? "bg-gray-500 text-white"
-                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                      }`}
-                    >
-                      <Settings size={18} />
-                      Setting
-                    </li>
-
-                     <li
-                    onClick={() => {handleVisible(5);  handleOpenModel(); }}
-                    className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                      visible === 5
-                        ? "bg-gray-500 text-white"
-                    : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                    }`}
-                  >
-                    <Video size={18} />
-                    Live Video
-                  </li>
-
-                  {authUser?.upgrade?.status === "approved" && authUser.upgrade.profile_type === "question_page" && (
-                    <li
-                  onClick={() => {handleVisible(51);  handleOpenModel(); }}
-                  className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                    visible === 51
-                      ? "bg-gray-500 text-white"
-                  : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                  }`}
-                >
-                        <MessageCircle size={18} />
-                        Manage Questions
-                    </li>
-                )}
-  
-                {authUser?.upgrade?.status === "approved" &&  authUser.upgrade.profile_type === "author" && (
-                    <li
-                  onClick={() => {handleVisible(52);  handleOpenModel(); }}
-                  className={`flex items-center gap-2 p-2 rounded-lg text-sm font-semibold cursor-pointer ${
-                    visible === 52
-                      ? "bg-gray-500 text-white"
-                  : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                  }`}
-                >
-                        <UserCheck2Icon size={18} />
-                        Author Profile
-                    </li>
-                )}
-
-                  </ul> {/* Actual Menu */}
-                       <div className= "">
-                         <h3 className="text-xs text-purple-900 font-bold mt-6 mb-2">SET SECTION</h3>
-                 
-                           <ul className="space-y-2 mb-10">
-                {menu.map((item) => (
-                  <li
-                    key={item.id}
-                    onClick={async () => {
-                        if (
-                            upgradeRequiredItems.includes(item.id) &&
-                            !hasUpgradedProfile
-                        ) {
-                            setShowUpgradeModal(true);
-                            return;
-                        }
-
-                        setVisible(item.id);
-                        handleMenuClick(item);
-
-                        if (item.id === 8) {
-                            await clearNotificationCount();
-                            handleToggleMenu();
-                        }
-
-                        if (item.id === 7) {
-                            handleToggleProposal();
-                        }
-                    }}
-                    className={`flex items-center gap-2 p-2 relative rounded-lg text-sm font-semibold cursor-pointer transition-all duration-200
-                        ${
-                            visible === item.id
-                                ? "bg-gray-500 text-white"
-                                : "bg-transparent hover:bg-gray-500 hover:text-gray-100"
-                        }
-                        ${
-                            upgradeRequiredItems.includes(item.id) &&
-                            !hasUpgradedProfile
-                                ? "opacity-50"
-                                : ""
-                        }
-                    `}
-                >
-                    {/* ICON */}
-                    {item.icon && <item.icon size={18} />}
-
-                    {/* LABEL */}
-                    <span className="flex-1">
-                        {item.label}
-                    </span>
-
-                    {/* UPGRADE LABEL */}
-                    {upgradeRequiredItems.includes(item.id) &&
-                        !hasUpgradedProfile && (
-                            <span className="text-[10px] font-bold text-green-600 bg-green-100 px-2 py-0.5 rounded-full">
-                                Upgrade
-                            </span>
-                        )}
-
-                    {/* BADGE */}
-                    {item.showBadge && pendingRequests > 0 && (
-                        <span className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
-                            {pendingRequests}
-                        </span>
-                    )}
-
-                    {item.proposalBadge && proposalCounts > 0 && (
-                        <span className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">
-                            {proposalCounts}
-                        </span>
-                    )}
-
-                    {/* PRODUCT VISIBILITY */}
-                    {item.id === 18 && (
-                        <Link
-                            className="text-[var(--text-color)]"
-                            to="/dashboard/product-visibility"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                           
-                        </Link>
-                    )}
-
-                    {/* SAVED ORDER COUNT */}
-                    {item.showcount && savedCount > 0 && (
-                        <span
-                            onClick={async (e) => {
-                                e.stopPropagation();
-                                await clearSavedCount();
-                                handleMenuClick(item);
-                            }}
-                            className="absolute top-2 right-1 bg-red-500 text-white text-xs px-2 py-0.5 rounded-full cursor-pointer"
-                        >
-                            {savedCount}
-                        </span>
-                    )}
-                </li>
-                ))}
-              </ul>
-                       </div>
-                 
-                       </aside>
-                
-               
-                       {/* ---------------------- MAIN CONTENT ---------------------- */}
-                       <section className="flex-1 sm:p-6 p-2 transition-all">
-                        
-                        <div className={`${visible === 1 ? 'block' : 'hidden'}`}>
-                         <StudentProfilePage togglePopup={togglePopup} setActiveChat={setActiveChat}
-                         chats={chats} setMessages={setMessages}
-                        image={image} setImage={setImage} video={video} setVideo={setVideo}
-                        postComments={postComments} setPostComments={setPostComments} loading={loading} 
-                        setLoading={setLoading} showUsersPopup={showUsersPopup} setShowUsersPopup={setShowUsersPopup}
-                        newComment={newComment} setNewComment={setNewComment} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                        showEmoji={showEmoji} setShowEmoji={setShowEmoji}
-                        emojiList={emojiList} setEmojiList={setEmojiList}
-                        setShowUpgradeModal={setShowUpgradeModal} showUpgradeModal={showUpgradeModal}
-                        />
-                         </div>
-                         <div className={`${visible === 2 ? 'block' : 'hidden'}`}>
-                         <PostLibrary />
-                         </div>
-                          <div className={`${visible === 3 ? 'block' : 'hidden'}`}>
-                          <CreatePost handlePostCreated={handlePostCreated} />
-                          </div>
-                         <div className={`${visible === 4 ? 'block' : 'hidden'}`}>
-                         <Setting setShowUpgradeModal={setShowUpgradeModal}
-                         showUpgradeModal={showUpgradeModal} />
-                         </div>
-
-                        <div className={`${visible === 51 ? 'block' : 'hidden'}`}>
-                          <MyQuestionPage />
-                          </div>
-
-                          <div className={`${visible === 52 ? 'block' : 'hidden'}`}>
-                          <AuthorDashboard />
-                          </div>
-                    {/*  */}
-
-                         <div className={`${visible === 5 ? 'block' : 'hidden'}`}>
-                            <GoLiveModal
-                            showLiveModal={showLiveModal}
-                            setShowLiveModal={setShowLiveModal}
-                            setLiveData={setLiveData}
-                            setLivePost={setLivePost}
-                            setIsLive={setIsLive}
-                            />
-                            </div> 
-
-                         <div className={`${visible === 6 ? 'block' : 'hidden'}`}>
-                          <CreateProposal togglePopup={togglePopup} setActiveChat={setActiveChat}
-                         chats={chats} setMessages={setMessages} />
-                         </div>
-
-                         <div className={`${visible === 7 ? 'block' : 'hidden'}`}>
-                          <StudentProposalHistory />
-                         </div>
-
-                         <div className={`${visible === 8 ? 'block' : 'hidden'}`}>
-                          <ProposalTeacherRequests 
-                          setChats={setChats} requests={proposalRequests} loading={proposalLoading}
-                          togglePopup={togglePopup} proposalCounts={proposalPendingCounts}
-                          chats={chats} setActiveChat={setActiveChat} setMessages={setMessages} />
-                         </div>
-                          <div className={`${visible === 9 ? 'block' : 'hidden'}`}>
-                         <StudentRequest togglePopup={togglePopup} setActiveChat={setActiveChat}
-                         chats={chats} setMessages={setMessages} fetchMyRequests={fetchMyRequests} loading={myLoading} myRequests={myRequests} />
-                         </div>
-                         <div className={`${visible === 10 ? 'block' : 'hidden'}`}>
-                         <AcceptedTeacher  />
-                         </div> 
-                         <div className={`${visible === 11 ? 'block' : 'hidden'}`}>
-                         <AssignmentLibrary  />
-                         </div> 
-                          <div className={`${visible === 12 ? 'block' : 'hidden'}`}>
-                         <ExamLibrary  />
-                         </div> 
-                         <div className={`${visible === 13 ? 'block' : 'hidden'}`}>
-                         <AssignmentResults  />
-                         </div> 
-                         <div className={`${visible === 14 ? 'block' : 'hidden'}`}>
-                         <ExamResults  />
-                         </div> 
-                         <div className={`${visible === 15 ? 'block' : 'hidden'}`}>
-                          <MyAdvertisements  />
-                          </div> 
-                           <div className={`${visible === 16 ? 'block' : 'hidden'}`}>
-                            <CreateProduct  />
-                            </div>
-                            <div className={`${visible === 17 ? 'block' : 'hidden'}`}>
-                            <MyProducts   />
-                            </div>
-                            <div className={`${visible === 19 ? 'block' : 'hidden'}`}>
-                              <MyProductReviews  />
-                              </div> 
-                         <div className={`${visible === 20 ? 'block' : 'hidden'}`}>
-                         <Order  setChats={setChats} 
-                        togglePopup={togglePopup}
-                        chats={chats} setActiveChat={setActiveChat} setMessages={setMessages}  />
-                         </div> 
-                         <div className={`${visible === 21 ? 'block' : 'hidden'}`}>
-                         <SaveOrder  />
-                         </div> 
-
-                         
-
-                       </section>
-       
-    </div>
-
-    {isLive && liveData && livePost && ( 
-          <LiveBroadcaster
-              liveData={liveData} post={livePost} 
-              onEnded={() => { setIsLive(false); 
-              setLiveData(null); 
-              setLivePost(null); }} 
-              /> 
-              )}
-    </>
-  )
+                <Text className="text-white font-bold">
+                  Go to Settings
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      )}
+    </View>
+  );
 }

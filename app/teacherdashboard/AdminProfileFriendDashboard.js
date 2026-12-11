@@ -1,313 +1,389 @@
-import { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+
+import React, { useEffect, useState, useCallback } from "react";
+
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+
 import api from "../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 import { useAuth } from "../layout/AuthProvider";
-import { Loader } from "lucide-react";
 
-export default function AdminProfileFriendDashboard({togglePopup, setMessages, setActiveChat}) {
-
+export default function AdminProfileFriendDashboard({
+  togglePopup,
+  setMessages,
+  setActiveChat,
+}) {
   const { user } = useAuth();
 
   const [acceptedAdmins, setAcceptedAdmins] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(4);
-  const [btnLoading, setBtnLoading] = useState(false)
+  const [btnLoading, setBtnLoading] = useState(false);
   const [loadingMessageId, setLoadingMessageId] = useState(null);
   const [showAllAdminsModal, setShowAllAdminsModal] = useState(false);
 
+  // Fetch current admin's accepted friends
+  const fetchAccepted = useCallback(async () => {
+    setLoading(true);
 
-  useEffect(() => {
-  
+    try {
+      const res = await api.get("/api/admin/me");
 
-    const fetchAccepted = async () => {
-      try {
-        const res = await api.get(`/api/admin/me`);
-        // Each admin object now includes a 'status' field
-        setAcceptedAdmins(res.data.acceptedAdmins || []);
-        setIsOwner(res.data.isOwner);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
+      setAcceptedAdmins(res.data.acceptedAdmins || []);
+      setIsOwner(!!res.data.isOwner);
+    } catch (error) {
+      console.error("Fetch admin friends error:", error);
 
-    fetchAccepted();
+      Alert.alert(
+        "Error",
+        error.response?.data?.message ||
+          "Unable to load friends."
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const sendFriendRequest = async (adminId) => {   // ✅ FIX 3
-      setBtnLoading(true);
-      try {
-        await api.post("/api/admin-friend/request", {
-          admin_id: adminId,
-        });
-        setAcceptedAdmins([...acceptedAdmins]);
-        toast.success("Friend request sent");
-      } catch (err) {
-        toast.error(err.response?.data?.message || "Request failed");
-      } finally {
-        setBtnLoading(false);
-      }
-    };
+  useEffect(() => {
+    fetchAccepted();
+  }, [fetchAccepted]);
 
-  if (loading) return (
-      <div className="flex items-center justify-center mt-10">
-      </div>
-    );
+  // Send friend request
+  const sendFriendRequest = async (adminId) => {
+    if (btnLoading) return;
 
-  if (!acceptedAdmins.length) {
-    return (
-      <p className="text-gray-500 text-center mt-6">
-       
-      </p>
+    setBtnLoading(true);
+
+    try {
+      await api.post("/api/admin-friend/request", {
+        admin_id: adminId,
+      });
+
+      // Update status immediately
+      setAcceptedAdmins((previous) =>
+        previous.map((admin) =>
+          admin.id === adminId
+            ? { ...admin, status: "pending" }
+            : admin
+        )
+      );
+
+      Alert.alert("Success", "Friend request sent.");
+    } catch (error) {
+      Alert.alert(
+        "Error",
+        error.response?.data?.message || "Request failed."
+      );
+    } finally {
+      setBtnLoading(false);
+    }
+  };
+
+  // Open private chat
+  const openChat = async (adminId) => {
+    if (loadingMessageId !== null) return;
+
+    setLoadingMessageId(adminId);
+
+    try {
+      const { data } = await api.get(
+        `/api/chat/user/${adminId}`
+      );
+
+      setActiveChat(data.chat);
+      setMessages(data.messages);
+
+      setShowAllAdminsModal(false);
+      togglePopup?.();
+    } catch (error) {
+      console.error("Open admin chat error:", error);
+
+      Alert.alert("Error", "Failed to open chat.");
+    } finally {
+      setLoadingMessageId(null);
+    }
+  };
+
+  const showMore = () => {
+    setVisibleCount((previous) =>
+      Math.min(previous + 4, acceptedAdmins.length)
     );
+  };
+
+  const showLess = () => {
+    setVisibleCount(4);
+  };
+
+  if (loading) {
+    return <AdminFriendsLoader />;
   }
 
-  const showMore = () =>
-    setVisibleCount(prev => Math.min(prev + 4, acceptedAdmins.length));
-  const showLess = () => setVisibleCount(4);
-
-  
+  if (!acceptedAdmins.length) {
+    return null;
+  }
 
   return (
-    <div className="mt-6 max-w-5xl lg:ml-64 mx-auto">
-      <Toaster position="top-right" />
-
+    <View className="mt-6 w-full">
       {/* HEADER */}
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg text-[var(--text-color)] font-semibold">
-          Friend's ({acceptedAdmins.length})
-        </h3>
-      </div>
+      <View className="mb-3 px-4">
+        <Text className="text-lg font-semibold text-white">
+          Friends ({acceptedAdmins.length})
+        </Text>
+      </View>
 
-      {/* GRID */}
-      <div className="grid  rounded-lg  grid-cols-2 md:grid-cols-3 lg:grid-cols-4 p-3 gap-3 md:gap-3 lg:gap-30 items-center justify-items-center">
-        {acceptedAdmins.slice(0, 2).map(admin => {
-          const status = admin.status ?? 'none'; // ✅ use the status from backend
-          const isOwnerUser = user?.id === admin.id;
-
-          return (
-            <div
-              key={admin.id}
-              className="bg-white rounded-xl border-2  border-blue-500 sm:w-52 w-40 h-40 sm:h-full mx-auto px-3 shadow py-3 sm:py-6 flex flex-col items-center text-center hover:shadow-lg transition"
-            >
-              {/* Avatar */}
-               <div className="w-14 h-14 sm:w-24 sm:h-24 rounded-full bg-purple-600 text-white flex items-center justify-center text-[55px] font-bold">
-                {admin.first_name?.[0]}
-              </div>
-
-              {/* Name */}
-             <p className="mt-2 font-semibold text-gray-800">
-                {isOwnerUser ? "You" : `${admin.first_name} ${admin.last_name?.[0]}`}
-              </p>
-
-              {/* BUTTON */}
-              {isOwner || status === "accepted" ? (
-                <button
-                  onClick={async () => {
-                    try {
-                      setLoadingMessageId(admin.id);
-
-                      const { data } = await api.get(
-                        `/api/chat/user/${admin.id}`
-                      );
-
-                      setActiveChat(data.chat);
-                      setMessages(data.messages);
-
-                      togglePopup();
-                    } catch (err) {
-                      toast.error("Failed to open chat");
-                      console.error(err);
-                    } finally {
-                      setLoadingMessageId(null);
-                    }
-                  }}
-                  disabled={isOwnerUser || loadingMessageId === admin.id}
-                 className={`mt-1 px-4  text-sm py-3 rounded-lg ${isOwnerUser ? 'bg-gray-100 text-gray-500' : "bg-blue-800 hover:bg-blue-700 text-white"}`}
-              >
-          { loadingMessageId === admin.id ?
-          <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " />
-          :
-          "💬 Message"
-          }
-        </button>
-
-              ) : status === "pending" ? (
-                <button
-                  disabled
-                  className="mt-3 w-full bg-gray-400 text-white text-sm py-2 rounded-lg cursor-not-allowed"
-                >
-                  Pending
-                </button>
-              ) : (
-                <button onClick={sendFriendRequest} className="bg-blue-800 mt-2 w-52 px-5 py-2 rounded">
-                {
-                  btnLoading ?
-                  <p className=" rounded-lg text-xs flex items-center gap-2">
-            <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
-          </p>
-                :
-                "➕ Add Friend"
-              }
-        </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* FRIENDS GRID */}
+      <View className="flex-row flex-wrap justify-center px-2">
+        {acceptedAdmins.slice(0, 2).map((admin) => (
+          <AdminFriendCard
+            key={admin.id}
+            admin={admin}
+            user={user}
+            isOwner={isOwner}
+            btnLoading={btnLoading}
+            loadingMessageId={loadingMessageId}
+            onSendRequest={sendFriendRequest}
+            onOpenChat={openChat}
+          />
+        ))}
+      </View>
 
       {/* SEE MORE / LESS */}
-      <div className="flex justify-center mt-6">
+      <View className="mt-5 flex-row justify-center">
         {visibleCount < acceptedAdmins.length ? (
-          <button
-            onClick={() => setShowAllAdminsModal(true)}
-            className="px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-full text-sm font-semibold"
+          <Pressable
+            onPress={() => setShowAllAdminsModal(true)}
+            className="rounded-full bg-gray-800 px-6 py-3"
           >
-            See more
-          </button>
+            <Text className="text-sm font-semibold text-white">
+              See more
+            </Text>
+          </Pressable>
         ) : acceptedAdmins.length > 4 ? (
-          <button
-            onClick={showLess}
-            className="px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-full text-sm font-semibold"
+          <Pressable
+            onPress={showLess}
+            className="rounded-full bg-gray-800 px-6 py-3"
           >
-            Show less
-          </button>
+            <Text className="text-sm font-semibold text-white">
+              Show less
+            </Text>
+          </Pressable>
         ) : null}
-      </div>
+      </View>
 
-      {showAllAdminsModal && (
-  <div className="fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl w-full max-w-6xl max-h-[90vh] overflow-hidden shadow-2xl">
+      {/* ALL FRIENDS MODAL */}
+      <Modal
+        visible={showAllAdminsModal}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setShowAllAdminsModal(false)}
+      >
+        <View className="flex-1 justify-center bg-black/70 px-3 py-8">
+          <View className="max-h-[85%] overflow-hidden rounded-2xl bg-gray-950">
+            {/* MODAL HEADER */}
+            <View className="flex-row items-center justify-between border-b border-gray-800 px-5 py-4">
+              <View>
+                <Text className="text-xl font-bold text-white">
+                  Accepted Members
+                </Text>
 
-      {/* Header */}
-      <div className="flex items-center justify-between border-b px-6 py-4">
-        <div>
-          <h2 className="text-xl font-bold">
-            Accepted Members
-          </h2>
-          <p className="text-sm text-gray-500">
-            {acceptedAdmins.length} Members
-          </p>
-        </div>
+                <Text className="mt-1 text-sm text-gray-400">
+                  {acceptedAdmins.length} Members
+                </Text>
+              </View>
 
-        <button
-          onClick={() => setShowAllAdminsModal(false)}
-          className="w-10 h-10 rounded-full hover:bg-gray-100 text-2xl"
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* Body */}
-      <div className="overflow-y-auto max-h-[75vh] p-5">
-
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-
-          {acceptedAdmins.map(admin => {
-
-            const status = admin.status ?? "none";
-            const isOwnerUser = user?.id === admin.id;
-
-            return (
-              <div
-                key={admin.id}
-                className="bg-white rounded-xl border-2 border-blue-500 sm:w-60 w-40 h-40 sm:h-full mx-auto px-3 shadow py-3 sm:py-6 flex flex-col items-center text-center hover:shadow-lg transition"
+              <Pressable
+                onPress={() => setShowAllAdminsModal(false)}
+                className="h-10 w-10 items-center justify-center rounded-full bg-gray-800"
               >
+                <Text className="text-xl text-white">
+                  ✕
+                </Text>
+              </Pressable>
+            </View>
 
-                {/* Avatar */}
-                <div className="w-14 h-14 sm:w-24 sm:h-24 rounded-full bg-purple-600 text-white flex items-center justify-center text-[55px] font-bold">
-                  {admin.first_name?.[0]}
-                </div>
+            {/* MODAL BODY */}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                padding: 8,
+                paddingBottom: 24,
+              }}
+            >
+              {acceptedAdmins.map((admin) => (
+                <AdminFriendCard
+                  key={admin.id}
+                  admin={admin}
+                  user={user}
+                  isOwner={isOwner}
+                  btnLoading={btnLoading}
+                  loadingMessageId={loadingMessageId}
+                  onSendRequest={sendFriendRequest}
+                  onOpenChat={openChat}
+                  compact
+                />
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
 
-                {/* Name */}
-                <p className="mt-2 font-semibold text-gray-800">
-                  {isOwnerUser
-                    ? "You"
-                    : `${admin.first_name} ${admin.last_name?.[0]}`}
-                </p>
+// ---------------------------------------
+// ADMIN FRIEND CARD
+// ---------------------------------------
 
-                {/* Button */}
-                {isOwnerUser ? (
-                  <button
-                    disabled
-                    className="mt-1 px-4 py-3 text-sm rounded-lg bg-gray-100 text-gray-500 cursor-not-allowed"
-                  >
-                    None
-                  </button>
-                ) : status === "accepted" ? (
-                  <button
-                    onClick={async () => {
-                      try {
-                        setLoadingMessageId(admin.id);
+function AdminFriendCard({
+  admin,
+  user,
+  isOwner,
+  btnLoading,
+  loadingMessageId,
+  onSendRequest,
+  onOpenChat,
+  compact = false,
+}) {
+  const status = admin.status ?? "none";
+  const isOwnerUser = user?.id === admin.id;
+  const isMessageLoading = loadingMessageId === admin.id;
 
-                        const { data } = await api.get(
-                          `/api/chat/user/${admin.id}`
-                        );
+  const firstName = admin.first_name || "";
+  const lastInitial = admin.last_name
+    ? ` ${admin.last_name.charAt(0)}`
+    : "";
 
-                        setActiveChat(data.chat);
-                        setMessages(data.messages);
+  // Preserve the dashboard's original owner/message logic.
+  const canMessage = isOwner || status === "accepted";
 
-                        setShowAllAdminsModal(false);
-                        togglePopup();
-                      } catch (err) {
-                        toast.error("Failed to open chat");
-                        console.error(err);
-                      } finally {
-                        setLoadingMessageId(null);
-                      }
-                    }}
-                    disabled={loadingMessageId === admin.id}
-                    className="mt-1 px-4 py-3 text-sm rounded-lg bg-blue-800 hover:bg-blue-700 text-white"
-                  >
-                    {loadingMessageId === admin.id ? (
-                      <span
-                        className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-flex"
-                      />
-                    ) : (
-                      "💬 Message"
-                    )}
-                  </button>
-                ) : status === "pending" ? (
-                  <button
-                    disabled
-                    className="mt-3 w-full bg-gray-400 text-white text-sm py-2 rounded-lg cursor-not-allowed"
-                  >
-                    Pending
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => sendFriendRequest(admin.id)}
-                    className="text-white whitespace-nowrap bg-blue-800 mt-2 px-5 py-2 rounded"
-                  >
-                    {btnLoading ? (
-                      <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-block" />
-                    ) : (
-                      "➕ Add Friend"
-                    )}
-                  </button>
-                )}
+  return (
+    <View
+      className={`m-2 items-center rounded-xl border-2 border-blue-500 bg-white px-3 py-4 ${
+        compact ? "w-[46%]" : "w-[46%] max-w-[190px]"
+      }`}
+    >
+      {/* AVATAR */}
+      <View className="h-16 w-16 items-center justify-center rounded-full bg-purple-600">
+        <Text className="text-3xl font-bold text-white">
+          {firstName
+            ? firstName.charAt(0).toUpperCase()
+            : "?"}
+        </Text>
+      </View>
 
-              </div>
-            );
-          })}
+      {/* NAME */}
+      <Text
+        numberOfLines={1}
+        className="mt-3 text-center font-semibold text-gray-800"
+      >
+        {isOwnerUser
+          ? "You"
+          : `${firstName}${lastInitial}`}
+      </Text>
 
-        </div>
-      </div>
+      {/* MESSAGE */}
+      {canMessage ? (
+        <Pressable
+          onPress={() => onOpenChat(admin.id)}
+          disabled={isOwnerUser || isMessageLoading}
+          className={`mt-3 min-w-[110px] flex-row items-center justify-center rounded-lg px-4 py-3 ${
+            isOwnerUser
+              ? "bg-gray-200"
+              : "bg-blue-800"
+          }`}
+        >
+          {isMessageLoading ? (
+            <ActivityIndicator
+              size="small"
+              color="#ffffff"
+            />
+          ) : (
+            <Text
+              className={`text-sm font-semibold ${
+                isOwnerUser
+                  ? "text-gray-500"
+                  : "text-white"
+              }`}
+            >
+              {isOwnerUser ? "None" : "💬 Message"}
+            </Text>
+          )}
+        </Pressable>
+      ) : status === "pending" ? (
+        /* PENDING */
+        <View className="mt-3 min-w-[110px] items-center rounded-lg bg-gray-400 px-4 py-3">
+          <Text className="text-sm font-semibold text-white">
+            Pending
+          </Text>
+        </View>
+      ) : (
+        /* ADD FRIEND */
+        <Pressable
+          onPress={() => onSendRequest(admin.id)}
+          disabled={btnLoading}
+          className="mt-3 min-w-[110px] flex-row items-center justify-center rounded-lg bg-blue-800 px-4 py-3"
+        >
+          {btnLoading ? (
+            <ActivityIndicator
+              size="small"
+              color="#ffffff"
+            />
+          ) : (
+            <Text className="text-sm font-semibold text-white">
+              ➕ Add Friend
+            </Text>
+          )}
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
-    </div>
-  </div>
-)}
-    </div>
+// ---------------------------------------
+// LOADING SKELETON
+// ---------------------------------------
+
+function AdminFriendsLoader() {
+  return (
+    <View className="mt-6 mx-4 rounded-2xl bg-gray-800 p-5">
+      <View className="mb-6 flex-row items-center">
+        <View className="h-12 w-12 rounded-2xl bg-gray-700" />
+
+        <View className="ml-3 h-5 w-40 rounded bg-gray-700" />
+      </View>
+
+      <View className="flex-row flex-wrap justify-center">
+        {[1, 2, 3, 4].map((item) => (
+          <View
+            key={item}
+            className="m-2 w-[44%] items-center rounded-xl bg-gray-700 p-4"
+          >
+            <View className="h-16 w-16 rounded-full bg-gray-600" />
+
+            <View className="mt-4 h-4 w-24 rounded bg-gray-600" />
+
+            <View className="mt-3 h-10 w-28 rounded-lg bg-gray-600" />
+          </View>
+        ))}
+      </View>
+
+      <View className="mt-4 items-center">
+        <ActivityIndicator
+          size="small"
+          color="#60a5fa"
+        />
+      </View>
+    </View>
   );
 }

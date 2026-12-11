@@ -3,23 +3,43 @@ import Echo from "laravel-echo";
 import Pusher from "pusher-js";
 import api from "../Api/axios";
 
-window.Pusher = Pusher;
+// Expo environment variables must use EXPO_PUBLIC_ prefix.
+const appKey = process.env.EXPO_PUBLIC_REVERB_APP_KEY;
 
-const appKey = process.env.MIX_REVERB_APP_KEY;
+const wsHost =
+    process.env.EXPO_PUBLIC_REVERB_HOST || "127.0.0.1";
+
+const wsPort = Number(
+    process.env.EXPO_PUBLIC_REVERB_PORT || 8080
+);
+
+const scheme =
+    process.env.EXPO_PUBLIC_REVERB_SCHEME || "http";
 
 if (!appKey) {
-    throw new Error("Missing MIX_REVERB_APP_KEY");
+    throw new Error("Missing EXPO_PUBLIC_REVERB_APP_KEY");
 }
+
+// Pusher dependency used internally by Laravel Echo.
+global.Pusher = Pusher;
 
 const echo = new Echo({
     broadcaster: "reverb",
+    client: new Pusher(appKey, {
+        wsHost,
+        wsPort,
+        wssPort: wsPort,
+        forceTLS: scheme === "https",
+        enabledTransports: ["ws", "wss"],
+    }),
+
     key: appKey,
 
-    wsHost: process.env.MIX_REVERB_HOST || "127.0.0.1",
-    wsPort: Number(process.env.MIX_REVERB_PORT || 8080),
-    wssPort: Number(process.env.MIX_REVERB_PORT || 8080),
+    wsHost,
+    wsPort,
+    wssPort: wsPort,
 
-    forceTLS: (process.env.MIX_REVERB_SCHEME || "http") === "https",
+    forceTLS: scheme === "https",
     enabledTransports: ["ws", "wss"],
 
     authorizer: (channel) => ({
@@ -34,12 +54,11 @@ const echo = new Echo({
                 );
 
                 callback(false, response.data);
-
             } catch (error) {
                 console.error(
                     "BROADCAST AUTH ERROR:",
                     error.response?.status,
-                    error.response?.data || error
+                    error.response?.data || error.message
                 );
 
                 callback(true, error);
@@ -47,7 +66,5 @@ const echo = new Echo({
         },
     }),
 });
-
-window.Echo = echo;
 
 export default echo;

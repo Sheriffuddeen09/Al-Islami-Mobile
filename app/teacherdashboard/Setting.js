@@ -1,948 +1,956 @@
-import { useEffect, useState } from "react";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Pressable,
+  TextInput,
+  ScrollView,
+  Modal,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import { Feather } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import api from "../Api/axios";
-import { Mail, Phone, MapPin, Calendar, Eye, EyeOff, User, UserX2, Download, Settings, BookOpen, 
-  TrafficCone, LogOut, LogInIcon, BookCheck, Palette, KeyRound, UserRound, BadgeCheck } from "lucide-react";
-import TeacherFormEdit from "./TeacherFormEdit";
+
 import TwoStepVerificationModal from "./TwoStepVerification";
 import SwitchAccountModal from "./SwitchAccountModal";
-import { useNavigate } from "react-router-dom";
 import AppearanceModal from "../layout/ThemeSetting";
-import { useAuth } from "../layout/AuthProvider";
 import PasskeysModal from "./PassKeysModal";
 import BiodataModal from "./BioDataModal";
-import toast from "react-hot-toast";
-import ProfileUpgradeModal from "../components/ProfileUpgradeModal";
 
+// These components must be converted to React Native before using them here.
 
-export default function Setting({editingTeacher, handleClose, handleUpdate, handleEdit, setShowUpgradeModal, showUpgradeModal}) {
+const SETTINGS_ITEMS = [
+  {
+    title: "Visibility Setting",
+    description: "Control profile visibility",
+    icon: "settings",
+    color: "#2563eb",
+    background: "bg-blue-100",
+    action: "visibility",
+  },
+  {
+    title: "Edit Upgrade Profile",
+    description: "Update your upgraded profile details",
+    icon: "award",
+    color: "#16a34a",
+    background: "bg-green-100",
+    action: "upgrade",
+  },
+  {
+    title: "Profile Setting",
+    description: "Edit your personal profile",
+    icon: "user",
+    color: "#16a34a",
+    background: "bg-green-100",
+    action: "profile",
+  },
+  {
+    title: "Delete Account",
+    description: "Permanently remove account",
+    icon: "log-out",
+    color: "#dc2626",
+    background: "bg-red-100",
+    action: "delete",
+  },
+  {
+    title: "Two Step Verification",
+    description: "Secure your account login",
+    icon: "log-in",
+    color: "#ea580c",
+    background: "bg-orange-100",
+    action: "twoStep",
+  },
+  {
+    title: "Switch Account",
+    description: "Add or switch accounts",
+    icon: "book-open",
+    color: "#0891b2",
+    background: "bg-cyan-100",
+    action: "switch",
+  },
+  {
+    title: "Passkeys",
+    description: "Secure login using fingerprint, Face ID or device PIN",
+    icon: "key",
+    color: "#ca8a04",
+    background: "bg-yellow-100",
+    action: "passkeys",
+  },
+  {
+    title: "Biodata",
+    description: "Add your personal biodata information",
+    icon: "user",
+    color: "#2563eb",
+    background: "bg-blue-100",
+    action: "biodata",
+  },
+  {
+    title: "Appearance",
+    description: "Dark mode and theme colors",
+    icon: "sliders",
+    color: "#9333ea",
+    background: "bg-purple-100",
+    action: "appearance",
+  },
+  {
+    title: "Privacy",
+    description: "Manage your privacy options",
+    icon: "shield",
+    color: "#db2777",
+    background: "bg-pink-100",
+    action: "profile",
+  },
+];
+
+export default function Setting({
+  setShowUpgradeModal,
+  showUpgradeModal,
+  navigation,
+}) {
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [loadingProfile, setLoadingProfile] = useState(false);
-  const [editVisibility, setEditVisibility] = useState(false);  
+
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [loadingVisibility, setLoadingVisibility] = useState(false);
+  const [loadingDelete, setLoadingDelete] = useState(false);
+
+  const [editVisibility, setEditVisibility] = useState(false);
   const [visibility, setVisibility] = useState({});
+
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({});
-  const [openVisibility, setOpenVisibility] = useState(false)
-  const [openProfile, setOpenProfile] = useState(false)
-  const [notification, setNotification] = useState({
-  show: false,
-  type: "", // "success" | "error"
-  message: "",
-});
 
-  const { authUser, setAuthUser } = useAuth();
-
-  const {user} = useAuth()
+  const [openVisibility, setOpenVisibility] = useState(false);
+  const [openDelete, setOpenDelete] = useState(false);
 
   const [showTwoStep, setShowTwoStep] = useState(false);
-  const [showSwitchAccount, setShowSwitchAccount] =
-  useState(false);
-  const navigate = useNavigate()
-
-  const [teacher, setTeacher] = useState(null)
-
-
-  const [error, setError] = useState("");
-
-  const [openDelete, setOpenDelete] = useState(false)
-  const [loadingDelete, setLoadingDelete] = useState(false)
-
+  const [showSwitchAccount, setShowSwitchAccount] = useState(false);
+  const [showPasskeys, setShowPasskeys] = useState(false);
   const [showAppearance, setShowAppearance] = useState(false);
-  const [showPasskeys, setShowPasskeys] = useState(false)
 
-  const [openModal, setOpenModal] = useState(false);
-  const [selectedUserId, setSelectedUserId] = useState(null);
-  const [bioLoading, setBioLoading] = useState(true);
+  const [openBioModal, setOpenBioModal] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [bioLoading, setBioLoading] = useState(true);
 
-  // CHECK IF BIODATA EXISTS
-  useEffect(() => {
-    checkBio();
+  const [notification, setNotification] = useState({
+    show: false,
+    type: "",
+    message: "",
+  });
+
+  const showNotification = (type, message) => {
+    setNotification({ show: true, type, message });
+
+    setTimeout(() => {
+      setNotification({ show: false, type: "", message: "" });
+    }, 3000);
+  };
+
+  // --------------------------------
+  // FETCH PROFILE
+  // --------------------------------
+
+  const fetchProfile = useCallback(async () => {
+    try {
+      const res = await api.get("/api/profile");
+
+      setProfile(res.data);
+
+      setVisibility(
+        res.data.visibility || {
+          dob: false,
+          location: false,
+          email: false,
+          gender: false,
+          phone: false,
+        }
+      );
+    } catch (err) {
+      console.error("Profile fetch failed:", err);
+      Alert.alert("Error", "Failed to load your profile.");
+    } finally {
+      setLoadingProfile(false);
+    }
   }, []);
 
-  const checkBio = async () => {
+  // --------------------------------
+  // CHECK BIODATA
+  // --------------------------------
+
+  const checkBio = useCallback(async () => {
     try {
-      setLoading(true);
+      setBioLoading(true);
 
       const res = await api.get("/api/biodata/me");
 
       setEnabled(!!res.data);
-
     } catch (err) {
       setEnabled(false);
     } finally {
       setBioLoading(false);
     }
-  };
-
-  // OPEN SELF BIODATA (CREATE / EDIT)
-  const openMyBio = () => {
-    setSelectedUserId(null);
-    setOpenModal(true);
-  };
-
-  const handleDeleteAccount = async () => {
-
-  setLoadingDelete(true);
-
-  try {
-
-    await api.delete("/api/delete-account");
-
-    // CLEAR EVERYTHING
-    localStorage.clear();
-
-    sessionStorage.clear();
-
-    delete api.defaults.headers.common["Authorization"];
-
-    // FORCE REDIRECT
-    window.location.replace("/login");
-
-  } catch (err) {
-
-    console.error(err);
-
-  } finally {
-
-    setLoadingDelete(false);
-
-  }
-};
-
-
-  useEffect(() => {
-    const fetchProfile = async () => {
-      try {
-        const res = await api.get("/api/teacher-single");
-
-        if (!res.data.status) {
-          setError(res.data.message);
-        } else {
-          setTeacher(res.data.teacher);
-        }
-      } catch (err) {
-        if (err.response?.status === 403) {
-          setError("Teacher profile not completed");
-        } else {
-          setError("Failed to load profile");
-        }
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchProfile();
   }, []);
 
-const handleOpenVisibility = () =>{
-
-  setOpenVisibility(!openVisibility)
-}
-
-
-
-
-
-const showNotification = (type, message) => {
-  setNotification({ show: true, type, message });
-
-  setTimeout(() => {
-    setNotification({ show: false, type: "", message: "" });
-  }, 3000);
-};
-
-
-const fetchProfile = async () => {
-  try {
-    const res = await api.get("/api/profile");
-    setProfile(res.data);
-    setVisibility(res.data.visibility || {
-        dob: false,
-        location: false,
-        email: false,
-        gender: false,
-        phone: false
-      });
-
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoading(false);
-  }
-};
-
   useEffect(() => {
-
     fetchProfile();
-  }, []);
+    checkBio();
+  }, [fetchProfile, checkBio]);
+
+  // --------------------------------
+  // VISIBILITY
+  // --------------------------------
 
   const handleToggleVisibility = (field) => {
-    setVisibility((prev) => ({ ...prev, [field]: !prev[field] }));
+    setVisibility((prev) => ({
+      ...prev,
+      [field]: !prev[field],
+    }));
   };
 
   const saveVisibility = async () => {
-  setLoadingVisibility(true);
-  try {
-    await api.put("/api/profile/visibility", { visibility });
+    try {
+      setLoadingVisibility(true);
 
-    setEditVisibility(false);
-    toast.success("Profile visibility updated 👁️");
-  } catch (err) {
-    toast.error(
-      err.response?.data?.message || "Failed to update visibility ❌"
-    );
-  } finally {
-    setLoadingVisibility(false);
-  }
-};
+      await api.put("/api/profile/visibility", {
+        visibility,
+      });
 
+      setEditVisibility(false);
 
-  const handleFormChange = (e) => {
-    const { name, value } = e.target;
-    setEditForm((prev) => ({ ...prev, [name]: value }));
+      Alert.alert("Success", "Profile visibility updated.");
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err.response?.data?.message ||
+          "Failed to update visibility."
+      );
+    } finally {
+      setLoadingVisibility(false);
+    }
+  };
+
+  // --------------------------------
+  // PROFILE EDITING
+  // --------------------------------
+
+  const openProfileEditor = () => {
+    setEditForm({
+      first_name: profile?.first_name || "",
+      last_name: profile?.last_name || "",
+      email: profile?.email || "",
+      phone: profile?.phone || "",
+      location: profile?.location || "",
+      dob: profile?.dob || "",
+      gender: profile?.gender || "",
+    });
+
+    setShowEditModal(true);
+  };
+
+  const handleFormChange = (name, value) => {
+    setEditForm((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
   };
 
   const saveProfile = async () => {
+    try {
+      setLoadingProfile(true);
 
-  setLoadingProfile(true);
+      await api.put("/api/profile", editForm);
 
-  try {
-    await api.put("/api/profile", editForm);
+      await fetchProfile();
 
-    await fetchProfile();
+      setShowEditModal(false);
 
-    toast.success(
-      "Profile updated successfully ✅"
-    );
+      Alert.alert("Success", "Profile updated successfully.");
+    } catch (err) {
+      Alert.alert(
+        "Error",
+        err.response?.data?.message ||
+          "Failed to update profile."
+      );
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
 
-    // Close modal ONLY after success
-    setShowEditModal(false);
+  // --------------------------------
+  // DELETE ACCOUNT
+  // --------------------------------
 
-  } catch (err) {
-    toast.error(
-      err.response?.data?.message ||
-      "Failed to update profile ❌"
-    );
-  } finally {
-    setLoadingProfile(false);
-  }
-};
+  const handleDeleteAccount = async () => {
+    try {
+      setLoadingDelete(true);
 
+      await api.delete("/api/delete-account");
 
+      // Clear stored authentication and application data.
+      await AsyncStorage.clear();
 
-  useEffect(() => {
-  if (profile) {
-    setEditForm({
-      first_name: profile.first_name || "",
-      last_name: profile.last_name || "",
-      email: profile.email || "",
-      phone: profile.phone || "",
-      location: profile.location || "",
-      dob: profile.dob || "",
-      gender: profile.gender || "",
-    });
-  }
-}, [profile]);
+      delete api.defaults.headers.common.Authorization;
 
-const [visibleProfile, setVisibleProfile] = useState(1)
+      setOpenDelete(false);
 
-
-  if (loading) return <Loader />;
-
-  
-
-
-  const profileCotent = (
-  <div className="lg:ml-64">
-
-    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 sm:gap-4 gap-2 mt-8">
-
-      {/* 1 */}
-      <button
-        onClick={handleOpenVisibility}
-        className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-blue-100 text-blue-600 mb-4">
-          <Settings />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Visibility Setting
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Control profile visibility
-        </p>
-      </button>
-
-        <button
-          onClick={() => {
-              if (profile?.upgrade?.status === "approved") {
-                  setShowUpgradeModal(true);
-              }
-          }}
-          disabled={profile?.upgrade?.status !== "approved"}
-          className={`bg-[var(--primary-color)] text-[var(--text-color)] transition rounded-xl shadow sm:p-5 p-3 flex flex-col items-start text-left ${
-              profile?.upgrade?.status === "approved"
-                  ? "hover:scale-[1.02] cursor-pointer"
-                  : "opacity-50 cursor-not-allowed"
-          }`}
-      >
-          <div className="p-3 rounded-full bg-green-100 text-green-600 mb-4">
-              <BadgeCheck size={24} />
-          </div>
-
-          <p className="sm:text-lg text-sm font-semibold text-[var(--text-color)]">
-              Edit Upgrade Profile
-          </p>
-
-          <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-              {profile?.upgrade?.status === "approved"
-                  ? "Update your upgraded profile details"
-                  : "Upgrade your profile to unlock this feature"}
-          </p>
-      </button>
-      {/* 2 */}
-      <button
-        onClick={() => setShowEditModal(true)}
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-green-100 text-green-600 mb-4">
-          <UserX2 />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Profile Setting
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Edit your personal profile
-        </p>
-      </button>
-
-      {/* 3 */}
-       {
-            user?.admin_choice === "arabic_teacher" &&
-            user?.teacher_profile_completed &&
-      <button
-        onClick={() => handleEdit(teacher)}
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-red-100 text-red-600 mb-4">
-          <BookOpen />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Teacher Profile
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          View teacher information
-        </p>
-      </button>
+      if (navigation?.reset) {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: "Login" }],
+        });
+      } else if (navigation?.replace) {
+        navigation.replace("Login");
+      } else {
+        Alert.alert(
+          "Account deleted",
+          "Your account was deleted. Please return to the login screen."
+        );
       }
+    } catch (err) {
+      console.error("Account deletion failed:", err);
 
-
-      {/* 5 */}
-      <button
-        onClick={() => setOpenDelete(true)}
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-red-100 text-red-600 mb-4">
-          <LogOut />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Delete Account
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Permanently remove account
-        </p>
-      </button>
-
-      {/* 6 */}
-      <button
-        onClick={() => setShowTwoStep(true)}
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-orange-100 text-orange-600 mb-4">
-          <LogInIcon />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Two Step Verification
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Secure your account login
-        </p>
-      </button>
-
-      <button
-        onClick={() =>
-          setShowPasskeys(true)
-        }
-        className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-yellow-100 text-yellow-600 mb-4">
-          <KeyRound />
-        </div>
-
-        <p className="sm:text-lg text-sm font-semibold text-[var(--text-color)]">
-          Passkeys
-        </p>
-
-        <p className="sm:text-sm text-xs text-[var(--text-color)] mt-1">
-           Secure login using fingerprint, Face ID or device PIN
-        </p>
-      </button>
-
-
-        <button
-        onClick={openMyBio}
-        className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-blue-100 text-blue-600 mb-4">
-          <UserRound />
-        </div>
-
-        <p className="sm:text-lg text-sm font-semibold">
-          {bioLoading
-            ? "Loading..."
-            : enabled
-              ? "Manage Biodata"
-              : "Biodata"}
-        </p>
-
-        <p className="sm:text-sm text-xs mt-1 opacity-80">
-          {enabled
-            ? "Edit your profile, education & career"
-            : "Add your personal biodata information"}
-        </p>
-
-      </button>
-
-
-      {/* 7 */}
-      <button
-        onClick={() =>
-          setShowSwitchAccount(true)
-        }
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-cyan-100 text-cyan-600 mb-4">
-          <BookCheck />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Switch Account
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Add or switch accounts
-        </p>
-      </button>
-
-      {/* 8 */}
-      <button
-        onClick={() =>
-          setShowAppearance(true)
-        }
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-purple-100 text-purple-600 mb-4">
-          <Palette />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Appearance
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Dark mode & theme colors
-        </p>
-      </button>
-
-      {/* 9 */}
-      <button
-        onClick={() => setShowEditModal(true)}
-         className="bg-[var(--primary-color)] text-[var(--text-color)] hover:scale-[1.02] transition rounded-xl cursor-pointer shadow sm:p-5 p-3 flex flex-col items-start text-left"
-      >
-
-        <div className="p-3 rounded-full bg-pink-100 text-pink-600 mb-4">
-          <TrafficCone />
-        </div>
-
-        <p className="sm:text-lg text-sm  font-semibold text-[var(--text-color)]">
-          Privacy
-        </p>
-
-        <p className="sm:text-sm text-xs whitespace-nowrap text-[var(--text-color)] mt-1">
-          Manage your privacy options
-        </p>
-      </button>
-
-    </div>
-    {
-      openVisibility && (
-         <div className=" gap-4 fixed inset-0 bg-black/50 backdrop-blur-md flex items-center justify-center z-50">
-          
-        <div className="max-w-5xl bg-[var(--bg-color)]  rounded-xl  z-50 mt-0 mx-auto px-4 py-4">
-     
-
-     
-         <div className="flex justify-between items-center gap-4  bg-opacity-50 flex items-center justify-center z-50">
-        <button
-          onClick={() => setEditVisibility(!editVisibility)} title="profile visibility"
-          className="px-2 py-1 bg-gray-100 text-black rounded hover:bg-gray-500"
-        >
-          {editVisibility ? <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
-            :
-            <button className="inline-flex p-1 gap-2 text-sm font-bold items-center">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-            </svg>
-            Visibility
-            </button>
-            }
-        </button>
-        {!editVisibility &&
-         <button
-          onClick={handleOpenVisibility}
-          title="Edit"
-           className="px-2 py-1 bg-gray-100 text-black rounded hover:bg-gray-500">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-          </svg>
-        </button> 
-        }
-      </div>
-      
-
-      {/* Profile Details */}
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-8">
-        <ProfileCard
-          icon={<Calendar />}
-          label="Date of Birth"
-          value={visibility.dob ? profile.dob : "Hidden"}
-          editable={editVisibility}
-          onToggle={() => handleToggleVisibility("dob")}
-          isVisible={visibility.dob}
-        />
-        
-        <ProfileCard
-          icon={<MapPin />}
-          label="Location"
-          value={visibility.location ? profile.location : "Hidden"}
-          editable={editVisibility}
-          onToggle={() => handleToggleVisibility("location")}
-          isVisible={visibility.location}
-        />
-        <ProfileCard
-          icon={<Mail />}
-          label="Email"
-          value={visibility.email ? profile.email : "Hidden"}
-          editable={editVisibility}
-          onToggle={() => handleToggleVisibility("email")}
-          isVisible={visibility.email}
-        />
-        <ProfileCard
-          icon={<Phone />}
-          label="Phone"
-          value={visibility.phone ? profile.phone : "Hidden"}
-          editable={editVisibility}
-          onToggle={() => handleToggleVisibility("phone")}
-          isVisible={visibility.phone}
-        />
-        
-        <ProfileCard
-          icon={<User />}
-          label="Gender"
-          value={visibility.gender ? profile.gender : "Hidden"}
-          editable={editVisibility}
-          onToggle={() => handleToggleVisibility("gender")}
-          isVisible={visibility.gender}
-        />
-       
-      </div> 
-
-      {editVisibility && (
-        <div className="mt-6 flex justify-end">
-          <button onClick={saveVisibility} className="px-2 py-2 bg-green-600 text-white rounded hover:bg-green-700">
-            {loadingVisibility ? (
-              <svg
-                className="animate-spin h-5 w-5 text-white"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                ></circle>
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                ></path>
-              </svg>
-            ) : 
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
+      Alert.alert(
+        "Error",
+        err.response?.data?.message ||
+          "Unable to delete your account."
+      );
+    } finally {
+      setLoadingDelete(false);
     }
+  };
 
-          </button>
-        </div>
-      )}
-
-  
-
-        </div>
-        </div>
-      )
-    }
-
-
-    </div>
-  )
-
-  const teacherProfile = (
-    <div>
-       {editingTeacher && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-center justify-center p-4">
-         <TeacherFormEdit 
-          teacher={editingTeacher}
-          onClose={handleClose}
-          onUpdate={handleUpdate}
-          setTeacher={setTeacher}
-           />
-        </div>
-      )}
-      </div>
-  )
-  const content = (
-  
-
-      
-    <div>
-       {showEditModal && (
-        <div className="fixed inset-0 bg-[var(--bg-color)]/50 backdrop-blur-md text-[var(--text-color)] flex items-center justify-center z-50">
-          <div className="bg-[var(--bg-color)] text-[var(--text-color)] rounded-xl shadow-lg w-full max-w-lg p-6 relative">
-            <h3 className="text-xl font-bold mb-4">Edit Profile</h3>
-            <div className="flex flex-col gap-4">
-             <input
-                type="text"
-                name="first_name"
-                value={editForm.first_name}
-                onChange={handleFormChange}
-                className="border p-2 rounded w-full text-black"
-                placeholder="First Name"
-                />
-
-              <input
-                type="text"
-                name="last_name"
-                value={editForm.last_name}
-                onChange={handleFormChange}
-                placeholder="Last Name"
-                className="border p-2 rounded w-full text-black"
-              />
-              <input
-                type="email"
-                name="email"
-                value={editForm.email}
-                onChange={handleFormChange}
-                placeholder="Email"
-                className="border p-2 rounded w-full text-black"
-              />
-              <input
-                type="text"
-                name="phone"
-                value={editForm.phone}
-                onChange={handleFormChange}
-                placeholder="Phone"
-                className="border p-2 rounded w-full text-black"
-              />
-              <input
-                type="text"
-                name="location"
-                value={editForm.location}
-                onChange={handleFormChange}
-                placeholder="Location"
-                className="border p-2 rounded w-full text-black"
-              />
-              <input
-                type="date"
-                name="dob"
-                value={editForm.dob}
-                onChange={handleFormChange}
-                placeholder="Date of Birth"
-                className="border p-2 rounded w-full text-black"
-              />
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setShowEditModal(false)}
-                className="px-2 py-2 bg-gray-500 text-white rounded hover:bg-gray-600"
-              >
-               <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-</svg>
-
-              </button>
-              <button
-                onClick={saveProfile}
-                className="px-2 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-              >
-              {loadingProfile ? (
-    <svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg>
-  ) : 
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5" />
-            </svg>
-    }
-
-
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    
-   </div>
-  );
-
-   
-  return(
-    <div>
-      <h1 className="text-2xl text-[var(--text-color)] lg:ml-64 font-bold border-b-2 px-2 py-3 border-blue-400">Settings</h1>
-        {profileCotent}
-        {content}
-        {teacherProfile}
-
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      "Delete Account",
+      "This action cannot be undone. Your account profile will be permanently removed. Are you sure you want to continue?",
+      [
         {
-          openDelete && (
-             <div className="fixed inset-0 bg-[var(--bg-color)]/50 backdrop-blur-md text-[var(--text-color)] flex items-center justify-center z-50">
-              <div className="bg-[var(--bg-color)] mx-auto p-6 rounded-lg w-80 sm:w-96">
-              <h2 className="font-bold text-xl text-center mb-3">
-                ⚠️ Delete Account
-              </h2>
-              <p className="text-sm font-semibold text-center text-[var(--text-color)] mb-8">
-                This Action cannot be undone, you will lost your account profile and could 
-                not be able to restore. are you sure, you want to 
-                close your Account.
-              </p>
-              <div className="flex justify-around items-center">
-              <button onClick={() => setOpenDelete(false)}
-                className="bg-gray-800 text-white px-4 py-2 rounded"
-                >
-                Cancel
-              </button>
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Delete Account",
+          style: "destructive",
+          onPress: handleDeleteAccount,
+        },
+      ]
+    );
+  };
 
-              <button onClick={handleDeleteAccount}
-              disabled={loadingDelete}
-              className="bg-red-800 text-white px-4 py-2 rounded"
+  // --------------------------------
+  // SETTINGS ITEM ACTIONS
+  // --------------------------------
+
+  const handleSettingAction = (action) => {
+    switch (action) {
+      case "visibility":
+        setOpenVisibility(true);
+        break;
+
+      case "upgrade":
+        if (profile?.upgrade?.status === "approved") {
+          setShowUpgradeModal?.(true);
+        }
+        break;
+
+      case "profile":
+        openProfileEditor();
+        break;
+
+      case "delete":
+        setOpenDelete(true);
+        break;
+
+      case "twoStep":
+        setShowTwoStep(true);
+        break;
+
+      case "switch":
+        setShowSwitchAccount(true);
+        break;
+
+      case "passkeys":
+        setShowPasskeys(true);
+        break;
+
+      case "biodata":
+        setOpenBioModal(true);
+        break;
+
+      case "appearance":
+        setShowAppearance(true);
+        break;
+
+      default:
+        break;
+    }
+  };
+
+  if (loadingProfile) {
+    return <SettingsLoader />;
+  }
+
+  return (
+    <View className="flex-1 bg-gray-100">
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{ paddingBottom: 40 }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* HEADER */}
+        <View className="px-4 py-4 border-b-2 border-blue-400">
+          <Text className="text-2xl font-bold text-gray-900">
+            Settings
+          </Text>
+        </View>
+
+        {/* SETTINGS GRID */}
+        <View className="flex-row flex-wrap px-3 mt-5">
+          {SETTINGS_ITEMS.map((item) => {
+            const isApproved =
+              profile?.upgrade?.status === "approved";
+
+            const disabled =
+              item.action === "upgrade" && !isApproved;
+
+            let title = item.title;
+            let description = item.description;
+
+            if (item.action === "upgrade" && !isApproved) {
+              description =
+                "Upgrade your profile to unlock this feature";
+            }
+
+            if (item.action === "biodata") {
+              title = bioLoading
+                ? "Loading..."
+                : enabled
+                  ? "Manage Biodata"
+                  : "Biodata";
+
+              description = enabled
+                ? "Edit your profile, education and career"
+                : "Add your personal biodata information";
+            }
+
+            return (
+              <View
+                key={item.action}
+                className="w-1/2 p-1"
               >
-                {
-              loadingDelete ? <svg
-      className="animate-spin h-5 w-5 text-white"
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      ></circle>
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      ></path>
-    </svg> : "Delete Account"
-              }
-              </button>
-              </div>
-              </div>
-            </div>
-          )
-        }
+                <Pressable
+                  onPress={() => handleSettingAction(item.action)}
+                  disabled={disabled}
+                  className={`bg-white rounded-xl p-3 min-h-[145px] shadow-sm border border-gray-100 ${
+                    disabled ? "opacity-50" : "active:opacity-80"
+                  }`}
+                >
+                  <View
+                    className={`${item.background} w-12 h-12 rounded-full items-center justify-center mb-3`}
+                  >
+                    <Feather
+                      name={item.icon}
+                      size={23}
+                      color={item.color}
+                    />
+                  </View>
 
-        <SwitchAccountModal
+                  <Text className="text-gray-900 font-bold text-sm">
+                    {title}
+                  </Text>
+
+                  <Text className="text-gray-500 text-xs mt-1 leading-5">
+                    {description}
+                  </Text>
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      </ScrollView>
+
+      {/* -------------------------------- */}
+      {/* PROFILE VISIBILITY MODAL */}
+      {/* -------------------------------- */}
+
+      <Modal
+        visible={openVisibility}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setOpenVisibility(false);
+          setEditVisibility(false);
+        }}
+      >
+        <View className="flex-1 bg-black/60 justify-center px-3 py-6">
+          <View className="bg-white rounded-2xl p-4 max-h-[90%]">
+            <View className="flex-row items-center justify-between border-b border-gray-200 pb-3">
+              <Text className="text-lg font-bold text-gray-900">
+                Profile Visibility
+              </Text>
+
+              <View className="flex-row items-center gap-4">
+                <Pressable
+                  onPress={() => setEditVisibility(!editVisibility)}
+                  className="p-2 bg-gray-100 rounded-lg"
+                >
+                  <Feather
+                    name={editVisibility ? "x" : "edit-2"}
+                    size={20}
+                    color="#111827"
+                  />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    setOpenVisibility(false);
+                    setEditVisibility(false);
+                  }}
+                  className="p-2 bg-gray-100 rounded-lg"
+                >
+                  <Feather name="x" size={20} color="#111827" />
+                </Pressable>
+              </View>
+            </View>
+
+            <ScrollView
+              className="mt-4"
+              showsVerticalScrollIndicator={false}
+            >
+              <ProfileCard
+                icon="calendar"
+                label="Date of Birth"
+                value={
+                  visibility.dob
+                    ? profile?.dob
+                    : "Hidden"
+                }
+                editable={editVisibility}
+                onToggle={() => handleToggleVisibility("dob")}
+                isVisible={visibility.dob}
+              />
+
+              <ProfileCard
+                icon="map-pin"
+                label="Location"
+                value={
+                  visibility.location
+                    ? profile?.location
+                    : "Hidden"
+                }
+                editable={editVisibility}
+                onToggle={() => handleToggleVisibility("location")}
+                isVisible={visibility.location}
+              />
+
+              <ProfileCard
+                icon="mail"
+                label="Email"
+                value={
+                  visibility.email
+                    ? profile?.email
+                    : "Hidden"
+                }
+                editable={editVisibility}
+                onToggle={() => handleToggleVisibility("email")}
+                isVisible={visibility.email}
+              />
+
+              <ProfileCard
+                icon="phone"
+                label="Phone"
+                value={
+                  visibility.phone
+                    ? profile?.phone
+                    : "Hidden"
+                }
+                editable={editVisibility}
+                onToggle={() => handleToggleVisibility("phone")}
+                isVisible={visibility.phone}
+              />
+
+              <ProfileCard
+                icon="user"
+                label="Gender"
+                value={
+                  visibility.gender
+                    ? profile?.gender
+                    : "Hidden"
+                }
+                editable={editVisibility}
+                onToggle={() => handleToggleVisibility("gender")}
+                isVisible={visibility.gender}
+              />
+
+              {editVisibility && (
+                <Pressable
+                  onPress={saveVisibility}
+                  disabled={loadingVisibility}
+                  className="bg-green-600 rounded-xl p-4 mt-4 flex-row items-center justify-center"
+                >
+                  {loadingVisibility ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <>
+                      <Feather
+                        name="check"
+                        size={20}
+                        color="#ffffff"
+                      />
+                      <Text className="text-white font-bold ml-2">
+                        Save Visibility
+                      </Text>
+                    </>
+                  )}
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* -------------------------------- */}
+      {/* EDIT PROFILE MODAL */}
+      {/* -------------------------------- */}
+
+      <Modal
+        visible={showEditModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-center px-4 py-6">
+          <View className="bg-white rounded-2xl p-5 max-h-[90%]">
+            <View className="flex-row justify-between items-center mb-5">
+              <Text className="text-xl font-bold text-gray-900">
+                Edit Profile
+              </Text>
+
+              <Pressable
+                onPress={() => setShowEditModal(false)}
+                className="p-2"
+              >
+                <Feather name="x" size={24} color="#111827" />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
+              <FormInput
+                label="First Name"
+                value={editForm.first_name}
+                onChangeText={(value) =>
+                  handleFormChange("first_name", value)
+                }
+              />
+
+              <FormInput
+                label="Last Name"
+                value={editForm.last_name}
+                onChangeText={(value) =>
+                  handleFormChange("last_name", value)
+                }
+              />
+
+              <FormInput
+                label="Email"
+                value={editForm.email}
+                onChangeText={(value) =>
+                  handleFormChange("email", value)
+                }
+                keyboardType="email-address"
+                autoCapitalize="none"
+              />
+
+              <FormInput
+                label="Phone"
+                value={editForm.phone}
+                onChangeText={(value) =>
+                  handleFormChange("phone", value)
+                }
+                keyboardType="phone-pad"
+              />
+
+              <FormInput
+                label="Location"
+                value={editForm.location}
+                onChangeText={(value) =>
+                  handleFormChange("location", value)
+                }
+              />
+
+              <FormInput
+                label="Date of Birth"
+                value={editForm.dob}
+                onChangeText={(value) =>
+                  handleFormChange("dob", value)
+                }
+                placeholder="YYYY-MM-DD"
+              />
+
+              <FormInput
+                label="Gender"
+                value={editForm.gender}
+                onChangeText={(value) =>
+                  handleFormChange("gender", value)
+                }
+              />
+
+              <View className="flex-row gap-3 mt-5">
+                <Pressable
+                  onPress={() => setShowEditModal(false)}
+                  className="flex-1 bg-gray-500 rounded-xl p-4 items-center"
+                >
+                  <Text className="text-white font-bold">
+                    Cancel
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={saveProfile}
+                  disabled={loadingProfile}
+                  className="flex-1 bg-blue-600 rounded-xl p-4 items-center"
+                >
+                  {loadingProfile ? (
+                    <ActivityIndicator color="#ffffff" />
+                  ) : (
+                    <Text className="text-white font-bold">
+                      Save Changes
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* -------------------------------- */}
+      {/* DELETE ACCOUNT MODAL */}
+      {/* -------------------------------- */}
+
+      <Modal
+        visible={openDelete}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOpenDelete(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-center items-center px-5">
+          <View className="bg-white rounded-2xl p-6 w-full max-w-md">
+            <View className="items-center mb-3">
+              <Feather
+                name="alert-triangle"
+                size={38}
+                color="#dc2626"
+              />
+            </View>
+
+            <Text className="text-xl font-bold text-gray-900 text-center mb-3">
+              Delete Account
+            </Text>
+
+            <Text className="text-sm text-gray-700 text-center leading-6 mb-7">
+              This action cannot be undone. Your account profile will
+              be permanently removed and cannot be restored. Are you
+              sure you want to close your account?
+            </Text>
+
+            <View className="flex-row gap-3">
+              <Pressable
+                onPress={() => setOpenDelete(false)}
+                disabled={loadingDelete}
+                className="flex-1 bg-gray-700 rounded-xl p-3 items-center"
+              >
+                <Text className="text-white font-semibold">
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={confirmDeleteAccount}
+                disabled={loadingDelete}
+                className="flex-1 bg-red-700 rounded-xl p-3 items-center"
+              >
+                {loadingDelete ? (
+                  <ActivityIndicator color="#ffffff" />
+                ) : (
+                  <Text className="text-white font-semibold">
+                    Delete Account
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* -------------------------------- */}
+      {/* OTHER SETTINGS MODALS */}
+      {/* -------------------------------- */}
+
+      <SwitchAccountModal
         open={showSwitchAccount}
-        onClose={() =>
-          setShowSwitchAccount(false)
+        onClose={() => setShowSwitchAccount(false)}
+        navigate={(screen, params) =>
+          navigation?.navigate?.(screen, params)
         }
-        navigate={navigate}
         showNotification={showNotification}
       />
 
       <AppearanceModal
-      open={showAppearance}
-      onClose={() =>
-        setShowAppearance(false)
-      }
-    />
+        open={showAppearance}
+        onClose={() => setShowAppearance(false)}
+      />
 
-    {
-      showPasskeys && (
+      {showPasskeys && (
         <PasskeysModal
-          onClose={() =>
-            setShowPasskeys(false)
-          }
+          onClose={() => setShowPasskeys(false)}
         />
-      )
-    }
+      )}
 
-        {showTwoStep && (
-                <TwoStepVerificationModal
-                  onClose={() =>
-                    setShowTwoStep(false)
-                  }
-                />
-              )}
-
-        {openModal && (
+      {openBioModal && (
         <BiodataModal
-          userId={selectedUserId}
+          userId={null}
           onClose={() => {
-            setOpenModal(false);
-            checkBio(); // refresh status after closing
+            setOpenBioModal(false);
+            checkBio();
           }}
         />
       )}
 
-
-      {showUpgradeModal && (
-          <ProfileUpgradeModal
-              onClose={() => setShowUpgradeModal(false)}
-              currentUser={authUser}
-              onUpgradeSaved={(updatedUser) => {
-                  // Update logged-in user
-                  setAuthUser((prev) => ({
-                      ...prev,
-                      ...updatedUser,
-                      upgrade: updatedUser.upgrade,
-                  }));
-
-                  // Update displayed profile immediately
-                  setProfile((prev) => ({
-                      ...prev,
-                      ...updatedUser,
-                      upgrade: updatedUser.upgrade,
-                  }));
-              }}
-          />
+      {showTwoStep && (
+        <TwoStepVerificationModal
+          onClose={() => setShowTwoStep(false)}
+        />
       )}
 
-        {notification.show && (
-  <div
-    className={`fixed top-5 right-5 z-[9999] px-4 py-3 rounded-lg shadow-lg text-white transition-all
-      ${
-        notification.type === "success"
-          ? "bg-green-600"
-          : "bg-red-600"
-      }
-    `}
-  >
-    {notification.message}
-  </div>
-)}
+      {/* -------------------------------- */}
+      {/* NOTIFICATION */}
+      {/* -------------------------------- */}
 
-    </div>
-  )
-
-
-}
-
-function ProfileCard({ icon, label, value, editable, onToggle, isVisible }) {
-  return (
-    <div className="bg-white rounded-xl shadow sm:p-5 p-3 flex items-center justify-between gap-4">
-      <div className="flex items-center gap-4">
-        <div className="p-3 rounded-full bg-blue-100 text-blue-600">{icon}</div>
-        <div>
-          <p className="sm:text-sm text-xs whitespace-nowrap text-gray-500">{label}</p>
-          <p className="font-semibold text-gray-800">{value}</p>
-        </div>
-      </div>
-      {editable && (
-        <button onClick={onToggle}>
-          {isVisible ? <Eye className="text-green-500" /> : <EyeOff className="text-red-500" />}
-        </button>
+      {notification.show && (
+        <View
+          className={`absolute top-3 left-4 right-4 z-50 rounded-xl p-4 ${
+            notification.type === "success"
+              ? "bg-green-600"
+              : "bg-red-600"
+          }`}
+        >
+          <Text className="text-white font-semibold text-center">
+            {notification.message}
+          </Text>
+        </View>
       )}
-    </div>
+    </View>
   );
 }
 
-function Loader() {
+// --------------------------------
+// PROFILE VISIBILITY ROW
+// --------------------------------
+
+function ProfileCard({
+  icon,
+  label,
+  value,
+  editable,
+  onToggle,
+  isVisible,
+}) {
   return (
-    <div className="animate-pulse lg:ml-64 bg-gray-700 rounded-2xl p-2">
+    <View className="bg-gray-50 rounded-xl p-3 mb-3 flex-row items-center justify-between">
+      <View className="flex-row items-center flex-1">
+        <View className="w-11 h-11 rounded-full bg-blue-100 items-center justify-center">
+          <Feather name={icon} size={19} color="#2563eb" />
+        </View>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-2 lg:grid-cols-3 sm:gap-4 gap-2">
+        <View className="ml-3 flex-1">
+          <Text className="text-gray-500 text-xs">
+            {label}
+          </Text>
 
-        {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((item) => (
-          <div
-            key={item}
-            className="bg-white/20 border border-white/10 rounded-xl sm:p-5 p-3"
+          <Text
+            className="text-gray-900 font-semibold mt-1"
+            numberOfLines={2}
           >
+            {value || "Not added"}
+          </Text>
+        </View>
+      </View>
 
-            {/* ICON */}
-            <div className="w-14 h-14 rounded-full bg-white/20 mb-4" />
+      {editable && (
+        <Pressable
+          onPress={onToggle}
+          className="p-2"
+        >
+          <Feather
+            name={isVisible ? "eye" : "eye-off"}
+            size={21}
+            color={isVisible ? "#16a34a" : "#dc2626"}
+          />
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
-            {/* TITLE */}
-            <div className="h-5 w-32 rounded bg-white/20 mb-3" />
+// --------------------------------
+// PROFILE FORM INPUT
+// --------------------------------
 
-            {/* TEXT */}
-            <div className="space-y-2">
-              <div className="h-3 w-full rounded bg-white/20" />
-              <div className="h-3 w-3/4 rounded bg-white/20" />
-            </div>
+function FormInput({
+  label,
+  value,
+  onChangeText,
+  ...props
+}) {
+  return (
+    <View className="mb-4">
+      <Text className="text-gray-700 font-semibold mb-2">
+        {label}
+      </Text>
 
-          </div>
+      <TextInput
+        value={value || ""}
+        onChangeText={onChangeText}
+        placeholder={label}
+        placeholderTextColor="#9ca3af"
+        className="border border-gray-300 rounded-xl px-4 py-3 text-gray-900 bg-white"
+        {...props}
+      />
+    </View>
+  );
+}
+
+// --------------------------------
+// LOADING SKELETON
+// --------------------------------
+
+function SettingsLoader() {
+  return (
+    <View className="flex-1 bg-gray-100 p-3">
+      <View className="h-8 w-36 bg-gray-300 rounded mb-6" />
+
+      <View className="flex-row flex-wrap">
+        {Array.from({ length: 10 }).map((_, index) => (
+          <View
+            key={index}
+            className="w-1/2 p-1"
+          >
+            <View className="bg-white rounded-xl p-4 min-h-[145px]">
+              <View className="w-12 h-12 rounded-full bg-gray-200 mb-4" />
+              <View className="h-4 w-3/4 bg-gray-200 rounded mb-3" />
+              <View className="h-3 w-full bg-gray-200 rounded mb-2" />
+              <View className="h-3 w-2/3 bg-gray-200 rounded" />
+            </View>
+          </View>
         ))}
-      </div>
-    </div>
+      </View>
+    </View>
   );
 }

@@ -1,222 +1,300 @@
+
+import React, { useCallback, useEffect, useState } from "react";
+
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+  Platform,
+} from "react-native";
+
 import {
   ShieldCheck,
-  Loader2,
   Fingerprint,
   Trash2,
   Plus,
-} from "lucide-react";
+  ArrowLeft,
+} from "lucide-react-native";
 
-import { useEffect, useState } from "react";
 import api from "../Api/axios";
-import { toast } from "react-hot-toast";
 
-export default function PasskeyModal({ onClose }) {
+export default function PasskeyModal({
+  onClose,
+  createNativePasskey,
+}) {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [passkeys, setPasskeys] = useState([]);
 
-  
-
   // GET PASSKEYS
-  const fetchPasskeys = async () => {
-  try {
-    const res = await api.get("/api/passkeys");
+  const fetchPasskeys = useCallback(async () => {
+    try {
+      setLoading(true);
 
-    setPasskeys(res.data.passkeys || []);
-  } catch (err) {
-    console.log(err);
-    toast.error("Failed to load passkeys");
-  } finally {
-    setLoading(false);
-  }
-};
+      const res = await api.get("/api/passkeys");
 
-useEffect(() => {
-    fetchPasskeys();
+      setPasskeys(res.data.passkeys || []);
+    } catch (err) {
+      console.log("Fetch passkeys error:", err);
+      Alert.alert("Error", "Failed to load passkeys.");
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    fetchPasskeys();
+  }, [fetchPasskeys]);
 
   // CREATE PASSKEY
   const createPasskey = async () => {
+    if (typeof createNativePasskey !== "function") {
+      Alert.alert(
+        "Passkey setup required",
+        "Native passkey registration has not been connected yet. Configure your Expo passkey library before adding a passkey."
+      );
+      return;
+    }
+
     try {
       setCreating(true);
 
-      const credential = await navigator.credentials.create({
-        publicKey: {
-          challenge: crypto.getRandomValues(new Uint8Array(32)),
+      // This function must perform the native WebAuthn/passkey
+      // registration and return the registration data expected
+      // by your Laravel backend.
+      const credential = await createNativePasskey();
 
-          rp: { name: "Your Website" },
-
-          user: {
-            id: crypto.getRandomValues(new Uint8Array(16)),
-            name: "user@example.com",
-            displayName: "User",
-          },
-
-          pubKeyCredParams: [{ type: "public-key", alg: -7 }],
-
-          authenticatorSelection: {
-            authenticatorAttachment: "platform",
-            userVerification: "required",
-          },
-
-          timeout: 60000,
-          attestation: "none",
-        },
-      });
-
-      const credentialId = btoa(
-        String.fromCharCode(...new Uint8Array(credential.rawId))
-      );
+      if (
+        !credential?.credential_id ||
+        !credential?.public_key
+      ) {
+        throw new Error("Invalid passkey registration response.");
+      }
 
       await api.post("/api/passkeys", {
-        credential_id: credentialId,
-        public_key: JSON.stringify(credential),
-        name: navigator.userAgent,
+        credential_id: credential.credential_id,
+        public_key: credential.public_key,
+        name:
+          credential.name ||
+          `${Platform.OS} device`,
       });
 
-      toast.success("Passkey created");
+      Alert.alert("Success", "Passkey created successfully.");
 
       await fetchPasskeys();
     } catch (err) {
-      console.log(err);
-      toast.error("Passkey creation failed");
+      console.log("Create passkey error:", err);
+
+      Alert.alert(
+        "Passkey failed",
+        err?.message || "Passkey creation failed."
+      );
     } finally {
       setCreating(false);
     }
   };
 
   // DELETE PASSKEY
-  const removePasskey = async (id) => {
+  const removePasskey = (id) => {
+    Alert.alert(
+      "Remove Passkey",
+      "Are you sure you want to remove this passkey?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () => confirmRemovePasskey(id),
+        },
+      ]
+    );
+  };
+
+  const confirmRemovePasskey = async (id) => {
     try {
       setDeletingId(id);
 
       await api.delete(`/api/passkeys/${id}`);
 
-      toast.success("Passkey removed");
+      setPasskeys((prev) =>
+        prev.filter((item) => item.id !== id)
+      );
 
-      await fetchPasskeys();
+      Alert.alert("Success", "Passkey removed successfully.");
     } catch (err) {
-      console.log(err);
-      toast.error("Delete failed");
+      console.log("Delete passkey error:", err);
+
+      Alert.alert("Error", "Delete failed.");
     } finally {
       setDeletingId(null);
     }
   };
 
-  
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-md overflow-y-auto">
-      <div className="w-full max-w-md mx-auto mt-10 rounded-3xl overflow-hidden bg-[var(--bg-color)] text-[var(--text-color)] shadow-2xl">
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View className="flex-1 bg-black/50 justify-center px-4 py-6">
+        <View className="w-full max-w-md self-center max-h-[92%] bg-[var(--bg-color)] rounded-3xl overflow-hidden">
 
-        {/* HEADER */}
-        <div className="flex items-center gap-4 p-5 border-b border-gray-700">
-          <button
-            onClick={onClose}
-            className="hover:opacity-70 transition"
-          >
-
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth="1.5"
-              stroke="currentColor"
-              className="size-6"
+          {/* HEADER */}
+          <View className="flex-row items-center gap-4 p-5 border-b border-gray-700">
+            <Pressable
+              onPress={onClose}
+              className="p-2"
+              hitSlop={8}
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"
+              <ArrowLeft
+                size={25}
+                color="#FFFFFF"
               />
-            </svg>
+            </Pressable>
 
-          </button>
-          <h1 className="text-2xl font-semibold">Passkeys</h1>
-        </div>
+            <Text className="text-2xl font-semibold text-[var(--text-color)]">
+              Passkeys
+            </Text>
+          </View>
 
-        {/* ICON */}
-        <div className="flex justify-center mt-8">
-          <div className="relative">
-            <div className="bg-[var(--card-color)] rounded-2xl p-8">
-              <Fingerprint size={70} className="text-green-500" />
-            </div>
-
-            <div className="absolute -bottom-2 -right-2 bg-green-600 rounded-full p-2">
-              <ShieldCheck className="text-white" size={20} />
-            </div>
-          </div>
-        </div>
-
-        {/* TEXT */}
-        <div className="text-center px-8 mt-8">
-          <p className="text-lg font-semibold">Passkeys</p>
-          <p className="text-sm opacity-70 mt-3">
-            Manage your login devices using Face ID, fingerprint or device PIN.
-          </p>
-        </div>
-
-        {/* LIST */}
-        <div className="p-5 mt-6 space-y-4">
-
-          {loading ? (
-            <div className="flex justify-center py-10">
-              <Loader2 className="animate-spin" />
-            </div>
-          ) : passkeys.length > 0 ? (
-            passkeys.map((item) => (
-              <div
-                key={item.id}
-                className="bg-[var(--card-color)] rounded-2xl p-4 flex items-center justify-between"
-              >
-                <div>
-                  <p className="font-semibold">Device Passkey</p>
-                  <p className="text-sm opacity-70 truncate w-48">
-                    {item.name}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => removePasskey(item.id)}
-                  disabled={deletingId === item.id}
-                  className="text-red-500"
-                >
-                  {deletingId === item.id ? (
-                    <Loader2 className="animate-spin" size={18} />
-                  ) : (
-                    <Trash2 size={20} />
-                  )}
-                </button>
-              </div>
-            ))
-          ) : (
-            <div className="text-center py-10 opacity-70">
-              No passkeys added yet
-            </div>
-          )}
-        </div>
-
-        {/* ACTIONS (LIKE WHATSAPP) */}
-        <div className="p-5 border-t border-gray-700 space-y-3">
-
-          <button
-            onClick={createPasskey}
-            disabled={creating}
-            className="w-full bg-green-600 hover:bg-green-700 rounded-2xl p-4 text-white font-semibold flex justify-center"
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
           >
-            {creating ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              <span className="flex items-center gap-2">
-                <Plus size={18} />
-                Add Passkey
-              </span>
-            )}
-          </button>
+            {/* ICON */}
+            <View className="items-center mt-8">
+              <View className="relative">
+                <View className="bg-[var(--card-color)] rounded-2xl p-8">
+                  <Fingerprint
+                    size={70}
+                    color="#22C55E"
+                  />
+                </View>
 
-        </div>
-      </div>
-    </div>
+                <View className="absolute -bottom-2 -right-2 bg-green-600 rounded-full p-2">
+                  <ShieldCheck
+                    size={20}
+                    color="#FFFFFF"
+                  />
+                </View>
+              </View>
+            </View>
+
+            {/* DESCRIPTION */}
+            <View className="items-center px-8 mt-8">
+              <Text className="text-lg font-semibold text-[var(--text-color)]">
+                Passkeys
+              </Text>
+
+              <Text className="text-sm text-[var(--text-color)] opacity-70 mt-3 text-center leading-6">
+                Manage your login devices using Face ID,
+                fingerprint or device PIN.
+              </Text>
+            </View>
+
+            {/* PASSKEY LIST */}
+            <View className="p-5 mt-6">
+              {loading ? (
+                <View className="items-center justify-center py-10">
+                  <ActivityIndicator
+                    size="large"
+                    color="#22C55E"
+                  />
+
+                  <Text className="text-[var(--text-color)] opacity-60 mt-3">
+                    Loading passkeys...
+                  </Text>
+                </View>
+              ) : passkeys.length > 0 ? (
+                passkeys.map((item) => (
+                  <View
+                    key={item.id}
+                    className="bg-[var(--card-color)] rounded-2xl p-4 mb-3 flex-row items-center justify-between"
+                  >
+                    <View className="flex-1 mr-3">
+                      <Text className="font-semibold text-[var(--text-color)]">
+                        Device Passkey
+                      </Text>
+
+                      <Text
+                        className="text-sm text-[var(--text-color)] opacity-70 mt-1"
+                        numberOfLines={1}
+                      >
+                        {item.name || "Unknown device"}
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      onPress={() => removePasskey(item.id)}
+                      disabled={deletingId === item.id}
+                      className="p-2"
+                    >
+                      {deletingId === item.id ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#EF4444"
+                        />
+                      ) : (
+                        <Trash2
+                          size={20}
+                          color="#EF4444"
+                        />
+                      )}
+                    </Pressable>
+                  </View>
+                ))
+              ) : (
+                <View className="items-center py-10">
+                  <Fingerprint
+                    size={40}
+                    color="#9CA3AF"
+                  />
+
+                  <Text className="text-[var(--text-color)] opacity-70 mt-3">
+                    No passkeys added yet
+                  </Text>
+                </View>
+              )}
+            </View>
+          </ScrollView>
+
+          {/* ACTION */}
+          <View className="p-5 border-t border-gray-700">
+            <Pressable
+              onPress={createPasskey}
+              disabled={creating}
+              className={`w-full rounded-2xl p-4 flex-row justify-center items-center gap-2 ${
+                creating ? "bg-green-800" : "bg-green-600"
+              }`}
+            >
+              {creating ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <>
+                  <Plus
+                    size={20}
+                    color="#FFFFFF"
+                  />
+
+                  <Text className="text-white font-semibold">
+                    Add Passkey
+                  </Text>
+                </>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }

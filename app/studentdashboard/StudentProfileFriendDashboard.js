@@ -1,311 +1,318 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  Modal,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
 import api from "../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 import { useAuth } from "../layout/AuthProvider";
 
-export default function StudentProfileFriendDashboard({togglePopup, setActiveChat, setMessages}) {
-
-  const navigate = useNavigate();
+export default function StudentProfileFriendDashboard({
+  togglePopup,
+  setActiveChat,
+  setMessages,
+}) {
   const { user } = useAuth();
-
-
 
   const [acceptedStudents, setAcceptedStudents] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(4);
-  const [btnLoading, setBtnLoading] = useState(false)
+  const [btnLoading, setBtnLoading] = useState(false);
   const [loadingMessageId, setLoadingMessageId] = useState(null);
   const [showAllStudentsModal, setShowAllStudentsModal] = useState(false);
 
-  useEffect(() => {
-  
+  // Fetch current user's accepted friends
+  const fetchAccepted = useCallback(async () => {
+    setLoading(true);
 
-    const fetchAccepted = async () => {
-      try {
-        const res = await api.get(`/api/student/me`);
-        // Each student object now includes a 'status' field
-        setAcceptedStudents(res.data.acceptedStudents || []);
-        setIsOwner(res.data.isOwner);
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setLoading(false);
-      }
-    };
+    try {
+      const res = await api.get("/api/student/me");
 
-    fetchAccepted();
+      setAcceptedStudents(res.data.acceptedStudents || []);
+      setIsOwner(res.data.isOwner);
+    } catch (error) {
+      console.error("Failed to fetch friends:", error);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const sendFriendRequest = async (studentId) => {   // ✅ FIX 3
-      setBtnLoading(true);
-      try {
-        await api.post("/api/student-friend/request", {
-          student_id: studentId,
-        });
-        setAcceptedStudents([...acceptedStudents]);
-        toast.success("Friend request sent");
-      } catch (err) {
-        toast.error(err.response?.data?.message || "Request failed");
-      } finally {
-        setBtnLoading(false);
+  useEffect(() => {
+    fetchAccepted();
+  }, [fetchAccepted]);
+
+  // Send friend request
+  const sendFriendRequest = async (studentId) => {
+    if (btnLoading) return;
+
+    setBtnLoading(true);
+
+    try {
+      await api.post("/api/student-friend/request", {
+        student_id: studentId,
+      });
+
+      setAcceptedStudents((prev) =>
+        prev.map((student) =>
+          student.id === studentId
+            ? { ...student, status: "pending" }
+            : student
+        )
+      );
+
+      Alert.alert("Success", "Friend request sent.");
+    } catch (error) {
+      Alert.alert(
+        "Error",
+        error.response?.data?.message || "Request failed."
+      );
+    } finally {
+      setBtnLoading(false);
+    }
+  };
+
+  // Open chat with a friend
+  const openChat = async (studentId) => {
+    if (loadingMessageId !== null) return;
+
+    setLoadingMessageId(studentId);
+
+    try {
+      const { data } = await api.get(
+        `/api/chat/user/${studentId}`
+      );
+
+      setActiveChat(data.chat);
+      setMessages(data.messages);
+
+      setShowAllStudentsModal(false);
+
+      if (togglePopup) {
+        togglePopup();
       }
-    };
+    } catch (error) {
+      console.error("Failed to open chat:", error);
+      Alert.alert("Error", "Failed to open chat.");
+    } finally {
+      setLoadingMessageId(null);
+    }
+  };
 
-  if (loading) return (
-      <div className="flex items-center justify-center mt-10">
-      </div>
+  const showMore = () => {
+    setVisibleCount((prev) =>
+      Math.min(prev + 4, acceptedStudents.length)
     );
+  };
 
-  if (!acceptedStudents.length) {
+  const showLess = () => {
+    setVisibleCount(4);
+  };
+
+  const getInitial = (student) =>
+    student?.first_name?.charAt(0)?.toUpperCase() || "?";
+
+  // Friend card
+  const StudentCard = ({ student, large = false }) => {
+    const status = student.status ?? "none";
+    const isOwnerUser = user?.id === student.id;
+    const isMessageLoading = loadingMessageId === student.id;
+
     return (
-      <p className="text-gray-500 text-center mt-6">
-       
-      </p>
+      <View
+        className={`bg-white rounded-xl border-2 border-blue-500 items-center justify-center p-3 mb-3 ${
+          large ? "w-full" : "flex-1"
+        }`}
+      >
+        {/* Avatar */}
+        <View
+          className={`rounded-full bg-purple-600 items-center justify-center ${
+            large ? "w-24 h-24" : "w-16 h-16"
+          }`}
+        >
+          <Text
+            className={`text-white font-bold ${
+              large ? "text-4xl" : "text-3xl"
+            }`}
+          >
+            {getInitial(student)}
+          </Text>
+        </View>
+
+        {/* Name */}
+        <Text
+          className="mt-3 font-semibold text-gray-800 text-center"
+          numberOfLines={1}
+        >
+          {isOwnerUser
+            ? "You"
+            : `${student.first_name || ""} ${student.last_name?.[0] || ""}`}
+        </Text>
+
+        {/* Owner / Message / Pending / Add Friend */}
+        {isOwnerUser ? (
+          <View className="mt-3 px-5 py-2 rounded-lg bg-gray-100">
+            <Text className="text-gray-500 text-sm">
+              None
+            </Text>
+          </View>
+        ) : isOwner || status === "accepted" ? (
+          <Pressable
+            onPress={() => openChat(student.id)}
+            disabled={isMessageLoading}
+            className="mt-3 px-4 py-3 rounded-lg bg-blue-800 flex-row items-center justify-center"
+          >
+            {isMessageLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text className="text-white text-sm font-semibold">
+                💬 Message
+              </Text>
+            )}
+          </Pressable>
+        ) : status === "pending" ? (
+          <View className="mt-3 px-5 py-2 rounded-lg bg-gray-400">
+            <Text className="text-white text-sm">
+              Pending
+            </Text>
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => sendFriendRequest(student.id)}
+            disabled={btnLoading}
+            className="mt-3 px-4 py-2 rounded-lg bg-blue-800 flex-row items-center justify-center"
+          >
+            {btnLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text className="text-white text-sm font-semibold">
+                ➕ Add Friend
+              </Text>
+            )}
+          </Pressable>
+        )}
+      </View>
+    );
+  };
+
+  if (loading) {
+    return (
+      <View className="items-center justify-center mt-10">
+        <ActivityIndicator size="large" color="#2563EB" />
+      </View>
     );
   }
 
-  const showMore = () =>
-    setVisibleCount(prev => Math.min(prev + 4, acceptedStudents.length));
-  const showLess = () => setVisibleCount(4);
+  if (!acceptedStudents.length) {
+    return null;
+  }
 
   return (
-    <div className="mt-6 max-w-5xl lg:ml-64 mx-auto">
-      <Toaster position="top-right" />
-
+    <View className="mt-6 w-full">
       {/* HEADER */}
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-lg text-[var(--text-color)] font-semibold">
+      <View className="px-4 mb-3">
+        <Text className="text-gray-800 dark:text-white text-lg font-semibold">
           Friend's ({acceptedStudents.length})
-        </h3>
-      </div>
+        </Text>
+      </View>
 
-      {/* GRID */}
-      <div className="grid  rounded-lg  grid-cols-2 md:grid-cols-3 lg:grid-cols-4 p-3 gap-3 md:gap-3 lg:gap-30 items-center justify-items-center">
-        {acceptedStudents.slice(0, 2).map(student => {
-          const status = student.status ?? 'none'; // ✅ use the status from backend
-          const isOwnerUser = user?.id === student.id;
-
-          return (
-            <div
+      {/* FRIEND GRID */}
+      <View className="px-3">
+        <View className="flex-row flex-wrap justify-center">
+          {acceptedStudents.slice(0, 2).map((student) => (
+            <View
               key={student.id}
-              className="bg-white rounded-xl border-2  border-blue-500 sm:w-52 w-40 h-40 sm:h-full mx-auto px-3 shadow py-3 sm:py-6 flex flex-col items-center text-center hover:shadow-lg transition"
+              className="w-1/2 px-2"
             >
-              {/* Avatar */}
-               <div className="w-14 h-14 sm:w-24 sm:h-24 rounded-full bg-purple-600 text-white flex items-center justify-center text-[55px] font-bold">
-                {student.first_name?.[0]}
-              </div>
-
-              {/* Name */}
-             <p className="mt-2 font-semibold text-gray-800">
-                {isOwnerUser ? "You" : `${student.first_name} ${student.last_name?.[0]}`}
-              </p>
-
-              {/* BUTTON */}
-              {isOwner || status === "accepted" ? (
-                <button
-                  onClick={async () => {
-                    try {
-                      setLoadingMessageId(student.id);
-
-                      const { data } = await api.get(
-                        `/api/chat/user/${student.id}`
-                      );
-
-                      setActiveChat(data.chat);
-                      setMessages(data.messages);
-
-                      togglePopup();
-                    } catch (err) {
-                      toast.error("Failed to open chat");
-                      console.error(err);
-                    } finally {
-                      setLoadingMessageId(null);
-                    }
-                  }}
-                  disabled={isOwnerUser || loadingMessageId === student.id}
-           className={`mt-1 px-4  text-sm py-3 rounded-lg ${isOwnerUser ? 'bg-gray-100 text-gray-500' : "bg-blue-800 hover:bg-blue-700 text-white"}`}
-        >{ loadingMessageId === student.id ?
-          <span className="
-                animate-spin
-                h-4
-                w-4
-                border-2
-                border-white
-                border-t-transparent
-                rounded-full inline-flex items-center gap-2
-            " />
-          :
-          "💬 Message"
-          }
-        </button>
-
-              ) : status === "pending" ? (
-                <button
-                  disabled
-                  className="mt-3 w-full bg-gray-400 text-white text-sm py-2 rounded-lg cursor-not-allowed"
-                >
-                  Pending
-                </button>
-              ) : (
-                <button onClick={sendFriendRequest} className="bg-blue-800 mt-2 w-52 px-5 py-2 rounded">
-                {
-                  btnLoading ?
-                  <p className=" rounded-lg text-xs flex items-center gap-2">
-            <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
-          </p>
-                :
-                "➕ Add Friend"
-              }
-        </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              <StudentCard student={student} />
+            </View>
+          ))}
+        </View>
+      </View>
 
       {/* SEE MORE / LESS */}
-      <div className="flex justify-center mt-6">
+      <View className="items-center mt-5 mb-4">
         {visibleCount < acceptedStudents.length ? (
-          <button
-              onClick={() => setShowAllStudentsModal(true)}
-              className="px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-full text-sm font-semibold"
-            >
-              See more
-            </button>
-        ) : acceptedStudents.length > 4 ? (
-          <button
-            onClick={showLess}
-            className="px-6 py-2 bg-gray-200 hover:bg-gray-300 rounded-full text-sm font-semibold"
+          <Pressable
+            onPress={() => setShowAllStudentsModal(true)}
+            className="px-6 py-3 bg-gray-200 rounded-full"
           >
-            Show less
-          </button>
+            <Text className="text-gray-800 text-sm font-semibold">
+              See more
+            </Text>
+          </Pressable>
+        ) : acceptedStudents.length > 4 ? (
+          <Pressable
+            onPress={showLess}
+            className="px-6 py-3 bg-gray-200 rounded-full"
+          >
+            <Text className="text-gray-800 text-sm font-semibold">
+              Show less
+            </Text>
+          </Pressable>
         ) : null}
-      </div>
+      </View>
 
-      {showAllStudentsModal && (
-  <div className="fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-4">
-    <div className="bg-white rounded-2xl w-full max-w-6xl max-h-[90vh] overflow-hidden shadow-2xl">
+      {/* ALL FRIENDS MODAL */}
+      <Modal
+        visible={showAllStudentsModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowAllStudentsModal(false)}
+      >
+        <View className="flex-1 bg-black/60 justify-center p-3">
+          <View className="bg-white rounded-2xl overflow-hidden max-h-[90%]">
+            {/* HEADER */}
+            <View className="flex-row items-center justify-between border-b border-gray-200 px-5 py-4">
+              <View>
+                <Text className="text-gray-900 text-xl font-bold">
+                  Friend's
+                </Text>
 
-      {/* Header */}
-      <div className="flex items-center justify-between border-b px-6 py-4">
-        <div>
-          <h2 className="text-xl font-bold">
-            Friend's
-          </h2>
-          <p className="text-sm text-gray-500">
-            {acceptedStudents.length} 
-          </p>
-        </div>
+                <Text className="text-gray-500 text-sm">
+                  {acceptedStudents.length} friends
+                </Text>
+              </View>
 
-        <button
-          onClick={() => setShowAllStudentsModal(false)}
-          className="w-10 h-10 rounded-full hover:bg-gray-100 text-2xl"
-        >
-          ✕
-        </button>
-      </div>
-
-      {/* Body */}
-      <div className="overflow-y-auto max-h-[75vh] p-5">
-
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-
-          {acceptedStudents.map(student => {
-
-            const status = student.status ?? "none";
-            const isOwnerUser = user?.id === student.id;
-
-            return (
-              <div
-                key={student.id}
-                className="bg-white rounded-xl border-2 border-blue-500 sm:w-60 w-40 h-40 sm:h-full mx-auto px-3 shadow py-3 sm:py-6 flex flex-col items-center text-center hover:shadow-lg transition"
+              <Pressable
+                onPress={() => setShowAllStudentsModal(false)}
+                className="w-10 h-10 rounded-full bg-gray-100 items-center justify-center"
               >
+                <Text className="text-gray-700 text-xl">
+                  ✕
+                </Text>
+              </Pressable>
+            </View>
 
-                {/* Avatar */}
-                <div className="w-14 h-14 sm:w-24 sm:h-24 rounded-full bg-purple-600 text-white flex items-center justify-center text-[55px] font-bold">
-                  {student.first_name?.[0]}
-                </div>
-
-                {/* Name */}
-                <p className="mt-2 font-semibold text-gray-800">
-                  {isOwnerUser
-                    ? "You"
-                    : `${student.first_name} ${student.last_name?.[0]}`}
-                </p>
-
-                {/* Button */}
-                {isOwnerUser ? (
-                  <button
-                    disabled
-                    className="mt-1 px-4 py-3 text-sm rounded-lg bg-gray-100 text-gray-500 cursor-not-allowed"
+            {/* FRIEND LIST */}
+            <ScrollView
+              className="p-3"
+              showsVerticalScrollIndicator={false}
+            >
+              <View className="flex-row flex-wrap">
+                {acceptedStudents.map((student) => (
+                  <View
+                    key={student.id}
+                    className="w-1/2 px-2"
                   >
-                    None
-                  </button>
-                ) : status === "accepted" ? (
-                  <button
-                    onClick={async () => {
-                      try {
-                        setLoadingMessageId(student.id);
-
-                        const { data } = await api.get(
-                          `/api/chat/user/${student.id}`
-                        );
-
-                        setActiveChat(data.chat);
-                        setMessages(data.messages);
-
-                        setShowAllStudentsModal(false);
-                        togglePopup();
-                      } catch (err) {
-                        toast.error("Failed to open chat");
-                        console.error(err);
-                      } finally {
-                        setLoadingMessageId(null);
-                      }
-                    }}
-                    disabled={loadingMessageId === student.id}
-                    className="mt-1 px-4 py-3 text-sm rounded-lg bg-blue-800 hover:bg-blue-700 text-white"
-                  >
-                    {loadingMessageId === student.id ? (
-                      <span
-                        className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-flex"
-                      />
-                    ) : (
-                      "💬 Message"
-                    )}
-                  </button>
-                ) : status === "pending" ? (
-                  <button
-                    disabled
-                    className="mt-3 w-full bg-gray-400 text-white text-sm py-2 rounded-lg cursor-not-allowed"
-                  >
-                    Pending
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => sendFriendRequest(student.id)}
-                    className="text-white whitespace-nowrap bg-blue-800 mt-2 px-5 py-2 rounded"
-                  >
-                    {btnLoading ? (
-                      <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-block" />
-                    ) : (
-                      "➕ Add Friend"
-                    )}
-                  </button>
-                )}
-
-              </div>
-            );
-          })}
-
-        </div>
-      </div>
-
-    </div>
-  </div>
-)}
-    </div>
+                    <StudentCard
+                      student={student}
+                      large
+                    />
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 }

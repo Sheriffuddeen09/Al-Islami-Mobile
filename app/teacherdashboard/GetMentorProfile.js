@@ -1,187 +1,263 @@
-import { useEffect, useState } from "react";
-import api from "../Api/axios";
-import { useAuth } from "../layout/AuthProvider";
 
+import React, { useEffect, useState } from "react";
+
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  Alert,
+} from "react-native";
+
+import { BookOpen, Bookmark, MapPin, UserRound, Award, MessageSquareQuote } from "lucide-react-native";
+
+import api from "../Api/axios";
 
 export default function GetMentorProfile() {
   const [loading, setLoading] = useState(true);
-  const [teacher, setTeacher] = useState(null); 
+  const [teacher, setTeacher] = useState(null);
   const [error, setError] = useState("");
-  
 
   useEffect(() => {
+    let isMounted = true;
+
     const fetchProfile = async () => {
       try {
         const res = await api.get("/api/teacher-single");
 
+        if (!isMounted) return;
+
         if (!res.data.status) {
-          setError(res.data.message);
+          setError(res.data.message || "Unable to load teacher profile.");
         } else {
-          setTeacher(res.data.teacher);
+          setTeacher(res.data.teacher || null);
         }
       } catch (err) {
+        if (!isMounted) return;
+
         if (err.response?.status === 403) {
           setError("Teacher profile not completed");
         } else {
           setError("Failed to load profile");
         }
       } finally {
-        setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     fetchProfile();
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
- 
+  // Open teacher CV
+  const openCV = async () => {
+    if (!teacher?.cv) return;
 
-  if (loading)
+    try {
+      const supported = await Linking.canOpenURL(teacher.cv);
+
+      if (supported) {
+        await Linking.openURL(teacher.cv);
+      } else {
+        Alert.alert("Error", "Unable to open this CV.");
+      }
+    } catch (err) {
+      console.error("CV opening error:", err);
+      Alert.alert("Error", "Failed to open CV.");
+    }
+  };
+
+  // Loading
+  if (loading) {
     return (
-      <div className="flex items-center mt-5 justify-center">
-        <div className="animate-spin rounded-full h-6 w-6 border-t-4 border-blue-500 border-solid"></div>
-      </div>
+      <View className="mt-10 items-center justify-center">
+        <ActivityIndicator size="large" color="#3b82f6" />
+      </View>
     );
-    
-  if (error) return <p className="text-red-600">{error}</p>;
+  }
 
- return (
-  <>
-    <div className="md:px-4 py-10 w-full mx-auto">
-      {!teacher && (
-        <p className="text-center text-gray-500 text-xl font-medium py-6">
+  // Error
+  if (error) {
+    return (
+      <View className="mx-4 mt-6 rounded-xl bg-red-50 p-4">
+        <Text className="text-center font-medium text-red-600">
+          {error}
+        </Text>
+      </View>
+    );
+  }
+
+  // Empty profile
+  if (!teacher) {
+    return (
+      <View className="px-4 py-10">
+        <Text className="text-center text-lg font-medium text-gray-400">
           No teacher available
-        </p>
-      ) }
-        <div className="lg:-translate-x-7">
-         
-            <div
-              key={teacher.id}
-              className=" bg-gray-900 -mt-6 rounded-2xl shadow-lg hover:shadow-2xl transition-all duration-300 group overflow-hidden border"
-            >
-              {/* Avatar */}
-              <div className="flex justify-between items-start sm:gap-10 gap-4 p-4">
-                <div className="flex flex-wrap items-center sm:gap-10 gap-4">
-                  {
-                    teacher.logo && (
-                  
-                  <img
-                    src={teacher.logo || "/default-avatar.png"}
-                    alt="Teacher"
-                    className="w-28 h-28 rounded-full object-cover border-4 border-white shadow-md"
-                    />
-                  )
-                }
-                <div>
-                {teacher.course_payment && (
-                  <p className="mt-3 text-lg text-white font-bold">
-                    <span>Payment</span>
-                    <br />
-                    {teacher.currency} {teacher.course_payment}
-                  </p>
-                )}
-                <div>
-                <div className="flex gap-4 mt-3">
-                  {/* CV */}
-                  {teacher.cv ? (
-                    <a
-                      href={teacher.cv}
-                      target="_blank"
-                      className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-5 py-3 rounded-xl transition"
-                    >
-                      View CV
-                    </a>
-                  ) : (
-                    <button
-                      disabled
-                      className="bg-gray-400 text-white text-xs font-semibold px-5 py-3 rounded-xl cursor-not-allowed"
-                    >
-                      No CV
-                    </button>
-                  )}
+        </Text>
+      </View>
+    );
+  }
 
-                  {/* Request Button */}
-                  
-                </div>
-              </div>
-              </div>
-               
+  return (
+    <ScrollView
+      className="w-full flex-1"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{
+        paddingHorizontal: 12,
+        paddingTop: 20,
+        paddingBottom: 30,
+      }}
+    >
+      <View className="overflow-hidden rounded-2xl border border-gray-700 bg-gray-900 shadow-lg">
 
-                </div>
-              </div>
+        {/* TOP SECTION */}
+        <View className="flex-row flex-wrap items-center p-4">
 
-              {/* Content */}
-              <div className="px-6 pb-6">
+          {/* TEACHER AVATAR */}
+          {teacher.logo ? (
+            <Image
+              source={{ uri: teacher.logo }}
+              className="h-28 w-28 rounded-full border-4 border-white"
+              resizeMode="cover"
+            />
+          ) : (
+            <View className="h-28 w-28 items-center justify-center rounded-full border-4 border-white bg-purple-600">
+              <Text className="text-4xl font-bold text-white">
+                {teacher.first_name?.[0]?.toUpperCase() || "T"}
+              </Text>
+            </View>
+          )}
 
-                {teacher.coursetitle_name && teacher.experience && (
-                  <div className="text-sm sm:text-lg inline-flex items-center gap-6 font-semibold text-white mt-1">
-                    <span className="inline-flex gap-2 items-center"> <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
-                    <path d="M11.25 4.533A9.707 9.707 0 0 0 6 3a9.735 9.735 0 0 0-3.25.555.75.75 0 0 0-.5.707v14.25a.75.75 0 0 0 1 .707A8.237 8.237 0 0 1 6 18.75c1.995 0 3.823.707 5.25 1.886V4.533ZM12.75 20.636A8.214 8.214 0 0 1 18 18.75c.966 0 1.89.166 2.75.47a.75.75 0 0 0 1-.708V4.262a.75.75 0 0 0-.5-.707A9.735 9.735 0 0 0 18 3a9.707 9.707 0 0 0-5.25 1.533v16.103Z" />
-                    </svg>
+          {/* PAYMENT AND CV */}
+          <View className="ml-4 mt-3 flex-1">
 
-                {teacher.coursetitle_name}</span> <span className="inline-flex gap-2 items-center"> <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
-                <path fill-rule="evenodd" d="M6 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a3 3 0 0 0-3-3H6Zm1.5 1.5a.75.75 0 0 0-.75.75V16.5a.75.75 0 0 0 1.085.67L12 15.089l4.165 2.083a.75.75 0 0 0 1.085-.671V5.25a.75.75 0 0 0-.75-.75h-9Z" clip-rule="evenodd" />
-                </svg>
+            {teacher.course_payment && (
+              <View>
+                <Text className="text-sm text-gray-300">
+                  Payment
+                </Text>
 
-                {teacher.experience}</span>
-                </div>
-                )}
-        <br />
+                <Text className="mt-1 text-lg font-bold text-white">
+                  {teacher.currency} {teacher.course_payment}
+                </Text>
+              </View>
+            )}
 
-                <div className="text-sm sm:text-lg inline-flex mt-5 items-center gap-6 font-semibold text-white mt-1">
-                <span className="inline-flex gap-2 items-center"> <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
-                <path fill-rule="evenodd" d="m11.54 22.351.07.04.028.016a.76.76 0 0 0 .723 0l.028-.015.071-.041a16.975 16.975 0 0 0 1.144-.742 19.58 19.58 0 0 0 2.683-2.282c1.944-1.99 3.963-4.98 3.963-8.827a8.25 8.25 0 0 0-16.5 0c0 3.846 2.02 6.837 3.963 8.827a19.58 19.58 0 0 0 2.682 2.282 16.975 16.975 0 0 0 1.145.742ZM12 13.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" clip-rule="evenodd" />
-                </svg>
+            {/* CV BUTTON */}
+            {teacher.cv ? (
+              <Pressable
+                onPress={openCV}
+                className="mt-4 self-start rounded-xl bg-blue-600 px-5 py-3 active:bg-blue-700"
+              >
+                <Text className="text-xs font-bold text-white">
+                  View CV
+                </Text>
+              </Pressable>
+            ) : (
+              <View className="mt-4 self-start rounded-xl bg-gray-600 px-5 py-3">
+                <Text className="text-xs font-bold text-white">
+                  No CV
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
 
-                {teacher.location}</span> <span className="inline-flex gap-2 items-center"> <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-4">
-                    <path fill-rule="evenodd" d="M7.5 6a4.5 4.5 0 1 1 9 0 4.5 4.5 0 0 1-9 0ZM3.751 20.105a8.25 8.25 0 0 1 16.498 0 .75.75 0 0 1-.437.695A18.683 18.683 0 0 1 12 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 0 1-.437-.695Z" clip-rule="evenodd" />
-                    </svg>
+        {/* PROFILE DETAILS */}
+        <View className="px-5 pb-6">
 
-                {teacher.gender}</span>
-            </div>
+          {/* COURSE AND EXPERIENCE */}
+          {teacher.coursetitle_name && teacher.experience && (
+            <View className="mt-3 flex-row flex-wrap items-center">
 
+              <View className="mb-3 mr-5 flex-row items-center">
+                <BookOpen size={18} color="#ffffff" />
 
-                
+                <Text className="ml-2 text-sm font-semibold text-white">
+                  {teacher.coursetitle_name}
+                </Text>
+              </View>
 
-                {teacher.qualification && (
-                  <p className="mt-2 text-sm sm:text-[17px] text-white mt-4">
-                <span className="inline-flex gap-2 mb-5 mt-5 items-center "> 
-                  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-6">
-                    <path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25Zm-4.28 9.22a.75.75 0 0 0 0 1.06l3 3a.75.75 0 1 0 1.06-1.06l-1.72-1.72h5.69a.75.75 0 0 0 0-1.5h-5.69l1.72-1.72a.75.75 0 0 0-1.06-1.06l-3 3Z" clip-rule="evenodd" />
-                    </svg>
-                    Qualification
-                </span>
-                <br />
-                <span className="mt-2">
+              <View className="mb-3 flex-row items-center">
+                <Bookmark size={18} color="#ffffff" />
+
+                <Text className="ml-2 text-sm font-semibold text-white">
+                  {teacher.experience}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* LOCATION AND GENDER */}
+          <View className="mt-4 flex-row flex-wrap items-center">
+
+            {teacher.location && (
+              <View className="mb-3 mr-5 flex-row items-center">
+                <MapPin size={18} color="#ffffff" />
+
+                <Text className="ml-2 text-sm font-semibold text-white">
+                  {teacher.location}
+                </Text>
+              </View>
+            )}
+
+            {teacher.gender && (
+              <View className="mb-3 flex-row items-center">
+                <UserRound size={18} color="#ffffff" />
+
+                <Text className="ml-2 text-sm font-semibold text-white">
+                  {teacher.gender}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* QUALIFICATION */}
+          {teacher.qualification && (
+            <View className="mt-5">
+
+              <View className="mb-3 flex-row items-center">
+                <Award size={22} color="#ffffff" />
+
+                <Text className="ml-2 text-base font-bold text-white">
+                  Qualification
+                </Text>
+              </View>
+
+              <Text className="text-sm leading-6 text-gray-200">
                 {teacher.qualification}
-                </span>
-                
-                  </p>
-                )}
+              </Text>
+            </View>
+          )}
 
-                {teacher.compliment && (
-                  <p className="mt-6 text-sm sm:text-[17px] italic text-white">
-                     <span className="inline-flex gap-2 mb-5 text-white"> <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="size-6 text-white">
-                    <path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25Zm-4.28 9.22a.75.75 0 0 0 0 1.06l3 3a.75.75 0 1 0 1.06-1.06l-1.72-1.72h5.69a.75.75 0 0 0 0-1.5h-5.69l1.72-1.72a.75.75 0 0 0-1.06-1.06l-3 3Z" clip-rule="evenodd" />
-                    </svg>
-                    Compliment
-                    </span>
-                  <br />
-                    <span>
-                    {teacher.compliment}
-                    </span>
-                  </p>
-                )}
-              </div>
+          {/* COMPLIMENT */}
+          {teacher.compliment && (
+            <View className="mt-6">
 
-              {/* Hover Actions */}
-              
-            </div>
-          
-        </div>
-    
+              <View className="mb-3 flex-row items-center">
+                <MessageSquareQuote size={22} color="#ffffff" />
 
-    </div>
-  </>
-);
+                <Text className="ml-2 text-base font-bold text-white">
+                  Compliment
+                </Text>
+              </View>
 
+              <Text className="text-sm italic leading-6 text-gray-200">
+                {teacher.compliment}
+              </Text>
+            </View>
+          )}
+
+        </View>
+      </View>
+    </ScrollView>
+  );
 }

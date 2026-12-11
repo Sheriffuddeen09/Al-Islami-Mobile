@@ -1,1510 +1,1508 @@
-import { useState, useEffect, useRef } from "react";
+
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+} from "react";
+
+import {
+  View,
+  Text,
+  Image,
+  Pressable,
+  ScrollView,
+  TextInput,
+  Modal,
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Share,
+} from "react-native";
+
+import { Ionicons, FontAwesome5, MaterialCommunityIcons } from "@expo/vector-icons";
+
 import PostImageGridProfile from "./PostImageGridProfile";
-import { useNavigate } from "react-router-dom";
 import PostVideoCardProfile from "./PostVideoCardProfile";
-import { FaFacebook, FaWhatsapp, FaTwitter, FaTelegram } from "react-icons/fa";
-import { MessageCircle, X, Check, Send } from "lucide-react";
+
 import api from "../../Api/axios";
 import { useAuth } from "../../layout/AuthProvider";
-import { PostFeedIdModalProfile } from "../../teacherdashboard/mediaprofile/PostFeedIdModalProfile";
-import { Link } from "react-router-dom";
-import Notification from "../../notification/Notification";
-import EmojiPicker from "emoji-picker-react";
 
+import {
+  PostFeedIdModalProfile,
+} from "../../teacherdashboard/mediaprofile/PostFeedIdModalProfile";
 
-export default function PostProfileCard({ post, chats, image, setImage, postComments, 
-  setPostComments, loading, setLoading, setPosts,
-        newComment, setNewComment, showEmoji, setShowEmoji, emojiList, setEmojiList,
-        editContent, selectedPost, setPostLoading,fetchProfile, video, setVideo,
-        showDeleteModal, showEditModal, setEditContent, setSelectedPost, setShowDeleteModal, setShowEditModal, commentsByPost, setCommentsByPost
- }) {
+export default function PostProfileCard({
+  post,
+  chats = [],
+  image,
+  setImage,
+  postComments,
+  setPostComments,
+  loading,
+  setLoading,
+  setPosts,
+  newComment,
+  setNewComment,
+  showEmoji,
+  setShowEmoji,
+  emojiList,
+  setEmojiList,
+  editContent,
+  selectedPost,
+  setPostLoading,
+  fetchProfile,
+  commentsByPost = {},
+  setCommentsByPost,
+  showDeleteModal,
+  showEditModal,
+  setEditContent,
+  setSelectedPost,
+  setShowDeleteModal,
+  setShowEditModal,
+  video,
+  setVideo,
+  navigation,
+  shareBaseUrl,
+}) {
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [open, setOpen] = useState(false);
 
-      const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-    const [open, setOpen] = useState(false)
-    const navigate = useNavigate()
-    const [messageOpenShare, setMessageOpenShare,] = useState(false)
-    const [selectedChats, setSelectedChats] = useState([]);
-    const [shares, setShares] = useState(false);
-    const [sending, setSending] = useState(false);
-    const [showReactions, setShowReactions] = useState(false);
-    const [counts, setCounts] = useState(post.reaction_counts || {});
-    const [myReaction, setMyReaction] = useState(post.my_reaction || null);
-    const [usersPreview, setUsersPreview] = useState([]); 
-    const [notify, setNotify] = useState('');
-    const [postIdModal, setPostIdModal] = useState(null);
-    const [reactionLoading, setReactionLoading] = useState(false);
-    const [loadingProfile, setLoadingProfile] = useState(false);
-    const {user: currentUser} = useAuth();
-    const {user} = useAuth()
-    const [ showUsersPopup, setShowUsersPopup] = useState(false);
+  const [messageOpenShare, setMessageOpenShare] = useState(false);
+  const [selectedChats, setSelectedChats] = useState([]);
+  const [shares, setShares] = useState(false);
+  const [sending, setSending] = useState(false);
 
-    const showNotification = (message, type = "success") => {
-    setNotify({ message, type });
+  const [showReactions, setShowReactions] = useState(false);
+  const [counts, setCounts] = useState(post.reaction_counts || {});
+  const [myReaction, setMyReaction] = useState(
+    post.my_reaction || null
+  );
 
-    // Clear after 5 seconds
-    setTimeout(() => {
-      setNotify({ message: "", type: "" });
-    }, 5000);
+  const [usersPreview, setUsersPreview] = useState([]);
+  const [postIdModal, setPostIdModal] = useState(null);
+  const [reactionLoading, setReactionLoading] = useState(false);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [showUsersPopup, setShowUsersPopup] = useState(false);
+
+  const commentInputRef = useRef(null);
+
+  const { user: currentUser } = useAuth();
+  const { user } = useAuth();
+
+  const reactionList = ["❤️", "👍", "😂", "😮", "😢", "🔥"];
+
+  const extraEmojis = [
+    "😍", "🥰", "😘", "👏", "🙏", "💯",
+    "🎉", "😎", "🤔", "😭", "🤣", "🥳",
+    "💖", "🔥", "🤝", "❤️‍🔥", "😇", "😡",
+  ];
+
+  const media = Array.isArray(post.media) ? post.media : [];
+
+  const text = post.content || "";
+
+  const hasMedia = media.some(
+    (item) => item.type === "image" || item.type === "video"
+  );
+
+  const contentLimit = hasMedia ? 22 : 560;
+  const shouldShowMore = text.length > contentLimit;
+
+  const shortText = shouldShowMore
+    ? `${text.substring(0, contentLimit)}...`
+    : text;
+
+  const total = Object.values(counts || {}).reduce(
+    (sum, value) => sum + Number(value || 0),
+    0
+  );
+
+  const uniqueUsers = Array.from(
+    new Map(
+      usersPreview.map((item) => [item.id, item])
+    ).values()
+  );
+
+  const me = uniqueUsers.find(
+    (item) => item.id === currentUser?.id
+  );
+
+  const others = uniqueUsers.filter(
+    (item) => item.id !== currentUser?.id
+  );
+
+  const firstUser = others[0];
+  const lastUser = others[others.length - 1];
+
+  const othersCount =
+    total -
+    (me ? 1 : 0) -
+    (others.length > 1 ? 2 : others.length);
+
+  const allUsers = uniqueUsers;
+
+  const colors = [
+    "#F87171",
+    "#60A5FA",
+    "#4ADE80",
+    "#C084FC",
+    "#F472B6",
+    "#FACC15",
+    "#FB923C",
+    "#818CF8",
+    "#2DD4BF",
+    "#22D3EE",
+    "#34D399",
+    "#A3E635",
+    "#FBBF24",
+    "#FB7185",
+    "#E879F9",
+    "#A78BFA",
+    "#38BDF8",
+    "#94A3B8",
+    "#9CA3AF",
+    "#A1A1AA",
+  ];
+
+  const getColor = (id) => {
+    const index = Math.abs(Number(id) || 0) % colors.length;
+    return colors[index];
   };
-    
-      const reactionList = ["❤️", "👍", "😂", "😮", "😢", "🔥"];
-    
-      
-        const toggleReaction = async (emoji) => {
-      if (!currentUser) {
-        showNotification("Please log in to react.", "error");
-        return;
-      }
-    
-      if (reactionLoading) return; // ⛔ prevent double clicks
-    
-      setReactionLoading(true);
-    
+
+  const showNotification = (message, type = "success") => {
+    Alert.alert(
+      type === "error" ? "Error" : "Al-Islami",
+      message
+    );
+  };
+
+  const focusCommentInput = () => {
+    setTimeout(() => {
+      commentInputRef.current?.focus?.();
+    }, 100);
+  };
+
+  const openPostComments = () => {
+    setPostIdModal(post);
+
+    setPostComments(
+      commentsByPost?.[post.id] || []
+    );
+
+    focusCommentInput();
+  };
+
+  const handleOption = () => {
+    setOpen((previous) => !previous);
+  };
+
+  // Fetch post reactions
+  useEffect(() => {
+    let mounted = true;
+
+    const fetchReactions = async () => {
       try {
-        if (myReaction === emoji) {
-          setMyReaction(null);
-    
-          setCounts((prev) => {
-            const copy = { ...prev };
-            copy[emoji] = (Number(copy[emoji] || 0) - 1);
-            if (copy[emoji] <= 0) delete copy[emoji];
-            return copy;
-          });
-    
-          setUsersPreview((prev) => prev.filter((u) => u.id !== currentUser.id));
-    
-          await api.delete(`/api/post/${post.id}/reaction`);
-          return;
-        }
-    
-        setCounts((prev) => {
-          const copy = { ...prev };
-          if (myReaction) {
-            copy[myReaction] = (Number(copy[myReaction] || 1) - 1);
-            if (copy[myReaction] <= 0) delete copy[myReaction];
-          }
-          copy[emoji] = (Number(copy[emoji] || 0) + 1);
-          return copy;
-        });
-    
-        setMyReaction(emoji);
-    
-        const res = await api.post(`/api/post/${post.id}/reaction`, { emoji });
-    
-        if (res?.data?.counts) setCounts(res.data.counts);
-        if (res?.data?.users) setUsersPreview(res.data.users.slice(0, 6));
-        if (res?.data?.my_reaction) setMyReaction(res.data.my_reaction);
-      } catch (err) {
-        showNotification("Reaction error", "error");
-      } finally {
-        setReactionLoading(false);
-        setShowReactions(false);
-      }
-    };
-    
-        // Clicking the Like button: quick toggle (use myReaction or default 👍)
-        const onLikeClick = () => {
-          const emoji = myReaction || "👍";
-          toggleReaction(emoji);
-        };
-      
-       useEffect(() => {
-      const fetchReactions = async () => {
-        const res = await api.get(`/api/post/${post.id}/reactions`);
+        const res = await api.get(
+          `/api/post/${post.id}/reactions`
+        );
+
+        if (!mounted) return;
+
         setCounts(res.data.counts || {});
         setUsersPreview(res.data.users || []);
         setMyReaction(res.data.my_reaction || null);
-      };
+      } catch (error) {
+        console.log(
+          "Failed to fetch reactions:",
+          error.response?.data || error.message
+        );
+      }
+    };
 
-      fetchReactions();
-    }, [post.id]);
+    fetchReactions();
 
-    const text = post.content || "";
+    return () => {
+      mounted = false;
+    };
+  }, [post.id]);
 
-    const hasMedia = post.media?.some(
-      media => media.type === "image" || media.type === "video"
-    );
+  // Toggle reaction
+  const toggleReaction = async (emoji) => {
+    if (!currentUser) {
+      showNotification("Please log in to react.", "error");
+      return;
+    }
 
-    // Different limits depending on whether there is media
-    const contentLimit = hasMedia ? 32 :560;
+    if (reactionLoading) return;
 
-    const shouldShowMore = text.length > contentLimit;
+    setReactionLoading(true);
 
-    const shortText = shouldShowMore
-      ? text.substring(0, contentLimit) + "..."
-      : text;
+    const previousReaction = myReaction;
+    const previousCounts = { ...counts };
+    const previousUsers = [...usersPreview];
 
-    const total = Object.values(counts || {}).reduce((a, b) => a + b, 0);
+    try {
+      if (myReaction === emoji) {
+        setMyReaction(null);
 
+        setCounts((previous) => {
+          const copy = { ...previous };
 
-      const uniqueUsers = Array.from(
-        new Map(usersPreview.map((u) => [u.id, u])).values()
+          copy[emoji] = Number(copy[emoji] || 0) - 1;
+
+          if (copy[emoji] <= 0) {
+            delete copy[emoji];
+          }
+
+          return copy;
+        });
+
+        setUsersPreview((previous) =>
+          previous.filter(
+            (item) => item.id !== currentUser.id
+          )
+        );
+
+        await api.delete(
+          `/api/post/${post.id}/reaction`
+        );
+
+        return;
+      }
+
+      setCounts((previous) => {
+        const copy = { ...previous };
+
+        if (myReaction) {
+          copy[myReaction] =
+            Number(copy[myReaction] || 1) - 1;
+
+          if (copy[myReaction] <= 0) {
+            delete copy[myReaction];
+          }
+        }
+
+        copy[emoji] = Number(copy[emoji] || 0) + 1;
+
+        return copy;
+      });
+
+      setMyReaction(emoji);
+
+      const res = await api.post(
+        `/api/post/${post.id}/reaction`,
+        { emoji }
       );
 
-      // Find me
-      const me = uniqueUsers.find(u => u.id === currentUser?.id);
+      if (res?.data?.counts) {
+        setCounts(res.data.counts);
+      }
 
-      // Remove me from list
-      const others = uniqueUsers.filter(u => u.id !== currentUser?.id);
+      if (res?.data?.users) {
+        setUsersPreview(res.data.users.slice(0, 6));
+      }
 
-      const firstUser = others[0];
-      const lastUser = others[others.length - 1];
-      const othersCount = total - (me ? 1 : 0) - (others.length > 1 ? 2 : others.length);
+      if (res?.data?.my_reaction !== undefined) {
+        setMyReaction(res.data.my_reaction);
+      }
+    } catch (error) {
+      setMyReaction(previousReaction);
+      setCounts(previousCounts);
+      setUsersPreview(previousUsers);
 
-      const allUsers = uniqueUsers; // 👈 this is your full popup list
-
-
-      
-            
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
-
-        const getColor = (id) => colors[id % colors.length];
-
-
-        
-
-  const handleOption = () =>{
-    setOpen(!open)
-  }
-
-  const commentInputRef = useRef(null);
-  
-  const focusCommentInput = () => {
-    setTimeout(() => commentInputRef.current?.focus(), 0);
+      showNotification("Reaction error", "error");
+    } finally {
+      setReactionLoading(false);
+      setShowReactions(false);
+    }
   };
-  
 
- const shareUrl = `${window.location.origin}/post/${post?.id}/share`;
+  const onLikeClick = () => {
+    toggleReaction(myReaction || "👍");
+  };
 
-const shareLinks = {
-  facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`,
-  whatsapp: `https://wa.me/?text=${encodeURIComponent(shareUrl)}`,
-  twitter: `https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}`,
-  telegram: `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}`,
-};
+  // Share URL
+  const shareUrl =
+    post?.share_url ||
+    `${shareBaseUrl || ""}/post/${post?.id}/share`;
 
-const handleShare = async (platform) => {
-  const url = shareLinks[platform];
+  const shareLinks = {
+    facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`,
+    whatsapp: `https://wa.me/?text=${encodeURIComponent(shareUrl)}`,
+    twitter: `https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}`,
+  };
 
-  if (url) {
-    window.open(url, "_blank");
-  } else {
-    // For TikTok / Instagram / YouTube
-    await navigator.clipboard.writeText(shareUrl);
-    alert("Link copied! Paste it in the app to share.");
-  }
+  const handleShare = async (platform) => {
+    try {
+      const url = shareLinks[platform];
 
-  await api.post(`/api/post/${post.id}/share`);
-};
+      if (url) {
+        await Linking.openURL(url);
+      } else {
+        await Share.share({
+          message: shareUrl,
+        });
+      }
 
+      await api.post(`/api/post/${post.id}/share`);
+    } catch (error) {
+      showNotification("Unable to share this post.", "error");
+    }
+  };
 
-const shareToChat = async (chatId) => {
-  await api.post(`/api/chats/${chatId}/messages`, {
-    type: "link",
-    message: shareUrl,
-    post_id: post.id
-  });
-
-  await api.post(`/api/post/${post.id}/share`);
-};
-
-
-const handleEdit = async () => {
-  if (!selectedPost) return;
-
-  try {
-    setLoadingProfile(true);
-    const res = await api.put(`/api/posts-single/${selectedPost.id}`, {
-      content: editContent,
+  // Share post to chat
+  const shareToChat = async (chatId) => {
+    await api.post(`/api/chats/${chatId}/messages`, {
+      type: "link",
+      message: shareUrl,
+      post_id: post.id,
     });
 
-    setPosts(prev =>
-      prev.map(p =>
-        p.id === selectedPost.id
-          ? { ...p, ...res.data.post }  // ✅ merge, don’t replace
-          : p
-      )
+    await api.post(`/api/post/${post.id}/share`);
+  };
+
+  // Edit post
+  const handleEdit = async () => {
+    if (!selectedPost) return;
+
+    try {
+      setLoadingProfile(true);
+
+      const res = await api.put(
+        `/api/posts-single/${selectedPost.id}`,
+        {
+          content: editContent,
+        }
+      );
+
+      setPosts((previous) =>
+        previous.map((item) =>
+          item.id === selectedPost.id
+            ? { ...item, ...res.data.post }
+            : item
+        )
+      );
+
+      setShowEditModal(false);
+    } catch (error) {
+      showNotification("Failed to update post.", "error");
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
+
+  // Delete post
+  const handleDelete = async (id) => {
+    if (!id) return;
+
+    try {
+      setLoadingProfile(true);
+
+      await api.delete(`/api/posts-single/${id}`);
+
+      setPosts((previous) =>
+        previous.filter((item) => item.id !== id)
+      );
+
+      setShowDeleteModal(false);
+    } catch (error) {
+      showNotification("Failed to delete post.", "error");
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
+
+  const getChatUser = (chat) => {
+    return (
+      chat.other_user ||
+      chat.other ||
+      chat.teacher ||
+      chat.student ||
+      {}
     );
+  };
 
-    setShowEditModal(false);
-  } finally {
-    setLoadingProfile(false);
-  }
-};
+  const getChatName = (chat) => {
+    const chatUser = getChatUser(chat);
 
-const handleDelete = async (id) => {
-  try {
-    setLoadingProfile(true);
-    await api.delete(`/api/posts-single/${id}`);
-    setPosts(prev => prev.filter(p => p.id !== id));
-    setShowDeleteModal(false);
-  } finally {
-    setLoadingProfile(false);
-  }
-};
+    const firstName = chatUser.first_name || "";
+    const lastName = chatUser.last_name || "";
 
+    return (
+      `${firstName} ${lastName}`.trim() ||
+      chatUser.name ||
+      chat.name ||
+      "Unknown User"
+    );
+  };
 
-const media = Array.isArray(post.media) ? post.media : [];
+  const getChatAvatar = (chat) => {
+    const chatUser = getChatUser(chat);
+
+    return (
+      chatUser.profile_image ||
+      chatUser.profile_picture ||
+      chatUser.avatar ||
+      chat.image ||
+      null
+    );
+  };
+
+  const toggleSelectedChat = (chatId) => {
+    setSelectedChats((previous) =>
+      previous.includes(chatId)
+        ? previous.filter((id) => id !== chatId)
+        : [...previous, chatId]
+    );
+  };
+
+  const sendToSelectedChats = async () => {
+    if (selectedChats.length === 0 || sending) return;
+
+    try {
+      setSending(true);
+
+      for (const chatId of selectedChats) {
+        await shareToChat(chatId);
+      }
+
+      setSelectedChats([]);
+      setMessageOpenShare(false);
+
+      showNotification("Post shared successfully.");
+    } catch (error) {
+      showNotification(
+        "Failed to share post to one or more chats.",
+        "error"
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const navigateToProfile = (userId) => {
+    setShowUsersPopup(false);
+
+    if (navigation?.navigate) {
+      navigation.navigate("Profile", {
+        id: userId,
+      });
+    }
+  };
+
+  const openEditModal = () => {
+    setSelectedPost(post);
+    setEditContent(post.content || "");
+    setShowEditModal(true);
+    setOpen(false);
+  };
+
+  const openDeleteModal = () => {
+    setSelectedPost(post);
+    setShowDeleteModal(true);
+    setOpen(false);
+  };
+
+  const openShareModal = () => {
+    setOpen(false);
+    setShares(true);
+  };
 
   return (
-    <div className="bg-[var(----bg-color)] border border-green-200 lg:ml-32 rounded-lg max-w-xl text-[var(----text-color)] 
-    shadow p-4 mb-4 ">
-    <div className="relative ">
-       <div className="px-2 flex justify-between mb-2 items-center">
-       <div className="flex items-center  gap-3">
-               <p className="font-bold text-white pb-1 bg-black text-[30px] rounded-full w-10 h-10 text-center
-               flex flex-col items-center justify-center">
-                 {post.user?.name?.[0]}
-               </p>
-               <div>
-                 <p className="font-semibold">{post.user?.name}</p>
-                 <p className="text-xs">{post.created_at}</p>
-               </div>
-             </div>
-       <button
-        onClick={handleOption}
-        className="px-1 py-1 transition"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-8 rotate-90">
-      <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 12.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 18.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z" />
-    </svg>
+    <View className="mb-4 w-full rounded-xl border border-green-200 bg-white p-3 shadow-sm dark:border-gray-700 dark:bg-gray-900">
 
-      </button>
+      {/* POST HEADER */}
+      <View className="relative z-10 mb-3 flex-row items-center justify-between">
 
-      {open && (
-        <div className=" absolute top-6 right-0 mt-2 px-3 py-2 w-40 z-50 bg-gray-800 text-white border rounded shadow-lg z-10">
-            {post.content && post.content.trim() !== "" && (
-            <button
-            className="flex items-center gap-2 font-bold text-[15px] w-full px-2 py-2 hover:border border-blue-600 rounded"
-              onClick={() => {
-                setSelectedPost(post);
-                setEditContent(post.content);
-                setShowEditModal(true);
-                handleOption();
+        <View className="flex-1 flex-row items-center">
 
+          {post.user?.profile_image ||
+          post.user?.profile_picture ? (
+            <Image
+              source={{
+                uri:
+                  post.user.profile_image ||
+                  post.user.profile_picture,
               }}
-            >
-                  Edit
-            </button>
+              className="mr-3 h-11 w-11 rounded-full"
+            />
+          ) : (
+            <View className="mr-3 h-11 w-11 items-center justify-center rounded-full bg-black">
+              <Text className="text-xl font-bold text-white">
+                {post.user?.name?.[0]?.toUpperCase() || "U"}
+              </Text>
+            </View>
           )}
-            <button 
-            onClick={() => {
-              setSelectedPost(post);
-              setShowDeleteModal(true);
-              handleOption(); 
-            }} 
-            className="flex items-center gap-2 font-bold text-[15px] w-full px-2 py-2 hover:border border-blue-600  rounded">
-              Delete
-            </button>
-            <button onClick={() => {handleOption(); setShares(!shares)}} 
-            className="flex items-center gap-2 font-bold text-[15px] w-full px-2 py-2 hover:border border-blue-600  rounded">
-              Share
-            </button>
-        </div>
-      )}
-      </div>
-        
-      {post.content && (
-        <div className="px-3 pb-2 font-semibold break-words whitespace-normal
-         text-[10px]">
-          <p className="px-2">
+
+          <View className="flex-1">
+            <Text className="font-bold text-gray-900 dark:text-white">
+              {post.user?.name || "Unknown User"}
+            </Text>
+
+            <Text className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {post.created_at}
+            </Text>
+          </View>
+        </View>
+
+        <Pressable
+          onPress={handleOption}
+          className="rounded-full p-2"
+        >
+          <Ionicons
+            name="ellipsis-vertical"
+            size={23}
+            color="#888888"
+          />
+        </Pressable>
+
+        {/* POST OPTIONS */}
+        {open && (
+          <View className="absolute right-0 top-10 z-50 w-40 rounded-xl border border-gray-600 bg-gray-800 p-2 shadow-xl">
+
+            {post.content?.trim() !== "" && (
+              <Pressable
+                onPress={openEditModal}
+                className="flex-row items-center rounded-lg px-3 py-3"
+              >
+                <Ionicons
+                  name="create-outline"
+                  size={18}
+                  color="white"
+                />
+
+                <Text className="ml-3 font-semibold text-white">
+                  Edit
+                </Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={openDeleteModal}
+              className="flex-row items-center rounded-lg px-3 py-3"
+            >
+              <Ionicons
+                name="trash-outline"
+                size={18}
+                color="#F87171"
+              />
+
+              <Text className="ml-3 font-semibold text-white">
+                Delete
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={openShareModal}
+              className="flex-row items-center rounded-lg px-3 py-3"
+            >
+              <Ionicons
+                name="share-social-outline"
+                size={18}
+                color="white"
+              />
+
+              <Text className="ml-3 font-semibold text-white">
+                Share
+              </Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+
+      {/* POST CONTENT */}
+      {!!post.content && (
+        <View className="mb-3 px-2">
+          <Text className="text-sm font-medium leading-6 text-gray-900 dark:text-gray-100">
             {shouldShowMore ? shortText : text}
 
             {shouldShowMore && (
-              <button
-                type="button"
-                onClick={() => {
-                        setPostIdModal(post);
-
-                        setPostComments(
-                          commentsByPost[post.id] || []
-                        );
-
-                        focusCommentInput();
-                      }}
-                className="
-                  ml-1
-                  text-blue-600
-                  font-bold
-                  hover:text-blue-800
-                  hover:underline
-                "
+              <Text
+                onPress={openPostComments}
+                className="font-bold text-blue-500"
               >
-                See more
-              </button>
+                {" "}See more
+              </Text>
             )}
-          </p>
-        </div>
+          </Text>
+        </View>
       )}
 
-      
-        {/* Image */}
-        {media?.some(m => m.type === "image") && (
-          <PostImageGridProfile
-            media={post.media.filter(m => m.type === "image")}
+      {/* IMAGE MEDIA */}
+      {media.some((item) => item.type === "image") && (
+        <PostImageGridProfile
+          media={media.filter((item) => item.type === "image")}
+          post={post}
+          chats={chats}
+          setPosts={setPosts}
+          setEditContent={setEditContent}
+          setSelectedPost={setSelectedPost}
+          setShowEditModal={setShowEditModal}
+          setShowDeleteModal={setShowDeleteModal}
+          showDeleteModal={showDeleteModal}
+          selectedPost={selectedPost}
+          loadingProfile={loadingProfile}
+          handleDelete={handleDelete}
+          fetchProfile={fetchProfile}
+          setPostLoading={setPostLoading}
+          counts={counts}
+          total_reaction={total}
+          me={me}
+          firstUser={firstUser}
+          others={others}
+          allUsers={allUsers}
+          myReaction={myReaction}
+          reactionList={reactionList}
+          reactionLoading={reactionLoading}
+          toggleReaction={toggleReaction}
+          onLikeClick={onLikeClick}
+          showReactions={showReactions}
+          setShowReactions={setShowReactions}
+          showEmojiPicker={showEmojiPicker}
+          setShowEmojiPicker={setShowEmojiPicker}
+          showUsersPopup={showUsersPopup}
+          setShowUsersPopup={setShowUsersPopup}
+          currentUser={currentUser}
+          getColor={getColor}
+          postComments={postComments}
+          setPostComments={setPostComments}
+          commentsByPost={commentsByPost}
+          setCommentsByPost={setCommentsByPost}
+          commentInputRef={commentInputRef}
+          focusCommentInput={focusCommentInput}
+          newComment={newComment}
+          setNewComment={setNewComment}
+          loading={loading}
+          setLoading={setLoading}
+          showEmoji={showEmoji}
+          setShowEmoji={setShowEmoji}
+          emojiList={emojiList}
+          setEmojiList={setEmojiList}
+          setPostIdModal={setPostIdModal}
+          shares={shares}
+          setShares={setShares}
+          setMessageOpenShare={setMessageOpenShare}
+          handleShare={handleShare}
+          sending={sending}
+          messageOpenShare={messageOpenShare}
+          selectedChats={selectedChats}
+          setSelectedChats={setSelectedChats}
+          setSending={setSending}
+          shareToChat={shareToChat}
+          postIdModal={postIdModal}
+        />
+      )}
+
+      {/* VIDEO MEDIA */}
+      {media
+        .filter((item) => item.type === "video")
+        .map((item) => (
+          <PostVideoCardProfile
+            key={item.id}
+            v={item}
             post={post}
             chats={chats}
-            setPosts={setPosts}
             setEditContent={setEditContent}
             setSelectedPost={setSelectedPost}
             setShowEditModal={setShowEditModal}
             setShowDeleteModal={setShowDeleteModal}
             showDeleteModal={showDeleteModal}
             selectedPost={selectedPost}
-            loadingProfile={loadingProfile}
             handleDelete={handleDelete}
-            fetchProfile={fetchProfile}
-            setPostLoading={setPostLoading}
-             counts = {counts}
-                              total_reaction = {total}
-                              me={me}
-                              firstUser={firstUser}
-                              others = {others} 
-                              allUsers = {allUsers}
-                              myReaction={myReaction}
-                              reactionList = {reactionList}
-                              reactionLoading = {reactionLoading}
-                              toggleReaction ={toggleReaction}
-                              onLikeClick = {onLikeClick}
-              
-                              showReactions={showReactions}
-                              setShowReactions={setShowReactions}
-              
-                              showEmojiPicker={showEmojiPicker}
-                              setShowEmojiPicker={setShowEmojiPicker}
-              
-                              showUsersPopup={showUsersPopup}
-                              setShowUsersPopup={setShowUsersPopup}
-                              currentUser={currentUser}
-                              getColor={getColor}
-              
-                              // Comment
-                              postComments = {postComments} 
-                              setPostComments={setPostComments} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                              commentInputRef={commentInputRef}
-                              focusCommentInput={focusCommentInput}
-                              newComment={newComment}
-                              setNewComment={setNewComment}
-                              loading={loading}
-                              setLoading={setLoading}
-              
-                              showEmoji={showEmoji}
-                              setShowEmoji={setShowEmoji}
-                              emojiList={emojiList}
-                              setEmojiList={setEmojiList}
-              
-                              setPostIdModal={setPostIdModal}
-                              shares={shares}
-                              setShares={setShares}
-                              setMessageOpenShare={setMessageOpenShare}
-                              handleShare={handleShare}
-                              sending={sending}
-                              messageOpenShare={messageOpenShare}
-                              selectedChats={selectedChats}
-                              setSelectedChats={setSelectedChats}
-                              setSending={setSending}
-                              shareToChat={shareToChat}
-                              postIdModal={postIdModal}
+            loadingProfile={loadingProfile}
+            counts={counts}
+            total_reaction={total}
+            me={me}
+            firstUser={firstUser}
+            others={others}
+            allUsers={allUsers}
+            myReaction={myReaction}
+            reactionList={reactionList}
+            reactionLoading={reactionLoading}
+            toggleReaction={toggleReaction}
+            onLikeClick={onLikeClick}
+            showReactions={showReactions}
+            setShowReactions={setShowReactions}
+            showEmojiPicker={showEmojiPicker}
+            setShowEmojiPicker={setShowEmojiPicker}
+            showUsersPopup={showUsersPopup}
+            setShowUsersPopup={setShowUsersPopup}
+            currentUser={currentUser}
+            getColor={getColor}
+            postComments={postComments}
+            commentsByPost={commentsByPost}
+            setCommentsByPost={setCommentsByPost}
+            setPostComments={setPostComments}
+            commentInputRef={commentInputRef}
+            focusCommentInput={focusCommentInput}
+            newComment={newComment}
+            setNewComment={setNewComment}
+            loading={loading}
+            setLoading={setLoading}
+            showEmoji={showEmoji}
+            setShowEmoji={setShowEmoji}
+            emojiList={emojiList}
+            setEmojiList={setEmojiList}
+            setPostIdModal={setPostIdModal}
+            shares={shares}
+            setShares={setShares}
+            setMessageOpenShare={setMessageOpenShare}
+            handleShare={handleShare}
+            sending={sending}
+            messageOpenShare={messageOpenShare}
+            selectedChats={selectedChats}
+            setSelectedChats={setSelectedChats}
+            setSending={setSending}
+            shareToChat={shareToChat}
+            postIdModal={postIdModal}
           />
-        )}
-      {/* Video */}
-        {media
-          ?.filter(m => m.type === "video")
-          .map(m => (
-            <PostVideoCardProfile
-              key={m.id}
-              v={m}
-              post={post}
-              chats={chats}
-              setEditContent={setEditContent}
-              setSelectedPost={setSelectedPost}
-              setShowEditModal={setShowEditModal}
-              setShowDeleteModal={setShowDeleteModal}
-              showDeleteModal={showDeleteModal}
-              selectedPost={selectedPost}
-              handleDelete={handleDelete}
-              loadingProfile={loadingProfile}
-               counts = {counts}
-                              total_reaction = {total}
-                              me={me}
-                              firstUser={firstUser}
-                              others = {others} 
-                              allUsers = {allUsers}
-                              myReaction={myReaction}
-                              reactionList = {reactionList}
-                              reactionLoading = {reactionLoading}
-                              toggleReaction ={toggleReaction}
-                              onLikeClick = {onLikeClick}
-              
-                              showReactions={showReactions}
-                              setShowReactions={setShowReactions}
-              
-                              showEmojiPicker={showEmojiPicker}
-                              setShowEmojiPicker={setShowEmojiPicker}
-              
-                              showUsersPopup={showUsersPopup}
-                              setShowUsersPopup={setShowUsersPopup}
-                              currentUser={currentUser}
-                              getColor={getColor}
-              
-                              // Comment
-                              postComments = {postComments} 
-                              setPostComments={setPostComments} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                              commentInputRef={commentInputRef}
-                              focusCommentInput={focusCommentInput}
-                              newComment={newComment}
-                              setNewComment={setNewComment}
-                              loading={loading}
-                              setLoading={setLoading}
-              
-                              showEmoji={showEmoji}
-                              setShowEmoji={setShowEmoji}
-                              emojiList={emojiList}
-                              setEmojiList={setEmojiList}
-              
-                              setPostIdModal={setPostIdModal}
-                              shares={shares}
-                              setShares={setShares}
-                              setMessageOpenShare={setMessageOpenShare}
-                              handleShare={handleShare}
-                              sending={sending}
-                              messageOpenShare={messageOpenShare}
-                              selectedChats={selectedChats}
-                              setSelectedChats={setSelectedChats}
-                              setSending={setSending}
-                              shareToChat={shareToChat}
-                              postIdModal={postIdModal}
+        ))}
+
+      {/* REACTION / COMMENT / SHARE COUNTS */}
+      <View className="mt-4 flex-row items-center justify-between border-t border-gray-300 px-2 py-3 dark:border-gray-700">
+
+        <Pressable
+          onPress={() => setShowUsersPopup(true)}
+          className="flex-1 flex-row items-center"
+        >
+          <View className="mr-2 flex-row">
+            {Object.keys(counts).map((emoji) => (
+              <Text key={emoji} className="text-sm">
+                {emoji}
+              </Text>
+            ))}
+          </View>
+
+          {total > 0 && (
+            <Text className="flex-shrink text-xs text-gray-700 dark:text-gray-300">
+              {me ? "You" : firstUser?.name?.slice(0, 6) || ""}
+
+              {total > 1 ? ", " : ""}
+
+              {others.length > 1
+                ? `${others.length - 1} other${others.length - 1 > 1 ? "s" : ""}`
+                : me && others.length === 1
+                  ? firstUser?.name?.slice(0, 6)
+                  : ""}
+            </Text>
+          )}
+        </Pressable>
+
+        <View className="flex-row items-center gap-3">
+
+          <View className="flex-row items-center">
+            <Text className="mr-1 text-xs text-gray-600 dark:text-gray-300">
+              {post.comments_count || 0}
+            </Text>
+
+            <Ionicons
+              name="chatbubble-outline"
+              size={16}
+              color="#888888"
             />
-          ))}
-{shares && (
-  <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-sm
-        relative
-        shadow-2xl
-        border
-        border-gray-200/20
-      "
-    >
+          </View>
 
-      {/* ========================================================= */}
-      {/* CLOSE                                                     */}
-      {/* ========================================================= */}
+          <View className="flex-row items-center">
+            <Text className="mr-1 text-xs text-gray-600 dark:text-gray-300">
+              {post.shares_count || 0}
+            </Text>
 
-      <button
-        type="button"
-        onClick={() => setShares(false)}
-        className="
-          absolute
-          right-3
-          top-3
-          w-8
-          h-8
-          rounded-full
-          bg-gray-800
-          text-white
-          flex
-          items-center
-          justify-center
-          hover:bg-red-500
-          transition
-        "
-      >
-        <X size={17} />
-      </button>
+            <Ionicons
+              name="share-social-outline"
+              size={17}
+              color="#888888"
+            />
+          </View>
 
-      {/* ========================================================= */}
-      {/* TITLE                                                     */}
-      {/* ========================================================= */}
+          <View className="flex-row items-center">
+            <Text className="mr-1 text-xs text-gray-600 dark:text-gray-300">
+              {post.reposts_count || 0}
+            </Text>
 
-      <div className="text-center mb-5">
-        <h2 className="text-lg font-bold">
-          Share
-        </h2>
+            <Ionicons
+              name="repeat-outline"
+              size={18}
+              color="#888888"
+            />
+          </View>
+        </View>
+      </View>
 
-        <p className="text-xs opacity-60 mt-1">
-          Choose how you want to share this
-        </p>
-      </div>
+      {/* POST ACTIONS */}
+      <View className="flex-row items-center justify-around border-t border-gray-200 py-3 dark:border-gray-700">
 
-      {/* ========================================================= */}
-      {/* CHAT LIST                                                  */}
-      {/* ========================================================= */}
-
-      <button
-        type="button"
-        onClick={() => {
-          setMessageOpenShare(true);
-          setShares(false);
-        }}
-        className="
-          w-full
-          flex
-          items-center
-          gap-3
-          p-3
-          rounded-xl
-          border
-          border-gray-200/20
-          hover:bg-blue-50
-          hover:text-blue-600
-          transition
-          mb-4
-        "
-      >
-        <div
-          className="
-            w-11
-            h-11
-            rounded-full
-            bg-blue-100
-            text-blue-600
-            flex
-            items-center
-            justify-center
-          "
-        >
-          <MessageCircle size={23} />
-        </div>
-
-        <div className="flex-1 text-left">
-          <div className="font-semibold text-sm">
-            Chat List
-          </div>
-
-          <div className="text-xs opacity-60">
-            Share with your chats
-          </div>
-        </div>
-      </button>
-
-      {/* ========================================================= */}
-      {/* SOCIAL SHARE                                               */}
-      {/* ========================================================= */}
-
-      <div className="border-t border-gray-200/20 pt-4">
-
-        <div className="
-          grid
-          grid-cols-4
-          gap-2
-          text-center
-        ">
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("facebook")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-600
-              transition
-            "
-          >
-            <FaFacebook size={25} />
-
-            <span className="text-[11px]">
-              Facebook
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("whatsapp")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-green-50
-              hover:text-green-500
-              transition
-            "
-          >
-            <FaWhatsapp size={25} />
-
-            <span className="text-[11px]">
-              WhatsApp
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("twitter")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-sky-50
-              hover:text-sky-500
-              transition
-            "
-          >
-            <FaTwitter size={25} />
-
-            <span className="text-[11px]">
-              Twitter
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("telegram")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-400
-              transition
-            "
-          >
-            <FaTelegram size={25} />
-
-            <span className="text-[11px]">
-              Telegram
-            </span>
-          </button>
-
-        </div>
-      </div>
-    </div>
-  </div>
-)}
-
-
-{/* ============================================================= */}
-{/* SHARE TO CHAT MODAL                                           */}
-{/* ============================================================= */}
-
-{messageOpenShare && (
-  <div className="
-    fixed
-    inset-0
-    bg-black/70
-    z-[60]
-    flex
-    items-center
-    justify-center
-    p-4
-  ">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-md
-        max-h-[85vh]
-        overflow-hidden
-        shadow-2xl
-        border
-        border-gray-200/20
-        flex
-        flex-col
-      "
-    >
-
-      {/* ======================================================= */}
-      {/* HEADER                                                   */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-4
-      ">
-        <div>
-          <h2 className="font-bold text-lg">
-            Share to chat
-          </h2>
-
-          <p className="text-xs opacity-60 mt-1">
-            Select one or more chats
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMessageOpenShare(false);
-            setSelectedChats([]);
-          }}
-          className="
-            w-8
-            h-8
-            rounded-full
-            bg-gray-800
-            text-white
-            flex
-            items-center
-            justify-center
-            hover:bg-red-500
-            transition
-          "
-        >
-          <X size={17} />
-        </button>
-      </div>
-
-      {/* ======================================================= */}
-      {/* SELECTED COUNT                                          */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-3
-      ">
-        <span className="text-xs opacity-60">
-          {selectedChats.length === 0
-            ? "No chat selected"
-            : `${selectedChats.length} chat${
-                selectedChats.length > 1
-                  ? "s"
-                  : ""
-              } selected`}
-        </span>
-
-        {selectedChats.length > 0 && (
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedChats([])
-            }
-            className="
-              text-xs
-              text-red-500
-              hover:text-red-600
-            "
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* CHAT LIST                                               */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex-1
-        overflow-y-auto
-        space-y-2
-        pr-1
-        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-      ">
-        {chats.map((chat) => {
-
-          const isSelected =
-            selectedChats.includes(
-              chat.id
-            );
-
-          const chatUser =
-            chat.other_user ||
-            chat.other ||
-            chat.teacher ||
-            chat.student;
-
-          const firstName =
-            chatUser?.first_name || "";
-
-          const lastName =
-            chatUser?.last_name || "";
-
-          const fullName =
-            `${firstName} ${lastName}`
-              .trim() ||
-            chatUser?.name ||
-            chat.name ||
-            "Unknown User";
-
-          const avatar =
-            chatUser?.profile_image ||
-            chatUser?.profile_picture ||
-            chatUser?.avatar ||
-            chat.image ||
-            null;
-
-          return (
-            <button
-              type="button"
-              key={chat.id}
-              onClick={() => {
-                setSelectedChats((prev) =>
-                  prev.includes(chat.id)
-                    ? prev.filter(
-                        (id) =>
-                          id !== chat.id
-                      )
-                    : [
-                        ...prev,
-                        chat.id,
-                      ]
-                );
-              }}
-              className={`
-                w-full
-                flex
-                items-center
-                gap-3
-                p-3
-                rounded-xl
-                border
-                text-left
-                transition-all
-                duration-200
-                ${
-                  isSelected
-                    ? `
-                      bg-blue-50
-                      dark:bg-blue-900/20
-                      border-blue-500
-                      shadow-sm
-                    `
-                    : `
-                      border-gray-200/20
-                      hover:bg-gray-100/10
-                      hover:border-gray-300
-                    `
-                }
-              `}
-            >
-
-              {/* ================================================= */}
-              {/* AVATAR                                             */}
-              {/* ================================================= */}
-
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt={fullName}
-                  className="
-                    w-11
-                    h-11
-                    rounded-full
-                    object-cover
-                    flex-shrink-0
-                  "
-                />
-              ) : (
-                <div className="
-                  w-11
-                  h-11
-                  rounded-full
-                  bg-blue-500
-                  text-white
-                  flex
-                  items-center
-                  justify-center
-                  font-bold
-                  flex-shrink-0
-                ">
-                  {fullName
-                    .charAt(0)
-                    .toUpperCase()}
-                </div>
-              )}
-
-              {/* ================================================= */}
-              {/* NAME                                               */}
-              {/* ================================================= */}
-
-              <div className="flex-1 min-w-0">
-
-                <div
-                  className={`
-                    font-medium
-                    text-sm
-                    truncate
-                    ${
-                      isSelected
-                        ? "text-blue-600"
-                        : ""
-                    }
-                  `}
+        {/* LIKE */}
+        <View className="relative">
+          {showReactions && (
+            <View className="absolute bottom-10 left-0 z-30 flex-row rounded-full border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-800">
+              {reactionList.map((emoji) => (
+                <Pressable
+                  key={emoji}
+                  disabled={reactionLoading}
+                  onPress={() => toggleReaction(emoji)}
+                  className="px-1"
                 >
-                  {fullName}
-                </div>
+                  <Text className="text-2xl">
+                    {reactionLoading && myReaction === emoji
+                      ? "⏳"
+                      : emoji}
+                  </Text>
+                </Pressable>
+              ))}
 
-                <div className="text-[11px] opacity-50 mt-0.5">
-                  {chat.type === "group"
-                    ? "Group"
-                    : "Chat"}
-                </div>
-
-              </div>
-
-              {/* ================================================= */}
-              {/* SELECT ICON                                       */}
-              {/* ================================================= */}
-
-              <div
-                className={`
-                  w-7
-                  h-7
-                  rounded-full
-                  flex
-                  items-center
-                  justify-center
-                  flex-shrink-0
-                  transition-all
-                  ${
-                    isSelected
-                      ? `
-                        bg-blue-600
-                        text-white
-                      `
-                      : `
-                        border-2
-                        border-gray-300
-                        text-transparent
-                      `
-                  }
-                `}
+              <Pressable
+                onPress={() =>
+                  setShowEmojiPicker((previous) => !previous)
+                }
+                disabled={reactionLoading}
+                className="ml-1 h-8 w-8 items-center justify-center rounded-full bg-gray-200"
               >
-                <Check
-                  size={16}
-                  strokeWidth={3}
-                />
-              </div>
+                <Text className="text-xl font-bold text-gray-700">
+                  +
+                </Text>
+              </Pressable>
+            </View>
+          )}
 
-            </button>
-          );
-        })}
-
-        {/* ===================================================== */}
-        {/* EMPTY CHAT LIST                                       */}
-        {/* ===================================================== */}
-
-        {chats.length === 0 && (
-          <div className="
-            py-10
-            text-center
-            opacity-50
-          ">
-            <MessageCircle
-              size={35}
-              className="mx-auto mb-2"
+          <Pressable
+            onPress={onLikeClick}
+            onLongPress={() => setShowReactions(true)}
+            className="flex-row items-center px-2 py-1"
+          >
+            <Ionicons
+              name="thumbs-up-outline"
+              size={20}
+              color={myReaction ? "#2563EB" : "#777777"}
             />
 
-            <p className="text-sm">
-              No chats available
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* SEND                                                     */}
-      {/* ======================================================= */}
-
-      <button
-        type="button"
-        disabled={
-          sending ||
-          selectedChats.length === 0
-        }
-        onClick={async () => {
-          try {
-            setSending(true);
-
-            for (
-              const chatId of selectedChats
-            ) {
-              await shareToChat(chatId);
-            }
-
-            setSelectedChats([]);
-            setMessageOpenShare(false);
-
-          } finally {
-            setSending(false);
-          }
-        }}
-        className={`
-          mt-4
-          w-full
-          rounded-xl
-          py-3
-          flex
-          items-center
-          justify-center
-          gap-2
-          font-medium
-          transition
-          ${
-            sending ||
-            selectedChats.length === 0
-              ? `
-                bg-gray-400
-                cursor-not-allowed
-                text-white
-              `
-              : `
-                bg-blue-600
-                hover:bg-blue-700
-                text-white
-              `
-          }
-        `}
-      >
-        {sending ? (
-          <>
-            <svg
-              className="
-                animate-spin
-                h-5
-                w-5
-              "
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
+            <Text
+              className={`ml-2 text-sm font-semibold ${
+                myReaction
+                  ? "text-blue-600"
+                  : "text-gray-600 dark:text-gray-300"
+              }`}
             >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
+              Like
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* COMMENT */}
+        <Pressable
+          onPress={openPostComments}
+          className="flex-row items-center px-2 py-1"
+        >
+          <Ionicons
+            name="chatbubble-outline"
+            size={20}
+            color="#777777"
+          />
+
+          <Text className="ml-2 text-sm font-semibold text-gray-600 dark:text-gray-300">
+            Comment
+          </Text>
+        </Pressable>
+
+        {/* SHARE */}
+        <Pressable
+          onPress={() => setShares(true)}
+          className="flex-row items-center px-2 py-1"
+        >
+          <Ionicons
+            name="share-social-outline"
+            size={20}
+            color="#777777"
+          />
+
+          <Text className="ml-2 text-sm font-semibold text-gray-600 dark:text-gray-300">
+            Share
+          </Text>
+        </Pressable>
+      </View>
+
+      {/* EXTRA EMOJI PICKER */}
+      <Modal
+        visible={showEmojiPicker}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEmojiPicker(false)}
+      >
+        <Pressable
+          onPress={() => setShowEmojiPicker(false)}
+          className="flex-1 items-center justify-center bg-black/50 px-5"
+        >
+          <Pressable
+            onPress={() => {}}
+            className="w-full rounded-2xl bg-white p-4 dark:bg-gray-800"
+          >
+            <Text className="mb-3 text-center text-base font-bold text-gray-900 dark:text-white">
+              Choose a reaction
+            </Text>
+
+            <View className="flex-row flex-wrap justify-center">
+              {extraEmojis.map((emoji, index) => (
+                <Pressable
+                  key={`${emoji}-${index}`}
+                  onPress={() => {
+                    toggleReaction(emoji);
+                    setShowEmojiPicker(false);
+                  }}
+                  className="m-1 rounded-lg p-2"
+                >
+                  <Text className="text-3xl">
+                    {emoji}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* SHARE OPTIONS MODAL */}
+      <Modal
+        visible={shares}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShares(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/70 px-5">
+
+          <View className="w-full max-w-sm rounded-2xl border border-gray-200/20 bg-white p-5 dark:bg-gray-900">
+
+            <View className="mb-5 flex-row items-center justify-between">
+              <View>
+                <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                  Share
+                </Text>
+
+                <Text className="mt-1 text-xs text-gray-500">
+                  Choose how you want to share this
+                </Text>
+              </View>
+
+              <Pressable
+                onPress={() => setShares(false)}
+                className="h-9 w-9 items-center justify-center rounded-full bg-gray-800"
+              >
+                <Ionicons
+                  name="close"
+                  size={20}
+                  color="white"
+                />
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() => {
+                setShares(false);
+                setMessageOpenShare(true);
+              }}
+              className="mb-4 flex-row items-center rounded-xl border border-gray-300 p-3 dark:border-gray-700"
+            >
+              <View className="h-11 w-11 items-center justify-center rounded-full bg-blue-100">
+                <Ionicons
+                  name="chatbubbles"
+                  size={23}
+                  color="#2563EB"
+                />
+              </View>
+
+              <View className="ml-3 flex-1">
+                <Text className="font-semibold text-gray-900 dark:text-white">
+                  Chat List
+                </Text>
+
+                <Text className="mt-1 text-xs text-gray-500">
+                  Share with your chats
+                </Text>
+              </View>
+
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color="#888888"
               />
+            </Pressable>
 
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-              />
-            </svg>
+            <View className="border-t border-gray-200 pt-4 dark:border-gray-700">
+              <View className="flex-row justify-between">
 
-            Sending...
-          </>
-        ) : (
-          <>
-            <Send size={18} />
+                <Pressable
+                  onPress={() => handleShare("facebook")}
+                  className="flex-1 items-center py-2"
+                >
+                  <FontAwesome5
+                    name="facebook"
+                    size={25}
+                    color="#1877F2"
+                  />
 
-            Send
-            {selectedChats.length > 0 &&
-              ` (${selectedChats.length})`}
-          </>
-        )}
-      </button>
+                  <Text className="mt-2 text-[10px] text-gray-600 dark:text-gray-300">
+                    Facebook
+                  </Text>
+                </Pressable>
 
-      {/* ======================================================= */}
-      {/* CANCEL                                                   */}
-      {/* ======================================================= */}
+                <Pressable
+                  onPress={() => handleShare("whatsapp")}
+                  className="flex-1 items-center py-2"
+                >
+                  <FontAwesome5
+                    name="whatsapp"
+                    size={25}
+                    color="#25D366"
+                  />
 
-      <button
-        type="button"
-        onClick={() => {
+                  <Text className="mt-2 text-[10px] text-gray-600 dark:text-gray-300">
+                    WhatsApp
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => handleShare("twitter")}
+                  className="flex-1 items-center py-2"
+                >
+                  <FontAwesome5
+                    name="twitter"
+                    size={25}
+                    color="#1DA1F2"
+                  />
+
+                  <Text className="mt-2 text-[10px] text-gray-600 dark:text-gray-300">
+                    Twitter
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => handleShare("telegram")}
+                  className="flex-1 items-center py-2"
+                >
+                  <FontAwesome5
+                    name="telegram"
+                    size={25}
+                    color="#229ED9"
+                  />
+
+                  <Text className="mt-2 text-[10px] text-gray-600 dark:text-gray-300">
+                    Telegram
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* SHARE TO CHAT MODAL */}
+      <Modal
+        visible={messageOpenShare}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
           setMessageOpenShare(false);
           setSelectedChats([]);
         }}
-        disabled={sending}
-        className="
-          mt-2
-          w-full
-          rounded-xl
-          py-2.5
-          bg-gray-200
-          text-gray-700
-          hover:bg-gray-300
-          transition
-        "
       >
-        Cancel
-      </button>
+        <View className="flex-1 justify-center bg-black/70 px-4 py-8">
 
-    </div>
-  </div>
-)}
-    </div>
+          <View className="max-h-[85%] rounded-2xl bg-white p-4 dark:bg-gray-900">
 
-{/* Reaction List  */}
+            {/* HEADER */}
+            <View className="mb-4 flex-row items-center justify-between">
+              <View>
+                <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                  Share to chat
+                </Text>
 
+                <Text className="mt-1 text-xs text-gray-500">
+                  Select one or more chats
+                </Text>
+              </View>
 
-      <div className="flex justify-between border-t-2 px-4 mt-4 items-center ">
+              <Pressable
+                onPress={() => {
+                  setMessageOpenShare(false);
+                  setSelectedChats([]);
+                }}
+                className="h-9 w-9 items-center justify-center rounded-full bg-gray-800"
+              >
+                <Ionicons
+                  name="close"
+                  size={20}
+                  color="white"
+                />
+              </Pressable>
+            </View>
 
-        <div className="flex gap-1 items-center">
-       <div className=" text-xs inline-flex items-center gap-2 bg-[var(----bg-color)] text-[var(----text-color)] ">
-        {Object.keys(counts).map((emoji) => (
-          <span key={emoji} className="text-xs -mr-2">{emoji}</span>
-        ))}
-        
-        {total > 0 && (
-  <div className="text-xs flex items-center gap-1 cursor-pointer">
+            {/* SELECTED COUNT */}
+            <View className="mb-3 flex-row items-center justify-between">
+              <Text className="text-xs text-gray-500">
+                {selectedChats.length === 0
+                  ? "No chat selected"
+                  : `${selectedChats.length} chat${selectedChats.length > 1 ? "s" : ""} selected`}
+              </Text>
 
-    {/* YOU */}
-    {me && (
-      <>
-        <span
-          className="font-semibold hover:underline"
-          onClick={() => setShowUsersPopup(true)}
-        >
-          You
-        </span>
-        {total > 1 && <span>,</span>}
-      </>
-    )}
+              {selectedChats.length > 0 && (
+                <Pressable
+                  onPress={() => setSelectedChats([])}
+                >
+                  <Text className="text-xs font-semibold text-red-500">
+                    Clear
+                  </Text>
+                </Pressable>
+              )}
+            </View>
 
-    {/* FIRST OTHER USER */}
-    {firstUser && (
-      <span
-        className="font-semibold hover:underline"
-        onClick={() => setShowUsersPopup(true)}
-      >
-        {firstUser.name.slice(0, 6)}
-      </span>
-    )}
+            {/* CHAT LIST */}
+            <ScrollView
+              className="max-h-80"
+              showsVerticalScrollIndicator={false}
+            >
+              {chats.map((chat) => {
+                const isSelected = selectedChats.includes(chat.id);
 
-    {/* REMAINING USERS COUNT */}
-    {others.length > 1 && (
-      <>
-        <span> and </span>
-        <span
-          className="font-semibold hover:underline"
-          onClick={() => setShowUsersPopup(true)}
-        >
-          {others.length - 1} other{others.length - 1 > 1 ? "s" : ""}
-        </span>
-      </>
-    )}
-  </div>
-)}
+                const fullName = getChatName(chat);
+                const avatar = getChatAvatar(chat);
 
-
-      </div>  
-      </div>
-      <div className="inline-flex items-center gap-3">
-
-        <p className="inline-flex bg-[var(----bg-color)] text-[var(----text-color)]  gap-1 items-center">
-      {post.comments_count}
-         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-4 text-gray-700">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z" />
-          </svg>
-      </p>
-      <p className="inline-flex gap-1 bg-[var(----bg-color)] text-[var(----text-color)]  items-center">
-      {post.shares_count}
-           <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          className="w-5 h-5 bg-[var(----bg-color)] text-[var(----text-color)] "
-        >
-          <path d="M18 8a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 8ZM6 14a3 3 0 1 0 2.83 4H15a1 1 0 1 0 0-2H8.83A3 3 0 0 0 6 14Zm12 2a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 16Z"/>
-        </svg>
-      </p>
-
-       <p className="inline-flex gap-1 bg-[var(----bg-color)] text-[var(----text-color)]  items-center">
-      {post.reposts_count}
-           <svg
-            xmlns="http://www.w3.org/2000/svg"
-            fill="none"
-            viewBox="0 0 24 24"
-            strokeWidth="1.5"
-            stroke="currentColor"
-            className="w-5 h-5 bg-[var(----bg-color)] text-[var(----text-color)] "
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 
-              3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865
-              a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"
-            />
-          </svg>
-      </p>
-      </div>
-
-      </div>
-  <div className="flex items-center bg-[var(----bg-color)] text-[var(----text-color)]  justify-around py-3 text-sm bg-[var(----bg-color)] text-[var(----text-color)] ">
-                  <div className="flex justify-between text-white  mx-4">
-                {/* like with hover picker */}
-                <div className="relative group hover:text-blue-800  inline-block" onMouseEnter={() => setShowReactions(true)} onMouseLeave={() => setShowReactions(false)}>
-                   {showReactions && (
-                   <div
-                     className="
-                       absolute -top-14 left-0
-                       opacity-0 group-hover:opacity-100
-                       invisible group-hover:visible
-                       group-hover:translate-y-2
-                       transform transition-all duration-500
-                       bg-white shadow-lg rounded-full
-                       px-3 py-2 flex gap-2 z-20
-                     "
-                   >
-                     {reactionList.map((emoji) => (
-                       <span
-                         key={emoji}
-                         onClick={() => !reactionLoading && toggleReaction(emoji)}
-                         className={`text-2xl transition cursor-pointer ${
-                           reactionLoading
-                             ? "opacity-50 pointer-events-none"
-                             : "hover:scale-125"
-                         }`}
-                       >
-                         {reactionLoading && myReaction === emoji
-                           ? "⏳"
-                           : emoji}
-                       </span>
-                     ))}
-                 
-                     {/* Plus / More Emojis */}
-                     <div className="relative flex items-center">
-                       <button
-                         type="button"
-                         onClick={(e) => {
-                           e.stopPropagation();
-                 
-                           if (!reactionLoading) {
-                             setShowEmojiPicker((prev) => !prev);
-                           }
-                         }}
-                         disabled={reactionLoading}
-                         className={`
-                           w-8 h-8
-                           rounded-full
-                           bg-gray-100
-                           text-gray-600
-                           text-xl
-                           flex items-center justify-center
-                           transition
-                           ${
-                             reactionLoading
-                               ? "opacity-50 cursor-not-allowed"
-                               : "hover:bg-gray-200 hover:scale-110"
-                           }
-                         `}
-                       >
-                         +
-                       </button>
-                 
-                       {/* Full Emoji Picker */}
-                       {showEmojiPicker && (
-                         <div
-                           className="absolute bottom-full left-0 mb-2 z-[9999]"
-                           onClick={(e) => e.stopPropagation()}
-                         >
-                           <EmojiPicker
-                             onEmojiClick={(emojiData) => {
-                               toggleReaction(emojiData.emoji);
-                               setShowEmojiPicker(false);
-                             }}
-                           />
-                         </div>
-                       )}
-                     </div>
-                   </div>
-                 )}
-        
-                  <button onClick={onLikeClick}
-                          className={`flex items-center font-semibold ${myReaction ? 'font-bold text-blue-900 p-1 ' : ''}`}>
-                   <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
-                          <path stroke-linecap="round" stroke-linejoin="round" d="M6.633 10.25c.806 0 1.533-.446 2.031-1.08a9.041 9.041 0 0 1 2.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 0 0 .322-1.672V2.75a.75.75 0 0 1 .75-.75 2.25 2.25 0 0 1 2.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282m0 0h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 0 1-2.649 7.521c-.388.482-.987.729-1.605.729H13.48c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 0 0-1.423-.23H5.904m10.598-9.75H14.25M5.904 18.5c.083.205.173.405.27.602.197.4-.078.898-.523.898h-.908c-.889 0-1.713-.518-1.972-1.368a12 12 0 0 1-.521-3.507c0-1.553.295-3.036.831-4.398C3.387 9.953 4.167 9.5 5 9.5h1.053c.472 0 .745.556.5.96a8.958 8.958 0 0 0-1.302 4.665c0 1.194.232 2.333.654 3.375Z" />
-                        </svg>
-                        Like
-                  </button>
-                </div>
-                </div>
-                  <button className="flex items-center font-semibold " onClick={() => {
-                        setPostIdModal(post);
-
-                        setPostComments(
-                          commentsByPost[post.id] || []
-                        );
-
-                        focusCommentInput();
-                      }}>
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z" />
-                    </svg> Comment
-                  </button>
-
-                   <button onClick={() => setShares(!shares)} className="flex items-center font-semibold gap-1 mx-4">
-                    <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    className="w-5 h-5 bg-[var(----bg-color)] text-[var(----text-color)] "
+                return (
+                  <Pressable
+                    key={chat.id}
+                    onPress={() => toggleSelectedChat(chat.id)}
+                    className={`mb-2 flex-row items-center rounded-xl border p-3 ${
+                      isSelected
+                        ? "border-blue-500 bg-blue-50 dark:bg-blue-900/30"
+                        : "border-gray-200 dark:border-gray-700"
+                    }`}
                   >
-                    <path d="M18 8a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 8ZM6 14a3 3 0 1 0 2.83 4H15a1 1 0 1 0 0-2H8.83A3 3 0 0 0 6 14Zm12 2a3 3 0 1 0-2.83-4H9a1 1 0 0 0 0 2h6.17A3 3 0 0 0 18 16Z"/>
-                  </svg>
-                    Share
-                  </button>
-                </div>
-                    {showDeleteModal && (
-                      <div className="fixed inset-0 bg-black/50 flex z-50 items-center justify-center">
-                        <div className="bg-gray-800 text-[var(----text-color)]  p-4 rounded w-72 text-center">
-                          <p>Are you sure you want to delete this post?</p>
-
-                          <div className="flex justify-end gap-2 mt-3">
-                            <button className="text-white bg-gray-800 p-2 rounded text-sm" onClick={() => setShowDeleteModal(false)}>Cancel</button>
-                            <button
-                              onClick={() => handleDelete(selectedPost.id)}
-                              disabled={loadingProfile}
-                              className="bg-red-500 text-white px-3 py-1 rounded"
-                            >
-                              {loadingProfile ? <p className="flex items-center gap-2">
-                            <span className="animate-spin h-6 w-6 border-2 mx-auto border-white border-t-transparent rounded-full"></span>
-                          </p>
-                        : "Delete"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+                    {avatar ? (
+                      <Image
+                        source={{ uri: avatar }}
+                        className="h-11 w-11 rounded-full"
+                      />
+                    ) : (
+                      <View className="h-11 w-11 items-center justify-center rounded-full bg-blue-600">
+                        <Text className="text-lg font-bold text-white">
+                          {fullName.charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
                     )}
 
-                    {showEditModal && (
-                      <div className="fixed inset-0 bg-black/50 flex z-50 items-center justify-center">
-                        <div className=" text-white bg-gray-800  p-4 rounded-lg w-80 sm:w-96">
-                          <h3 className="font-semibold my-4 text-center">Edit Post</h3>
+                    <View className="ml-3 flex-1">
+                      <Text
+                        numberOfLines={1}
+                        className={`text-sm font-semibold ${
+                          isSelected
+                            ? "text-blue-600"
+                            : "text-gray-900 dark:text-white"
+                        }`}
+                      >
+                        {fullName}
+                      </Text>
 
-                          <textarea
-                            className="w-full border text-sm text-black p-2 h-40 rounded-lg 
-                             scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-                            value={editContent}
-                            onChange={(e) => setEditContent(e.target.value)}
-                          />
+                      <Text className="mt-1 text-xs text-gray-500">
+                        {chat.type === "group" ? "Group" : "Chat"}
+                      </Text>
+                    </View>
 
-                          <div className="flex justify-end gap-2 mt-3">
-                            <button className="text-white bg-gray-800 p-2 rounded text-sm" onClick={() => setShowEditModal(false)}>Cancel</button>
-                            <button
-                              onClick={handleEdit}
-                              disabled={loadingProfile}
-                              className="bg-blue-500 text-white px-3 py-1 rounded"
-                            >
-                              {loadingProfile ? <p className="flex items-center gap-2">
-                          <span className="animate-spin h-6 w-6 border-2 mx-auto border-white border-t-transparent rounded-full"></span>
-                        </p> : "Save"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                    <View
+                      className={`h-7 w-7 items-center justify-center rounded-full ${
+                        isSelected
+                          ? "bg-blue-600"
+                          : "border-2 border-gray-300"
+                      }`}
+                    >
+                      {isSelected && (
+                        <Ionicons
+                          name="checkmark"
+                          size={17}
+                          color="white"
+                        />
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
 
-
-                    {showUsersPopup && (
-  <div 
-    className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center"
-    onClick={() => setShowUsersPopup(false)}
-  >
-    <div className="space-y-2 max-h-96 relative overflow-y-auto bg-[var(----bg-color)] text-[var(----text-color)]  p-4 w-80 sm:w-96 mx-autoz-50 rounded-lg pr-2 scrollbar scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-      <h1 className="text-xl font-bold bg-[var(----bg-color)] text-[var(----text-color)]  py-3">User Likes</h1>
-  <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" 
-  onClick={() =>setShowUsersPopup(false)}class="size-6 absolute right-4 top-2">
-  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-</svg>
-
-  {allUsers.map((user) => (
-    <Link
-      key={user.id}
-      to={`/profile/${user.id}`}   // 👈 profile route
-      className="flex items-center gap-2 text-sm hover:bg-gray-100 p-2 rounded transition"
-      onClick={() => setShowUsersPopup(false)} // close popup on click
-    >
-      <div
-        className={`w-8 h-8 rounded-full ${getColor(user.id)} flex items-center justify-center text-xl font-semibold text-white`}
-      >
-        {user.id === currentUser?.id
-          ? "Y"
-          : user.name?.charAt(0).toUpperCase()}
-      </div>
-
-      <span className="font-medium">
-        {user.id === currentUser?.id ? "You" : user.name}
-      </span>
-    </Link>
-  ))}
-</div>
-  </div>
-)}      
-
-                {postIdModal && (
-                  <PostFeedIdModalProfile
-                    total={total} others={others} setShowUsersPopup={setShowUsersPopup} me={me} 
-                    image={image} setImage={setImage} video={video} setVideo={setVideo} postComments={postComments} loading={loading} setLoading={setLoading}
-                    showUsersPopup={showUsersPopup} currentUser={currentUser} usersPreview={usersPreview}
-                    user={user} counts={counts} setShowReactions={setShowReactions} 
-                    reactionLoading={reactionLoading}  setPostComments={setPostComments} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                    showReactions={showReactions} reactionList={reactionList} commentInputRef={commentInputRef}
-                    toggleReaction={toggleReaction} onLikeClick={onLikeClick} focusCommentInput={focusCommentInput}
-                    myReaction={myReaction} postId={post.id} post={postIdModal} firstUser={firstUser} 
-                    onClose={() => setPostIdModal(null)} getColor={getColor} allUsers={allUsers} 
-                    newComment={newComment} setNewComment={setNewComment}
-                    showEmoji={showEmoji} setShowEmoji={setShowEmoji}
-                    emojiList={emojiList} setEmojiList={setEmojiList} chats={chats}
-                    setPostIdModal={setPostIdModal} 
-                    postIdModal={postIdModal} setShowEmojiPicker={setShowEmojiPicker} 
-                    showEmojiPicker={showEmojiPicker}
+              {chats.length === 0 && (
+                <View className="items-center py-10">
+                  <Ionicons
+                    name="chatbubbles-outline"
+                    size={35}
+                    color="#999999"
                   />
-                )}
 
-                {notify.message && (
-          <Notification
-            message={notify.message}
-            type={notify.type} // "success" = green, "error" = red
-            onClose={() => setNotify({ message: "", type: "" })}
-          />
-        )}
-    </div>
+                  <Text className="mt-2 text-sm text-gray-500">
+                    No chats available
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
+
+            {/* SEND */}
+            <Pressable
+              disabled={
+                sending || selectedChats.length === 0
+              }
+              onPress={sendToSelectedChats}
+              className={`mt-4 flex-row items-center justify-center rounded-xl py-3 ${
+                sending || selectedChats.length === 0
+                  ? "bg-gray-400"
+                  : "bg-blue-600"
+              }`}
+            >
+              {sending ? (
+                <ActivityIndicator color="white" />
+              ) : (
+                <>
+                  <Ionicons
+                    name="send"
+                    size={17}
+                    color="white"
+                  />
+
+                  <Text className="ml-2 font-semibold text-white">
+                    Send
+                    {selectedChats.length > 0
+                      ? ` (${selectedChats.length})`
+                      : ""}
+                  </Text>
+                </>
+              )}
+            </Pressable>
+
+            <Pressable
+              disabled={sending}
+              onPress={() => {
+                setMessageOpenShare(false);
+                setSelectedChats([]);
+              }}
+              className="mt-2 items-center rounded-xl bg-gray-200 py-3 dark:bg-gray-700"
+            >
+              <Text className="font-semibold text-gray-700 dark:text-white">
+                Cancel
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* DELETE POST MODAL */}
+      <Modal
+        visible={!!showDeleteModal && selectedPost?.id === post.id}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDeleteModal(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/60 px-6">
+          <View className="w-full rounded-2xl bg-gray-800 p-5">
+
+            <Text className="text-center text-base font-semibold text-white">
+              Are you sure you want to delete this post?
+            </Text>
+
+            <View className="mt-5 flex-row justify-end gap-3">
+              <Pressable
+                onPress={() => setShowDeleteModal(false)}
+                className="rounded-lg bg-gray-600 px-4 py-2"
+              >
+                <Text className="font-semibold text-white">
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={loadingProfile}
+                onPress={() => handleDelete(selectedPost?.id)}
+                className="min-w-20 items-center rounded-lg bg-red-500 px-4 py-2"
+              >
+                {loadingProfile ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text className="font-semibold text-white">
+                    Delete
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* EDIT POST MODAL */}
+      <Modal
+        visible={!!showEditModal && selectedPost?.id === post.id}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEditModal(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/60 px-5">
+          <View className="w-full rounded-2xl bg-gray-800 p-5">
+
+            <Text className="mb-4 text-center text-lg font-bold text-white">
+              Edit Post
+            </Text>
+
+            <TextInput
+              multiline
+              value={editContent || ""}
+              onChangeText={setEditContent}
+              textAlignVertical="top"
+              placeholder="Write something..."
+              placeholderTextColor="#999999"
+              className="min-h-40 rounded-xl border border-gray-500 bg-white p-3 text-sm text-black"
+            />
+
+            <View className="mt-4 flex-row justify-end gap-3">
+              <Pressable
+                onPress={() => setShowEditModal(false)}
+                className="rounded-lg bg-gray-600 px-4 py-2"
+              >
+                <Text className="font-semibold text-white">
+                  Cancel
+                </Text>
+              </Pressable>
+
+              <Pressable
+                disabled={loadingProfile}
+                onPress={handleEdit}
+                className="min-w-20 items-center rounded-lg bg-blue-600 px-4 py-2"
+              >
+                {loadingProfile ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <Text className="font-semibold text-white">
+                    Save
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* USERS WHO REACTED MODAL */}
+      <Modal
+        visible={showUsersPopup}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowUsersPopup(false)}
+      >
+        <Pressable
+          onPress={() => setShowUsersPopup(false)}
+          className="flex-1 items-center justify-center bg-black/60 px-5"
+        >
+          <Pressable
+            onPress={() => {}}
+            className="max-h-[75%] w-full rounded-2xl bg-white p-4 dark:bg-gray-900"
+          >
+            <View className="mb-4 flex-row items-center justify-between">
+              <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                User Likes
+              </Text>
+
+              <Pressable
+                onPress={() => setShowUsersPopup(false)}
+              >
+                <Ionicons
+                  name="close"
+                  size={24}
+                  color="#888888"
+                />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {allUsers.map((item) => {
+                const isMe = item.id === currentUser?.id;
+
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => navigateToProfile(item.id)}
+                    className="mb-2 flex-row items-center rounded-lg p-2"
+                  >
+                    <View
+                      className="h-9 w-9 items-center justify-center rounded-full"
+                      style={{
+                        backgroundColor: getColor(item.id),
+                      }}
+                    >
+                      <Text className="text-base font-bold text-white">
+                        {isMe
+                          ? "Y"
+                          : item.name?.charAt(0)?.toUpperCase()}
+                      </Text>
+                    </View>
+
+                    <Text className="ml-3 text-sm font-medium text-gray-900 dark:text-white">
+                      {isMe ? "You" : item.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              {allUsers.length === 0 && (
+                <Text className="py-5 text-center text-sm text-gray-500">
+                  No reactions yet
+                </Text>
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* FULL POST / COMMENTS MODAL */}
+      {postIdModal && (
+        <PostFeedIdModalProfile
+          total={total}
+          others={others}
+          setShowUsersPopup={setShowUsersPopup}
+          me={me}
+          image={image}
+          setImage={setImage}
+          video={video}
+          setVideo={setVideo}
+          postComments={postComments}
+          loading={loading}
+          setLoading={setLoading}
+          showUsersPopup={showUsersPopup}
+          currentUser={currentUser}
+          usersPreview={usersPreview}
+          user={user}
+          counts={counts}
+          setShowReactions={setShowReactions}
+          reactionLoading={reactionLoading}
+          setPostComments={setPostComments}
+          commentsByPost={commentsByPost}
+          setCommentsByPost={setCommentsByPost}
+          showReactions={showReactions}
+          reactionList={reactionList}
+          commentInputRef={commentInputRef}
+          toggleReaction={toggleReaction}
+          onLikeClick={onLikeClick}
+          focusCommentInput={focusCommentInput}
+          myReaction={myReaction}
+          postId={post.id}
+          post={postIdModal}
+          firstUser={firstUser}
+          onClose={() => setPostIdModal(null)}
+          getColor={getColor}
+          allUsers={allUsers}
+          newComment={newComment}
+          setNewComment={setNewComment}
+          showEmoji={showEmoji}
+          setShowEmoji={setShowEmoji}
+          emojiList={emojiList}
+          setEmojiList={setEmojiList}
+          chats={chats}
+          setPostIdModal={setPostIdModal}
+          postIdModal={postIdModal}
+          setShowEmojiPicker={setShowEmojiPicker}
+          showEmojiPicker={showEmojiPicker}
+        />
+      )}
+    </View>
   );
 }

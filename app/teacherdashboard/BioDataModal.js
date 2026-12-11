@@ -1,19 +1,30 @@
-import { useEffect, useState } from "react";
-import api from "../Api/axios";
+
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Modal,
+  View,
+  Text,
+  TextInput,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
 
 import {
-  Loader2,
   X,
   Trash2,
   User,
   GraduationCap,
   BriefcaseBusiness,
-} from "lucide-react";
+  Plus,
+} from "lucide-react-native";
 
-import { toast } from "react-hot-toast";
+import api from "../Api/axios";
 
 export default function BiodataModal({ onClose, userId }) {
-
   const [fetching, setFetching] = useState(true);
   const [saving, setSaving] = useState(false);
   const [bio, setBio] = useState(null);
@@ -27,9 +38,7 @@ export default function BiodataModal({ onClose, userId }) {
     },
   ]);
 
-  // =========================
-  // EDUCATION INPUT + LIST
-  // =========================
+  // EDUCATION
   const [education, setEducation] = useState({
     school: "",
     course: "",
@@ -38,9 +47,7 @@ export default function BiodataModal({ onClose, userId }) {
 
   const [educationList, setEducationList] = useState([]);
 
-  // =========================
-  // CAREER INPUT + LIST
-  // =========================
+  // CAREER
   const [career, setCareer] = useState({
     company: "",
     role: "",
@@ -49,27 +56,37 @@ export default function BiodataModal({ onClose, userId }) {
 
   const [careerList, setCareerList] = useState([]);
 
-  // =========================
-  // FETCH DATA
-  // =========================
-  const fetchBio = async () => {
-
+  // FETCH BIODATA
+  const fetchBio = useCallback(async () => {
     try {
-
       setFetching(true);
 
       const url = userId
         ? `/api/biodata/${userId}`
-        : `/api/biodata/me`;
+        : "/api/biodata/me";
 
       const res = await api.get(url);
-
       const data = res.data;
 
       setBio(data || null);
 
       if (!userId && data) {
+        setBiodataList(
+          data.biodata?.length
+            ? data.biodata
+            : [
+                {
+                  marital_status: data.marital_status || "",
+                  address: data.address || "",
+                  state: data.state || "",
+                  bio: data.bio || "",
+                },
+              ]
+        );
 
+        setEducationList(data.educations || []);
+        setCareerList(data.careers || []);
+      } else if (userId && data) {
         setBiodataList(
           data.biodata?.length
             ? data.biodata
@@ -86,263 +103,433 @@ export default function BiodataModal({ onClose, userId }) {
         setEducationList(data.educations || []);
         setCareerList(data.careers || []);
       }
-
     } catch (err) {
-      console.log(err);
-      toast.error("Failed to load biodata");
+      console.log("Biodata fetch error:", err);
+      Alert.alert("Error", "Failed to load biodata.");
     } finally {
       setFetching(false);
     }
-  };
+  }, [userId]);
 
   useEffect(() => {
     fetchBio();
-  }, [userId]);
+  }, [fetchBio]);
 
-
+  // UPDATE BIODATA
   const updateBiodata = (index, field, value) => {
-    const updated = [...biodataList];
-    updated[index][field] = value;
-    setBiodataList(updated);
+    setBiodataList((prev) =>
+      prev.map((item, i) =>
+        i === index ? { ...item, [field]: value } : item
+      )
+    );
   };
 
+  // ADD EDUCATION
+  const addEducation = () => {
+    if (
+      !education.school.trim() &&
+      !education.course.trim() &&
+      !education.year.trim()
+    ) {
+      Alert.alert("Missing information", "Enter education details first.");
+      return;
+    }
 
-  const saveBio = async () => {
+    setEducationList((prev) => [
+      ...prev,
+      { ...education, id: `new-education-${Date.now()}` },
+    ]);
 
-  try {
-
-    setSaving(true);
-
-    await api.post("/api/biodata", {
-      biodata: biodataList,
-      education: educationList,
-      career: careerList,
+    setEducation({
+      school: "",
+      course: "",
+      year: "",
     });
+  };
 
-    toast.success(
-      bio
-        ? "Biodata updated"
-        : "Biodata saved"
+  // REMOVE EDUCATION
+  const removeEducation = (index) => {
+    setEducationList((prev) =>
+      prev.filter((_, i) => i !== index)
     );
+  };
 
-    await fetchBio();
+  // ADD CAREER
+  const addCareer = () => {
+    if (
+      !career.company.trim() &&
+      !career.role.trim() &&
+      !career.duration.trim()
+    ) {
+      Alert.alert("Missing information", "Enter career details first.");
+      return;
+    }
 
-    // CLOSE MODAL
-    onClose();
+    setCareerList((prev) => [
+      ...prev,
+      { ...career, id: `new-career-${Date.now()}` },
+    ]);
 
-  } catch (err) {
+    setCareer({
+      company: "",
+      role: "",
+      duration: "",
+    });
+  };
 
-    console.log(err);
+  // REMOVE CAREER
+  const removeCareer = (index) => {
+    setCareerList((prev) =>
+      prev.filter((_, i) => i !== index)
+    );
+  };
 
-    toast.error("Save failed");
+  // SAVE BIODATA
+  const saveBio = async () => {
+    try {
+      setSaving(true);
 
-  } finally {
+      await api.post("/api/biodata", {
+        biodata: biodataList,
+        education: educationList,
+        career: careerList,
+      });
 
-    setSaving(false);
-  }
-};
+      Alert.alert(
+        "Success",
+        bio ? "Biodata updated successfully." : "Biodata saved successfully.",
+        [
+          {
+            text: "OK",
+            onPress: async () => {
+              await fetchBio();
+              onClose?.();
+            },
+          },
+        ]
+      );
+    } catch (err) {
+      console.log("Biodata save error:", err);
+
+      Alert.alert("Error", "Save failed. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-md flex items-center justify-center p-4">
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <KeyboardAvoidingView
+        className="flex-1 bg-black/60 justify-center"
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <View className="flex-1 justify-center px-3 py-6">
+          <View className="flex-1 bg-[var(--bg-color)] border border-white/20 rounded-3xl overflow-hidden">
+            
+            {/* HEADER */}
+            <View className="flex-row items-center justify-between px-5 py-4 border-b border-white/10">
+              <Text className="text-xl font-bold text-[var(--text-color)]">
+                {userId ? "Edit Biodata" : "User Biodata"}
+              </Text>
 
-      <div className="w-full max-w-3xl max-h-[92vh] overflow-y-auto scrollbar-thin bg-[var(--bg-color)] border border-white/20 backdrop-blur-2xl rounded-3xl text-[var(--text-color)] p-6 relative">
+              <Pressable
+                onPress={onClose}
+                className="p-2 rounded-full bg-white/10"
+                hitSlop={8}
+              >
+                <X size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
 
-        {/* CLOSE */}
-        <button onClick={onClose} className="absolute top-4 right-4">
-          <X />
-        </button>
+            {fetching ? (
+              <View className="flex-1 items-center justify-center">
+                <ActivityIndicator size="large" color="#8B5CF6" />
+                <Text className="text-[var(--text-color)] mt-3 opacity-70">
+                  Loading biodata...
+                </Text>
+              </View>
+            ) : (
+              <ScrollView
+                className="flex-1"
+                contentContainerStyle={{
+                  padding: 18,
+                  paddingBottom: 35,
+                }}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {/* BIODATA */}
+                <View className="mb-7">
+                  <View className="flex-row items-center gap-2 mb-4">
+                    <User size={22} color="#60A5FA" />
+                    <Text className="text-lg font-bold text-[var(--text-color)]">
+                      Biodata
+                    </Text>
+                  </View>
 
-        <h2 className="text-2xl font-bold mb-6">
-          {userId ? "Edit Biodata" : " User Biodata"}
-        </h2>
+                  {biodataList.map((item, index) => (
+                    <View
+                      key={index}
+                      className="bg-white/5 border border-white/10 p-4 rounded-2xl mb-3"
+                    >
+                      <TextInput
+                        placeholder="State"
+                        placeholderTextColor="#999999"
+                        value={item.state || ""}
+                        onChangeText={(value) =>
+                          updateBiodata(index, "state", value)
+                        }
+                        className="w-full p-3 mb-3 bg-white text-black rounded-xl"
+                      />
 
-        {fetching ? (
-          <div className="flex justify-center py-20">
-            <Loader2 className="animate-spin" />
-          </div>
-        ) : (
-          <>
+                      <TextInput
+                        placeholder="Address"
+                        placeholderTextColor="#999999"
+                        value={item.address || ""}
+                        onChangeText={(value) =>
+                          updateBiodata(index, "address", value)
+                        }
+                        multiline
+                        className="w-full p-3 mb-3 bg-white text-black rounded-xl min-h-14"
+                      />
 
-            {/* ================= BIODATA ================= */}
-            <div className="space-y-4">
+                      <TextInput
+                        placeholder="Marital Status"
+                        placeholderTextColor="#999999"
+                        value={item.marital_status || ""}
+                        onChangeText={(value) =>
+                          updateBiodata(index, "marital_status", value)
+                        }
+                        className="w-full p-3 mb-3 bg-white text-black rounded-xl"
+                      />
 
-              <div className="flex items-center gap-2">
-                <User />
-                <h3 className="font-bold text-lg">Biodata</h3>
-              </div>
+                      <TextInput
+                        placeholder="Bio"
+                        placeholderTextColor="#999999"
+                        value={item.bio || ""}
+                        onChangeText={(value) =>
+                          updateBiodata(index, "bio", value)
+                        }
+                        multiline
+                        textAlignVertical="top"
+                        className="w-full p-3 bg-white text-black rounded-xl min-h-28"
+                      />
+                    </View>
+                  ))}
+                </View>
 
-              {biodataList.map((item, index) => (
-                <div key={index} className="p-4 rounded-2xl">
+                {/* EDUCATION */}
+                <View className="mb-7">
+                  <View className="flex-row items-center gap-2 mb-4">
+                    <GraduationCap size={23} color="#60A5FA" />
 
-                  <input
-                    placeholder="State"
-                    className="w-full p-3 mb-2 bg-white text-black rounded-xl"
-                    value={item.state}
-                    onChange={(e) =>
-                      updateBiodata(index, "state", e.target.value)
-                    }
-                  />
+                    <Text className="text-lg font-bold text-[var(--text-color)]">
+                      Education
+                    </Text>
+                  </View>
 
-                  <input
-                    placeholder="Address"
-                    className="w-full p-3 mb-2 bg-white text-black rounded-xl"
-                    value={item.address}
-                    onChange={(e) =>
-                      updateBiodata(index, "address", e.target.value)
-                    }
-                  />
+                  <View className="bg-white p-4 rounded-2xl">
+                    <TextInput
+                      placeholder="School"
+                      placeholderTextColor="#888888"
+                      value={education.school}
+                      onChangeText={(value) =>
+                        setEducation((prev) => ({
+                          ...prev,
+                          school: value,
+                        }))
+                      }
+                      className="w-full p-3 mb-3 rounded-xl bg-gray-100 text-black"
+                    />
 
-                  <input
-                    placeholder="Marital Status"
-                    className="w-full p-3 mb-2 bg-white text-black rounded-xl"
-                    value={item.marital_status}
-                    onChange={(e) =>
-                      updateBiodata(index, "marital_status", e.target.value)
-                    }
-                  />
+                    <TextInput
+                      placeholder="Course"
+                      placeholderTextColor="#888888"
+                      value={education.course}
+                      onChangeText={(value) =>
+                        setEducation((prev) => ({
+                          ...prev,
+                          course: value,
+                        }))
+                      }
+                      className="w-full p-3 mb-3 rounded-xl bg-gray-100 text-black"
+                    />
 
-                  <textarea
-                    placeholder="Bio"
-                    className="w-full p-3 bg-white text-black rounded-xl
-                     scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent"
-                    rows={4}
-                    value={item.bio}
-                    onChange={(e) =>
-                      updateBiodata(index, "bio", e.target.value)
-                    }
-                  />
+                    <TextInput
+                      placeholder="Year"
+                      placeholderTextColor="#888888"
+                      value={education.year}
+                      onChangeText={(value) =>
+                        setEducation((prev) => ({
+                          ...prev,
+                          year: value,
+                        }))
+                      }
+                      keyboardType="numeric"
+                      className="w-full p-3 rounded-xl bg-gray-100 text-black"
+                    />
 
-                  
-                </div>
-              ))}
-            </div>
+                    <Pressable
+                      onPress={addEducation}
+                      className="flex-row items-center justify-center gap-2 bg-blue-600 p-3 rounded-xl mt-3"
+                    >
+                      <Plus size={19} color="#FFFFFF" />
+                      <Text className="text-white font-semibold">
+                        Add Education
+                      </Text>
+                    </Pressable>
+                  </View>
 
-            {/* ================= EDUCATION ================= */}
-            <div className="mt-6">
+                  {educationList.map((item, index) => (
+                    <View
+                      key={item.id || index}
+                      className="bg-white text-black p-4 rounded-xl mt-3 flex-row items-center justify-between"
+                    >
+                      <View className="flex-1">
+                        <Text className="font-semibold text-black">
+                          {item.school}
+                        </Text>
 
-              <div className="flex items-center gap-2 mb-3">
-                <GraduationCap />
-                <h3 className="font-bold">Education</h3>
-              </div>
+                        <Text className="text-sm text-gray-600 mt-1">
+                          {item.course}
+                        </Text>
 
-              {/* INPUTS */}
-              <div className="bg-white text-black p-4 rounded-xl space-y-2">
+                        {!!item.year && (
+                          <Text className="text-xs text-gray-500 mt-1">
+                            {item.year}
+                          </Text>
+                        )}
+                      </View>
 
-                <input
-                  placeholder="School"
-                  className="w-full p-3 rounded-xl"
-                  value={education.school}
-                  onChange={(e) =>
-                    setEducation({ ...education, school: e.target.value })
-                  }
-                />
+                      <Pressable
+                        onPress={() => removeEducation(index)}
+                        className="p-2"
+                      >
+                        <Trash2 size={19} color="#EF4444" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
 
-                <input
-                  placeholder="Course"
-                  className="w-full p-3 rounded-xl"
-                  value={education.course}
-                  onChange={(e) =>
-                    setEducation({ ...education, course: e.target.value })
-                  }
-                />
+                {/* CAREER */}
+                <View className="mb-7">
+                  <View className="flex-row items-center gap-2 mb-4">
+                    <BriefcaseBusiness size={22} color="#60A5FA" />
 
-                <input
-                  placeholder="Year"
-                  className="w-full p-3 rounded-xl"
-                  value={education.year}
-                  onChange={(e) =>
-                    setEducation({ ...education, year: e.target.value })
-                  }
-                />
+                    <Text className="text-lg font-bold text-[var(--text-color)]">
+                      Career
+                    </Text>
+                  </View>
 
-              </div>
+                  <View className="bg-white p-4 rounded-2xl">
+                    <TextInput
+                      placeholder="Company"
+                      placeholderTextColor="#888888"
+                      value={career.company}
+                      onChangeText={(value) =>
+                        setCareer((prev) => ({
+                          ...prev,
+                          company: value,
+                        }))
+                      }
+                      className="w-full p-3 mb-3 rounded-xl bg-gray-100 text-black"
+                    />
 
-              {/* LIST */}
-              {educationList.map((e, index) => (
-                <div
-                  key={index}
-                  className="bg-white text-black p-3 rounded-xl mt-2 flex justify-between"
+                    <TextInput
+                      placeholder="Role"
+                      placeholderTextColor="#888888"
+                      value={career.role}
+                      onChangeText={(value) =>
+                        setCareer((prev) => ({
+                          ...prev,
+                          role: value,
+                        }))
+                      }
+                      className="w-full p-3 mb-3 rounded-xl bg-gray-100 text-black"
+                    />
+
+                    <TextInput
+                      placeholder="Duration"
+                      placeholderTextColor="#888888"
+                      value={career.duration}
+                      onChangeText={(value) =>
+                        setCareer((prev) => ({
+                          ...prev,
+                          duration: value,
+                        }))
+                      }
+                      className="w-full p-3 rounded-xl bg-gray-100 text-black"
+                    />
+
+                    <Pressable
+                      onPress={addCareer}
+                      className="flex-row items-center justify-center gap-2 bg-blue-600 p-3 rounded-xl mt-3"
+                    >
+                      <Plus size={19} color="#FFFFFF" />
+                      <Text className="text-white font-semibold">
+                        Add Career
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  {careerList.map((item, index) => (
+                    <View
+                      key={item.id || index}
+                      className="bg-white p-4 rounded-xl mt-3 flex-row items-center justify-between"
+                    >
+                      <View className="flex-1">
+                        <Text className="font-semibold text-black">
+                          {item.company}
+                        </Text>
+
+                        <Text className="text-sm text-gray-600 mt-1">
+                          {item.role}
+                        </Text>
+
+                        {!!item.duration && (
+                          <Text className="text-xs text-gray-500 mt-1">
+                            {item.duration}
+                          </Text>
+                        )}
+                      </View>
+
+                      <Pressable
+                        onPress={() => removeCareer(index)}
+                        className="p-2"
+                      >
+                        <Trash2 size={19} color="#EF4444" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+
+                {/* SAVE */}
+                <Pressable
+                  onPress={saveBio}
+                  disabled={saving}
+                  className={`w-full mt-2 p-4 rounded-2xl flex-row justify-center items-center gap-2 ${
+                    saving ? "bg-purple-400" : "bg-purple-600"
+                  }`}
                 >
-                  <div>
-                    <p className="font-semibold">{e.school}</p>
-                    <p className="text-sm opacity-70">{e.course}</p>
-                  </div>
-                </div>
-              ))}
-
-            </div>
-
-            {/* ================= CAREER ================= */}
-            <div className="mt-6">
-
-              <div className="flex items-center gap-2 mb-3">
-                <BriefcaseBusiness />
-                <h3 className="font-bold">Career</h3>
-              </div>
-
-              {/* INPUTS */}
-              <div className="bg-white text-black p-4 rounded-xl space-y-2">
-
-                <input
-                  placeholder="Company"
-                  className="w-full p-3 rounded-xl"
-                  value={career.company}
-                  onChange={(e) =>
-                    setCareer({ ...career, company: e.target.value })
-                  }
-                />
-
-                <input
-                  placeholder="Role"
-                  className="w-full p-3 rounded-xl"
-                  value={career.role}
-                  onChange={(e) =>
-                    setCareer({ ...career, role: e.target.value })
-                  }
-                />
-
-                <input
-                  placeholder="Duration"
-                  className="w-full p-3 rounded-xl"
-                  value={career.duration}
-                  onChange={(e) =>
-                    setCareer({ ...career, duration: e.target.value })
-                  }
-                />
-
-              </div>
-
-              {/* LIST */}
-              {careerList.map((c, index) => (
-                <div
-                  key={index}
-                  className="bg-white text-black p-3 rounded-xl mt-2 flex justify-between"
-                >
-                  <div>
-                    <p className="font-semibold">{c.company}</p>
-                    <p className="text-sm opacity-70">{c.role}</p>
-                  </div>
-                </div>
-              ))}
-
-            </div>
-
-            {/* SAVE */}
-            <button
-              onClick={saveBio}
-              disabled={saving}
-              className="w-full mt-8 bg-gradient-to-r from-purple-600 to-blue-600 p-4 rounded-2xl flex justify-center items-center gap-2"
-            >
-              {saving ? (
-                <Loader2 className="animate-spin" />
-              ) : (
-                "Save Biodata"
-              )}
-            </button>
-
-          </>
-        )}
-      </div>
-    </div>
+                  {saving ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text className="text-white font-bold text-base">
+                      Save Biodata
+                    </Text>
+                  )}
+                </Pressable>
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }

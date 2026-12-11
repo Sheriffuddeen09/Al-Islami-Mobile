@@ -1,282 +1,431 @@
 
-import { useState } from "react";
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+import {
+  MessageCircle,
+  RefreshCw,
+  Trash2,
+  CalendarDays,
+  User,
+  GraduationCap,
+  Clock,
+} from "lucide-react-native";
+
 import api from "../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 
 export default function StudentRequest({
-    setMessages,
-    setActiveChat,
-    togglePopup,
-    fetchMyRequests,
-    myRequests = [],
-    loading = false,
+  setMessages,
+  setActiveChat,
+  togglePopup,
+  fetchMyRequests,
+  myRequests = [],
+  loading = false,
 }) {
-    const [actionLoading, setActionLoading] = useState({});
-    const [deleteLoading, setDeleteLoading] = useState(false);
-    const [loadingMessageId, setLoadingMessageId] = useState(null);
+  const [actionLoading, setActionLoading] = useState({});
+  const [deleteLoading, setDeleteLoading] = useState({});
+  const [loadingMessageId, setLoadingMessageId] = useState(null);
 
-    // Always ensure requests is an array
-    const requests = Array.isArray(myRequests) ? myRequests : [];
+  const requests = Array.isArray(myRequests) ? myRequests : [];
 
-    const clearStudentRequest = async (id) => {
-        if (deleteLoading) return;
+  // Remove request history
+  const clearStudentRequest = async (id) => {
+    if (deleteLoading[id]) return;
 
-        setDeleteLoading(true);
+    setDeleteLoading((prev) => ({
+      ...prev,
+      [id]: true,
+    }));
 
-        try {
-            await api.delete(`/api/live-class/request/${id}/clear-student`);
+    try {
+      await api.delete(
+        `/api/live-class/request/${id}/clear-student`
+      );
 
-            await fetchMyRequests?.();
+      await fetchMyRequests?.();
 
-            toast.success("History request removed successfully");
-        } catch (err) {
-            console.error("Failed to remove request:", err);
-            toast.error("Failed to remove request");
-        } finally {
-            setDeleteLoading(false);
-        }
-    };
+      Alert.alert(
+        "Success",
+        "History request removed successfully."
+      );
+    } catch (error) {
+      console.error("Failed to remove request:", error);
 
-    const handleResend = async (requestId, teacherId) => {
-        setActionLoading(prev => ({ ...prev, [requestId]: true }));
+      Alert.alert(
+        "Error",
+        "Failed to remove request."
+      );
+    } finally {
+      setDeleteLoading((prev) => ({
+        ...prev,
+        [id]: false,
+      }));
+    }
+  };
 
-        try {
-            await api.post("/api/live-class/request", {
-                teacher_id: teacherId,
-            });
+  // Resend declined request
+  const handleResend = async (requestId, teacherId) => {
+    if (actionLoading[requestId]) return;
 
-            await fetchMyRequests?.();
+    setActionLoading((prev) => ({
+      ...prev,
+      [requestId]: true,
+    }));
 
-            toast.success("Request resent successfully!");
-        } catch (err) {
-            console.error(err);
-            toast.error(
-                err.response?.data?.message || "Failed to resend request"
-            );
-        } finally {
-            setActionLoading(prev => ({ ...prev, [requestId]: false }));
-        }
-    };
+    try {
+      await api.post("/api/live-class/request", {
+        teacher_id: teacherId,
+      });
 
-    const showRemoveColumn = requests.some(req =>
-        ["accepted", "declined"].includes(req.status)
-    );
+      await fetchMyRequests?.();
 
-    if (loading) {
-        return (
-            <div className="lg:ml-64 grid grid-cols-1 gap-2 p-6">
-                {[...Array(4)].map((_, i) => (
-                    <div
-                        key={i}
-                        className="bg-white rounded-2xl border p-5 animate-pulse"
-                    >
-                        <div className="flex flex-col flex-1 gap-1">
-                            <div className="h-6 w-full rounded bg-gray-300" />
-                            <div className="h-4 w-1/2 rounded bg-gray-200" />
-                            <div className="h-4 w-2/3 rounded bg-gray-200" />
-                            <div className="h-4 w-full mt-1 rounded bg-gray-200" />
-                            <div className="h-4 w-4/5 mt-1 rounded bg-gray-200" />
-                        </div>
-                    </div>
-                ))}
-            </div>
-        );
+      Alert.alert(
+        "Success",
+        "Request resent successfully!"
+      );
+    } catch (error) {
+      console.error(error);
+
+      Alert.alert(
+        "Error",
+        error.response?.data?.message ||
+          "Failed to resend request."
+      );
+    } finally {
+      setActionLoading((prev) => ({
+        ...prev,
+        [requestId]: false,
+      }));
+    }
+  };
+
+  // Open teacher chat
+  const openTeacherChat = async (req) => {
+    if (!req.teacher_id) {
+      Alert.alert(
+        "Unavailable",
+        "Teacher information is unavailable."
+      );
+      return;
     }
 
+    if (loadingMessageId !== null) return;
+
+    setLoadingMessageId(req.id);
+
+    try {
+      const { data } = await api.get(
+        `/api/chat/user/${req.teacher_id}`
+      );
+
+      setActiveChat(data.chat);
+      setMessages(data.messages);
+
+      if (togglePopup) {
+        togglePopup();
+      }
+    } catch (error) {
+      console.error("Failed to open chat:", error);
+
+      Alert.alert(
+        "Error",
+        "Failed to open chat."
+      );
+    } finally {
+      setLoadingMessageId(null);
+    }
+  };
+
+  // Parse teacher information safely
+  const getTeacherInfo = (teacher) => {
+    try {
+      return typeof teacher?.teacher_info === "string"
+        ? JSON.parse(teacher.teacher_info)
+        : teacher?.teacher_info || {};
+    } catch {
+      return {};
+    }
+  };
+
+  // Format date
+  const formatDate = (date) => {
+    if (!date) return "N/A";
+
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "N/A";
+    }
+
+    return parsedDate.toLocaleDateString();
+  };
+
+  const getStatusStyle = (status) => {
+    switch (status) {
+      case "accepted":
+        return {
+          background: "bg-green-100",
+          text: "text-green-800",
+          label: "Accepted",
+        };
+
+      case "declined":
+        return {
+          background: "bg-red-100",
+          text: "text-red-800",
+          label: "Declined",
+        };
+
+      default:
+        return {
+          background: "bg-blue-100",
+          text: "text-blue-800",
+          label: "Pending",
+        };
+    }
+  };
+
+  const showRemoveColumn = requests.some((req) =>
+    ["accepted", "declined"].includes(req.status)
+  );
+
+  if (loading) {
     return (
-        <div className="p- lg:p-6 lg:ml-60 max-w-7xl mx-auto overflow-hidden">
-            <Toaster position="top-right" />
-
-            <h2 className="text-xl font-bold mb-6 pb-2 text-start border-b-2 text-[var(--text-color)] border-blue-500">
-                Live Class Requests
-            </h2>
-
-            <div className="overflow-x-auto max-h-[70vh] border rounded-lg shadow-md w-80 no-scrollbar sm:w-full scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100">
-                <table className="min-w-full divide-y divide-white bg-white">
-                    {requests.length === 0 && (
-                        <caption className="text-gray-500 p-4 text-center">
-                            No Teacher Request Sent
-                        </caption>
-                    )}
-
-                    <thead className="bg-gray-50 sticky top-0 z-10">
-                        <tr>
-                            <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium uppercase tracking-wider">Teacher</th>
-                            <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium whitespace-nowrap uppercase tracking-wider">Gender</th>
-                            <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium uppercase whitespace-nowrap tracking-wider">Date Sent</th>
-                            <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium uppercase tracking-wider">Action</th>
-                            <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium uppercase tracking-wider">Status</th>
-                            {showRemoveColumn && (
-                                <th className="px-4 py-3 text-sm text-left text-gray-600 font-medium uppercase">
-                                    Remove
-                                </th>
-                            )}
-                        </tr>
-                    </thead>
-
-                    <tbody className="bg-white divide-y divide-gray-200">
-                        {requests.map(req => {
-                            const teacherInfo = (() => {
-                                try {
-                                    return typeof req.teacher?.teacher_info === "string"
-                                        ? JSON.parse(req.teacher.teacher_info)
-                                        : req.teacher?.teacher_info || {};
-                                } catch {
-                                    return {};
-                                }
-                            })();
-
-                            return (
-                                <tr key={req.id} className="hover:bg-gray-50 transition-colors duration-200">
-                                    <td className="px-4 py-3 font-medium text-gray-800 whitespace-nowrap">
-                                        {req.teacher
-                                            ? `${req.teacher.first_name || ""} ${req.teacher.last_name || ""}`
-                                            : "Teacher unavailable"}
-                                        {" "}{req.teacher_id}
-                                    </td>
-
-                                    <td className="px-4 py-3 text-gray-600 font-medium capitalize whitespace-nowrap">
-                                        {teacherInfo.coursetitle || "N/A"} &bull; {teacherInfo.experience || "N/A"}
-                                    </td>
-
-                                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
-                                        {req.created_at
-                                            ? new Date(req.created_at).toLocaleDateString()
-                                            : "N/A"}
-                                    </td>
-
-                                    <td className="px-4 py-3 whitespace-nowrap">
-                                        {req.status === "accepted" && (
-                                            <span className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-semibold">
-                                                Accepted
-                                            </span>
-                                        )}
-
-                                        {req.status === "declined" && (
-                                            <span className="bg-red-100 text-red-800 px-3 py-1 rounded-full text-sm font-semibold">
-                                                Declined
-                                            </span>
-                                        )}
-
-                                        {req.status === "pending" && (
-                                            <span className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm font-semibold">
-                                                Pending
-                                            </span>
-                                        )}
-                                    </td>
-
-                                    <td className="px-4 py-2 space-x-2 whitespace-nowrap">
-                                        {req.status === "accepted" && (
-                                            <button
-                                                onClick={async () => {
-                                                    if (!req.teacher_id) {
-                                                        toast.error("Teacher information is unavailable");
-                                                        return;
-                                                    }
-
-                                                    try {
-                                                        setLoadingMessageId(req.id);
-
-                                                        const { data } = await api.get(
-                                                            `/api/chat/user/${req.teacher_id}`
-                                                        );
-
-                                                        setActiveChat(data.chat);
-                                                        setMessages(data.messages);
-                                                        togglePopup();
-                                                    } catch (err) {
-                                                        toast.error("Failed to open chat");
-                                                        console.error(err);
-                                                    } finally {
-                                                        setLoadingMessageId(null);
-                                                    }
-                                                }}
-                                                disabled={loadingMessageId === req.id}
-                                                className="mt-1 px-4 text-sm py-3 rounded-lg bg-blue-800 hover:bg-blue-700 text-white"
-                                            >
-                                                {loadingMessageId === req.id ? (
-                                                    <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full inline-block" />
-                                                ) : (
-                                                    "💬 Message"
-                                                )}
-                                            </button>
-                                        )}
-
-                                        {req.status === "declined" && (
-                                            <button
-                                                onClick={() => handleResend(req.id, req.teacher_id)}
-                                                disabled={actionLoading[req.id]}
-                                                className="bg-orange-500 text-white px-3 py-1 rounded-md hover:bg-orange-600 transition disabled:opacity-50"
-                                            >
-                                                {actionLoading[req.id] ? "Resending..." : "Resend"}
-                                            </button>
-                                        )}
-
-                                        {req.status === "pending" && (
-                                            <span className="text-gray-500 italic">Pending</span>
-                                        )}
-                                    </td>
-
-                                    {(req.status === "declined" ||
-                                        (req.status === "accepted" && req.has_review)) && (
-                                        <td>
-                                            <button
-                                                onClick={() => clearStudentRequest(req.id)}
-                                                disabled={deleteLoading}
-                                                className="text-xs text-gray-900 hover:text-red-600 translate-x-5 disabled:opacity-50"
-                                            >
-                                                {deleteLoading ? (
-                                                    <svg
-                                                        className="animate-spin h-5 w-5 text-blue-800"
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        fill="none"
-                                                        viewBox="0 0 24 24"
-                                                    >
-                                                        <circle
-                                                            className="opacity-25"
-                                                            cx="12"
-                                                            cy="12"
-                                                            r="10"
-                                                            stroke="currentColor"
-                                                            strokeWidth="4"
-                                                        />
-                                                        <path
-                                                            className="opacity-75"
-                                                            fill="currentColor"
-                                                            d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                                                        />
-                                                    </svg>
-                                                ) : (
-                                                    <svg
-                                                        xmlns="http://www.w3.org/2000/svg"
-                                                        fill="none"
-                                                        viewBox="0 0 24 24"
-                                                        strokeWidth="1.5"
-                                                        stroke="currentColor"
-                                                        className="size-6"
-                                                    >
-                                                        <path
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
-                                                            d="M6 18 18 6M6 6l12 12"
-                                                        />
-                                                    </svg>
-                                                )}
-                                            </button>
-                                        </td>
-                                    )}
-
-                                    {req.status === "pending" && showRemoveColumn && (
-                                        <td>
-                                            <span className="text-gray-500 italic">None</span>
-                                        </td>
-                                    )}
-                                </tr>
-                            );
-                        })}
-                    </tbody>
-                </table>
-            </div>
-        </div>
+      <View className="flex-1 p-4">
+        {[1, 2, 3, 4].map((item) => (
+          <View
+            key={item}
+            className="bg-white rounded-2xl border border-gray-200 p-5 mb-3"
+          >
+            <View className="h-5 w-3/4 bg-gray-200 rounded mb-3" />
+            <View className="h-4 w-1/2 bg-gray-200 rounded mb-3" />
+            <View className="h-4 w-2/3 bg-gray-200 rounded mb-3" />
+            <View className="h-10 w-full bg-gray-200 rounded-lg" />
+          </View>
+        ))}
+      </View>
     );
+  }
+
+  return (
+    <View className="flex-1 w-full px-3 py-4">
+      {/* HEADER */}
+      <View className="mb-5 border-b-2 border-blue-500 pb-3">
+        <Text className="text-gray-900 dark:text-white text-xl font-bold">
+          Live Class Requests
+        </Text>
+
+        <Text className="text-gray-500 text-sm mt-1">
+          {requests.length} request{requests.length !== 1 ? "s" : ""}
+        </Text>
+      </View>
+
+      {/* EMPTY STATE */}
+      {requests.length === 0 ? (
+        <View className="bg-white rounded-2xl p-8 items-center border border-gray-200">
+          <View className="w-16 h-16 bg-gray-100 rounded-full items-center justify-center mb-3">
+            <GraduationCap size={30} color="#6B7280" />
+          </View>
+
+          <Text className="text-gray-700 font-semibold text-base">
+            No Teacher Request Sent
+          </Text>
+
+          <Text className="text-gray-400 text-sm mt-2 text-center">
+            Your live class requests will appear here.
+          </Text>
+        </View>
+      ) : (
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingBottom: 30 }}
+        >
+          {requests.map((req) => {
+            const teacherInfo = getTeacherInfo(req.teacher);
+            const statusStyle = getStatusStyle(req.status);
+
+            const teacherName = req.teacher
+              ? `${req.teacher.first_name || ""} ${
+                  req.teacher.last_name || ""
+                }`.trim()
+              : "Teacher unavailable";
+
+            const canRemove =
+              req.status === "declined" ||
+              (req.status === "accepted" && req.has_review);
+
+            return (
+              <View
+                key={req.id}
+                className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 mb-4"
+              >
+                {/* TEACHER NAME AND STATUS */}
+                <View className="flex-row justify-between items-start">
+                  <View className="flex-row items-center flex-1 mr-2">
+                    <View className="w-11 h-11 rounded-full bg-blue-100 items-center justify-center">
+                      <User size={22} color="#1D4ED8" />
+                    </View>
+
+                    <View className="ml-3 flex-1">
+                      <Text className="text-gray-900 font-bold text-base">
+                        {teacherName}
+                      </Text>
+
+                      <Text className="text-gray-500 text-xs mt-1">
+                        Teacher ID: {req.teacher_id || "N/A"}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View
+                    className={`${statusStyle.background} rounded-full px-3 py-1`}
+                  >
+                    <Text
+                      className={`${statusStyle.text} text-xs font-bold`}
+                    >
+                      {statusStyle.label}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* TEACHER INFORMATION */}
+                <View className="mt-4 bg-gray-50 rounded-xl p-3">
+                  <View className="flex-row items-center mb-3">
+                    <GraduationCap size={17} color="#2563EB" />
+
+                    <Text className="text-gray-600 text-sm ml-2 flex-1">
+                      Course:{" "}
+                      <Text className="text-gray-900 font-semibold">
+                        {teacherInfo.coursetitle || "N/A"}
+                      </Text>
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center mb-3">
+                    <Clock size={17} color="#2563EB" />
+
+                    <Text className="text-gray-600 text-sm ml-2 flex-1">
+                      Experience:{" "}
+                      <Text className="text-gray-900 font-semibold">
+                        {teacherInfo.experience || "N/A"}
+                      </Text>
+                    </Text>
+                  </View>
+
+                  <View className="flex-row items-center">
+                    <CalendarDays size={17} color="#2563EB" />
+
+                    <Text className="text-gray-600 text-sm ml-2 flex-1">
+                      Date Sent:{" "}
+                      <Text className="text-gray-900 font-semibold">
+                        {formatDate(req.created_at)}
+                      </Text>
+                    </Text>
+                  </View>
+                </View>
+
+                {/* ACTIONS */}
+                <View className="mt-4 flex-row flex-wrap items-center gap-2">
+                  {req.status === "accepted" && (
+                    <Pressable
+                      onPress={() => openTeacherChat(req)}
+                      disabled={loadingMessageId === req.id}
+                      className="flex-row items-center justify-center bg-blue-800 rounded-lg px-4 py-3"
+                    >
+                      {loadingMessageId === req.id ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#FFFFFF"
+                        />
+                      ) : (
+                        <>
+                          <MessageCircle
+                            size={17}
+                            color="#FFFFFF"
+                          />
+
+                          <Text className="text-white font-semibold text-sm ml-2">
+                            Message
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+
+                  {req.status === "declined" && (
+                    <Pressable
+                      onPress={() =>
+                        handleResend(req.id, req.teacher_id)
+                      }
+                      disabled={actionLoading[req.id]}
+                      className="flex-row items-center justify-center bg-orange-500 rounded-lg px-4 py-3"
+                    >
+                      {actionLoading[req.id] ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#FFFFFF"
+                        />
+                      ) : (
+                        <>
+                          <RefreshCw
+                            size={16}
+                            color="#FFFFFF"
+                          />
+
+                          <Text className="text-white font-semibold text-sm ml-2">
+                            Resend
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+
+                  {req.status === "pending" && (
+                    <View className="bg-gray-100 rounded-lg px-4 py-3">
+                      <Text className="text-gray-500 text-sm italic">
+                        Pending
+                      </Text>
+                    </View>
+                  )}
+
+                  {/* REMOVE HISTORY */}
+                  {canRemove && (
+                    <Pressable
+                      onPress={() => clearStudentRequest(req.id)}
+                      disabled={deleteLoading[req.id]}
+                      className="flex-row items-center justify-center border border-red-200 bg-red-50 rounded-lg px-4 py-3"
+                    >
+                      {deleteLoading[req.id] ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#DC2626"
+                        />
+                      ) : (
+                        <>
+                          <Trash2
+                            size={17}
+                            color="#DC2626"
+                          />
+
+                          <Text className="text-red-600 text-sm font-semibold ml-2">
+                            Remove
+                          </Text>
+                        </>
+                      )}
+                    </Pressable>
+                  )}
+                </View>
+              </View>
+            );
+          })}
+        </ScrollView>
+      )}
+    </View>
+  );
 }

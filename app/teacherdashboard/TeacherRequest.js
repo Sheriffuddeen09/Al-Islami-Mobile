@@ -1,328 +1,377 @@
 
-import { useState } from "react";
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
 import api, { respondToRequest } from "../Api/axios";
-import toast, { Toaster } from "react-hot-toast";
 
 export default function TeacherLiveRequests({
-    proposalCounts = 0,
-    setMessages,
-    setActiveChat,
-    togglePopup,
-    fetchRequests,
-    requests = [],
-    loadingRequests = false,
-    requestsError = false,
+  proposalCounts = 0,
+  setMessages,
+  setActiveChat,
+  togglePopup,
+  fetchRequests,
+  requests = [],
+  loadingRequests = false,
+  requestsError = false,
 }) {
-    const [loadingAction, setLoadingAction] = useState(null);
-    const [deleteLoadingId, setDeleteLoadingId] = useState(null);
-    const [loadingMessageId, setLoadingMessageId] = useState(null);
+  const [loadingAction, setLoadingAction] = useState(null);
+  const [deleteLoadingId, setDeleteLoadingId] = useState(null);
+  const [loadingMessageId, setLoadingMessageId] = useState(null);
 
-    // Skeleton loading cards
-    const RequestSkeleton = () => (
-        <div className="border p-4 rounded-lg mb-3 animate-pulse">
-            <div className="flex flex-wrap justify-between items-center gap-4">
-                <div className="flex-1 min-w-[180px] space-y-3">
-                    <div className="h-5 bg-gray-200 rounded w-40"></div>
-                    <div className="h-3 bg-gray-200 rounded w-52"></div>
-                </div>
+  // Clear completed request from teacher history
+  const clearByTeacher = async (id) => {
+    if (deleteLoadingId !== null || loadingAction !== null) return;
 
-                <div className="flex gap-2">
-                    <div className="h-9 w-20 bg-gray-200 rounded"></div>
-                    <div className="h-9 w-20 bg-gray-200 rounded"></div>
-                </div>
-            </div>
-        </div>
-    );
+    setDeleteLoadingId(id);
 
-    // Clear completed request from teacher history
-    const clearByTeacher = async (id) => {
-        if (deleteLoadingId !== null) return;
+    try {
+      await api.delete(
+        `/api/live-class/request/${id}/clear-teacher`
+      );
 
-        setDeleteLoadingId(id);
+      await fetchRequests();
 
-        try {
-            await api.delete(
-                `/api/live-class/request/${id}/clear-teacher`
-            );
+      Alert.alert(
+        "Success",
+        "Request history removed successfully"
+      );
+    } catch (err) {
+      console.error("Failed to remove request:", err);
 
-            await fetchRequests();
+      Alert.alert("Error", "Failed to remove request");
+    } finally {
+      setDeleteLoadingId(null);
+    }
+  };
 
-            toast.success("Request history removed successfully");
-        } catch (err) {
-            console.error("Failed to remove request:", err);
-            toast.error("Failed to remove request");
-        } finally {
-            setDeleteLoadingId(null);
-        }
-    };
+  // Accept or decline request
+  const handleResponse = async (id, action) => {
+    if (loadingAction !== null || deleteLoadingId !== null) return;
 
-    // Accept or decline request
-    const handleResponse = async (id, action) => {
-        if (loadingAction || deleteLoadingId !== null) return;
+    setLoadingAction({ id, action });
 
-        setLoadingAction({ id, action });
+    try {
+      await respondToRequest(id, action);
 
-        try {
-            await respondToRequest(id, action);
+      await fetchRequests();
 
-            await fetchRequests();
+      if (action === "accepted") {
+        Alert.alert(
+          "Success",
+          "Request accepted! You can start the live class now."
+        );
+      } else {
+        Alert.alert(
+          "Success",
+          "Student request declined successfully"
+        );
+      }
+    } catch (err) {
+      console.error("Failed to respond to request:", err);
 
-            if (action === "accepted") {
-                toast.success(
-                    "Request accepted! You can start the live class now."
-                );
-            } else {
-                toast.success("Student request declined successfully");
-            }
-        } catch (err) {
-            console.error("Failed to respond to request:", err);
-            toast.error("Something went wrong!");
-        } finally {
-            setLoadingAction(null);
-        }
-    };
+      Alert.alert("Error", "Something went wrong!");
+    } finally {
+      setLoadingAction(null);
+    }
+  };
 
-    // Open private chat with student
-    const handleMessage = async (req) => {
-        if (loadingMessageId !== null) return;
+  // Open private chat with student
+  const handleMessage = async (req) => {
+    if (loadingMessageId !== null) return;
 
-        const studentId = req.student?.id;
+    const studentId = req.student?.id;
 
-        if (!studentId) {
-            toast.error("Student information is unavailable");
-            return;
-        }
+    if (!studentId) {
+      Alert.alert(
+        "Error",
+        "Student information is unavailable"
+      );
+      return;
+    }
 
-        setLoadingMessageId(req.id);
+    setLoadingMessageId(req.id);
 
-        try {
-            const { data } = await api.get(
-                `/api/chat/user/${studentId}`
-            );
+    try {
+      const { data } = await api.get(
+        `/api/chat/user/${studentId}`
+      );
 
-            setActiveChat(data.chat);
-            setMessages(data.messages);
+      setActiveChat(data.chat);
+      setMessages(data.messages);
 
-            togglePopup();
-        } catch (err) {
-            console.error("Failed to open chat:", err);
-            toast.error("Failed to open chat");
-        } finally {
-            setLoadingMessageId(null);
-        }
-    };
+      togglePopup();
+    } catch (err) {
+      console.error("Failed to open chat:", err);
 
-    return (
-        <div className="bg-white p-6 text-black rounded-xl shadow lg:ml-60">
-            <Toaster position="top-right" />
+      Alert.alert("Error", "Failed to open chat");
+    } finally {
+      setLoadingMessageId(null);
+    }
+  };
 
-            <h2 className="font-bold text-lg mb-6 border-b-2 border-blue-800 pb-2">
-                Student Requests ({proposalCounts} pending)
-            </h2>
+  const formatDate = (date) => {
+    if (!date) return "Date unavailable";
 
-            {/* Initial loading skeleton */}
-            {loadingRequests && (
-                <div>
-                    {[1, 2, 3].map((item) => (
-                        <RequestSkeleton key={item} />
-                    ))}
-                </div>
-            )}
+    const parsedDate = new Date(date);
 
-            {/* Error state */}
-            {!loadingRequests && requestsError && (
-                <div className="text-center py-8">
-                    <p className="text-red-500 mb-3">
-                        Failed to load student requests.
-                    </p>
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Date unavailable";
+    }
 
-                    <button
-                        onClick={fetchRequests}
-                        className="px-4 py-2 bg-blue-800 text-white rounded-lg hover:bg-blue-700"
+    return parsedDate.toLocaleString("en-GB", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  };
+
+  const RequestSkeleton = () => (
+    <View className="border border-gray-200 p-4 rounded-xl mb-3">
+      <View className="h-5 bg-gray-200 rounded w-40 mb-3" />
+      <View className="h-3 bg-gray-200 rounded w-52 mb-4" />
+
+      <View className="flex-row gap-2">
+        <View className="h-9 w-20 bg-gray-200 rounded-lg" />
+        <View className="h-9 w-20 bg-gray-200 rounded-lg" />
+      </View>
+    </View>
+  );
+
+  const getStatusStyle = (status) => {
+    switch (status) {
+      case "pending":
+        return "bg-yellow-100 text-yellow-800";
+      case "accepted":
+        return "bg-green-100 text-green-800";
+      case "declined":
+        return "bg-red-100 text-red-800";
+      default:
+        return "bg-gray-100 text-gray-700";
+    }
+  };
+
+  return (
+    <ScrollView
+      className="flex-1 bg-white rounded-xl"
+      contentContainerStyle={{ padding: 16 }}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* Heading */}
+      <View className="border-b-2 border-blue-800 pb-3 mb-5">
+        <Text className="font-bold text-lg text-black">
+          Student Requests ({proposalCounts} pending)
+        </Text>
+      </View>
+
+      {/* Initial loading */}
+      {loadingRequests && (
+        <View>
+          {[1, 2, 3].map((item) => (
+            <RequestSkeleton key={item} />
+          ))}
+        </View>
+      )}
+
+      {/* Error state */}
+      {!loadingRequests && requestsError && (
+        <View className="items-center py-8">
+          <Text className="text-red-500 mb-4 text-center">
+            Failed to load student requests.
+          </Text>
+
+          <Pressable
+            onPress={fetchRequests}
+            className="px-5 py-3 bg-blue-800 rounded-lg"
+          >
+            <Text className="text-white font-semibold">
+              Try Again
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
+      {/* Empty state */}
+      {!loadingRequests &&
+        !requestsError &&
+        requests.length === 0 && (
+          <View className="items-center py-10">
+            <Text className="text-4xl mb-3">📭</Text>
+
+            <Text className="text-gray-600 font-semibold">
+              No student requests yet
+            </Text>
+
+            <Text className="text-gray-400 text-sm mt-1 text-center">
+              New live class requests will appear here.
+            </Text>
+          </View>
+        )}
+
+      {/* Request list */}
+      {!loadingRequests &&
+        !requestsError &&
+        requests.map((req) => {
+          const isAccepting =
+            loadingAction?.id === req.id &&
+            loadingAction?.action === "accepted";
+
+          const isDeclining =
+            loadingAction?.id === req.id &&
+            loadingAction?.action === "declined";
+
+          const isDeleting = deleteLoadingId === req.id;
+
+          const isMessaging = loadingMessageId === req.id;
+
+          const studentName = [
+            req.student?.first_name,
+            req.student?.last_name,
+          ]
+            .filter(Boolean)
+            .join(" ") || "Unknown student";
+
+          return (
+            <View
+              key={req.id}
+              className="border border-gray-200 p-4 rounded-xl mb-3"
+            >
+              {/* Student details */}
+              <Text className="font-bold text-lg text-black">
+                {studentName}
+              </Text>
+
+              <Text className="text-sm text-gray-600 font-semibold mt-2">
+                Requested {formatDate(req.created_at)}
+              </Text>
+
+              {/* Status */}
+              <View
+                className={`self-start mt-3 px-3 py-1 rounded-full ${getStatusStyle(
+                  req.status
+                )}`}
+              >
+                <Text className="text-xs font-semibold">
+                  {req.status}
+                </Text>
+              </View>
+
+              {/* Actions */}
+              <View className="flex-row flex-wrap items-center gap-2 mt-4">
+                {/* Accept and decline */}
+                {req.status === "pending" && (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        handleResponse(req.id, "accepted")
+                      }
+                      disabled={
+                        loadingAction !== null ||
+                        deleteLoadingId !== null
+                      }
+                      className={`px-4 py-3 rounded-lg flex-row items-center justify-center ${
+                        loadingAction !== null ||
+                        deleteLoadingId !== null
+                          ? "bg-green-400"
+                          : "bg-green-600"
+                      }`}
                     >
-                        Try Again
-                    </button>
-                </div>
-            )}
+                      {isAccepting ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#FFFFFF"
+                        />
+                      ) : (
+                        <Text className="text-white font-semibold text-sm">
+                          Accept
+                        </Text>
+                      )}
+                    </Pressable>
 
-            {/* Empty state */}
-            {!loadingRequests &&
-                !requestsError &&
-                requests.length === 0 && (
-                    <div className="text-center py-10">
-                        <div className="text-4xl mb-3">📭</div>
-
-                        <p className="text-gray-500 font-medium">
-                            No student requests yet
-                        </p>
-
-                        <p className="text-gray-400 text-sm mt-1">
-                            New live class requests will appear here.
-                        </p>
-                    </div>
+                    <Pressable
+                      onPress={() =>
+                        handleResponse(req.id, "declined")
+                      }
+                      disabled={
+                        loadingAction !== null ||
+                        deleteLoadingId !== null
+                      }
+                      className={`px-4 py-3 rounded-lg flex-row items-center justify-center ${
+                        loadingAction !== null ||
+                        deleteLoadingId !== null
+                          ? "bg-red-400"
+                          : "bg-red-600"
+                      }`}
+                    >
+                      {isDeclining ? (
+                        <ActivityIndicator
+                          size="small"
+                          color="#FFFFFF"
+                        />
+                      ) : (
+                        <Text className="text-white font-semibold text-sm">
+                          Decline
+                        </Text>
+                      )}
+                    </Pressable>
+                  </>
                 )}
 
-            {/* Request list */}
-            {!loadingRequests &&
-                !requestsError &&
-                requests.map((req) => {
-                    const isAccepting =
-                        loadingAction?.id === req.id &&
-                        loadingAction?.action === "accepted";
+                {/* Message after acceptance */}
+                {req.status === "accepted" && (
+                  <Pressable
+                    onPress={() => handleMessage(req)}
+                    disabled={isMessaging}
+                    className="px-4 py-3 rounded-lg bg-blue-800 flex-row items-center justify-center"
+                  >
+                    {isMessaging ? (
+                      <ActivityIndicator
+                        size="small"
+                        color="#FFFFFF"
+                      />
+                    ) : (
+                      <Text className="text-white font-semibold text-sm">
+                        💬 Message
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
 
-                    const isDeclining =
-                        loadingAction?.id === req.id &&
-                        loadingAction?.action === "declined";
-
-                    const isDeleting = deleteLoadingId === req.id;
-
-                    const isMessaging = loadingMessageId === req.id;
-
-                    const studentName = [
-                        req.student?.first_name,
-                        req.student?.last_name,
-                    ]
-                        .filter(Boolean)
-                        .join(" ") || "Unknown student";
-
-                    return (
-                        <div
-                            key={req.id}
-                            className="border p-4 rounded-lg mb-3 text-black flex flex-wrap justify-between items-center gap-3"
-                        >
-                            {/* Student details */}
-                            <div className="min-w-[180px]">
-                                <p className="font-semibold text-lg">
-                                    {studentName}
-                                </p>
-
-                                <p className="text-sm text-gray-600 font-semibold mt-1">
-                                    Requested{" "}
-                                    {req.created_at
-                                        ? new Date(
-                                              req.created_at
-                                          ).toLocaleString("en-GB", {
-                                              year: "numeric",
-                                              month: "2-digit",
-                                              day: "2-digit",
-                                              hour: "2-digit",
-                                              minute: "2-digit",
-                                              hour12: false,
-                                          })
-                                        : "Date unavailable"}
-                                </p>
-
-                                <span
-                                    className={`inline-block mt-2 text-xs px-2 py-1 rounded-full ${
-                                        req.status === "pending"
-                                            ? "bg-yellow-100 text-yellow-800"
-                                            : req.status === "accepted"
-                                            ? "bg-green-100 text-green-800"
-                                            : "bg-red-100 text-red-800"
-                                    }`}
-                                >
-                                    {req.status}
-                                </span>
-                            </div>
-
-                            {/* Actions */}
-                            <div className="flex items-center gap-2 flex-wrap">
-                                {req.status === "pending" && (
-                                    <>
-                                        <button
-                                            onClick={() =>
-                                                handleResponse(
-                                                    req.id,
-                                                    "accepted"
-                                                )
-                                            }
-                                            disabled={
-                                                loadingAction !== null ||
-                                                deleteLoadingId !== null
-                                            }
-                                            className="px-3 py-2 text-sm bg-green-600 hover:bg-green-700 text-white rounded flex items-center justify-center gap-2 disabled:opacity-60"
-                                        >
-                                            {isAccepting ? (
-                                                <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                                            ) : (
-                                                "Accept"
-                                            )}
-                                        </button>
-
-                                        <button
-                                            onClick={() =>
-                                                handleResponse(
-                                                    req.id,
-                                                    "declined"
-                                                )
-                                            }
-                                            disabled={
-                                                loadingAction !== null ||
-                                                deleteLoadingId !== null
-                                            }
-                                            className="px-3 py-2 text-sm bg-red-600 hover:bg-red-700 text-white rounded flex items-center justify-center gap-2 disabled:opacity-60"
-                                        >
-                                            {isDeclining ? (
-                                                <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                                            ) : (
-                                                "Decline"
-                                            )}
-                                        </button>
-                                    </>
-                                )}
-
-                                {/* Message after acceptance */}
-                                {req.status === "accepted" && (
-                                    <button
-                                        onClick={() => handleMessage(req)}
-                                        disabled={isMessaging}
-                                        className="px-4 py-2 text-sm rounded-lg bg-blue-800 hover:bg-blue-700 text-white flex items-center gap-2 disabled:opacity-60"
-                                    >
-                                        {isMessaging ? (
-                                            <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full" />
-                                        ) : (
-                                            "💬 Message"
-                                        )}
-                                    </button>
-                                )}
-
-                                {/* Clear history for completed requests */}
-                                {req.status !== "pending" && (
-                                    <button
-                                        onClick={() =>
-                                            clearByTeacher(req.id)
-                                        }
-                                        disabled={
-                                            deleteLoadingId !== null ||
-                                            loadingAction !== null
-                                        }
-                                        title="Remove from history"
-                                        className="p-2 text-gray-500 hover:text-red-600 rounded disabled:opacity-50"
-                                    >
-                                        {isDeleting ? (
-                                            <span className="animate-spin block h-5 w-5 border-2 border-blue-800 border-t-transparent rounded-full" />
-                                        ) : (
-                                            <svg
-                                                xmlns="http://www.w3.org/2000/svg"
-                                                fill="none"
-                                                viewBox="0 0 24 24"
-                                                strokeWidth={1.5}
-                                                stroke="currentColor"
-                                                className="h-6 w-6"
-                                            >
-                                                <path
-                                                    strokeLinecap="round"
-                                                    strokeLinejoin="round"
-                                                    d="M6 18 18 6M6 6l12 12"
-                                                />
-                                            </svg>
-                                        )}
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-                    );
-                })}
-        </div>
-    );
+                {/* Clear completed request */}
+                {req.status !== "pending" && (
+                  <Pressable
+                    onPress={() => clearByTeacher(req.id)}
+                    disabled={
+                      deleteLoadingId !== null ||
+                      loadingAction !== null
+                    }
+                    className="p-3 rounded-lg bg-gray-100"
+                  >
+                    {isDeleting ? (
+                      <ActivityIndicator
+                        size="small"
+                        color="#1e40af"
+                      />
+                    ) : (
+                      <Text className="text-red-600 text-lg font-bold">
+                        ✕
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          );
+        })}
+    </ScrollView>
+  );
 }

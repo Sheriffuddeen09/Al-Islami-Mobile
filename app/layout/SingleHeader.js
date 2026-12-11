@@ -1,26 +1,32 @@
 
 import React, { useEffect, useMemo, useState } from "react";
+
 import {
     View,
     Text,
     Image,
     ScrollView,
-    TextInput,
     TouchableOpacity,
     Modal,
     Pressable,
-    ActivityIndicator,
-    Alert,
     StatusBar,
-    Linking,
+    Alert,
 } from "react-native";
+
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 
 import { useAuth } from "./AuthProvider";
-import { linkList, islamicApps } from "../pages/homepageComponent/LinkDataHeader";
+import { useHeaderMenu } from "./HeaderMenuContext";
+
+import {
+    linkList,
+    islamicApps,
+} from "../pages/homepageComponent/LinkDataHeader";
+
 import SearchUser from "./SearchUser";
 import ChatPage from "../chat/chatbox/Chatpage";
+
 import CreateAdvertisementModal from "../advertisement/CreateAdvertisementModal";
 import CreateJobModal from "../job/CreateJobModal";
 import CreatePostHome from "../pages/post/CreatePostHome";
@@ -29,77 +35,12 @@ import ReelViewerModal from "../pages/reel/ReelViewerModal";
 import api from "../Api/axios";
 import useApplicationNotification from "../job/useApplicationNotification";
 
-const API_URL = "http://127.0.0.1:8000";
-
-const ICONS = {
-    home: "home-outline",
-    friend: "people-outline",
-    message: "chatbubble-ellipses-outline",
-    reel: "play-circle-outline",
-    notification: "notifications-outline",
-    market: "storefront-outline",
-    application: "clipboard-outline",
-    workflow: "git-network-outline",
-    search: "search-outline",
-    plus: "add-circle-outline",
-    briefcase: "briefcase-outline",
-    download: "download-outline",
-    smartphone: "phone-portrait-outline",
-    close: "close",
-    back: "arrow-back",
-    chevron: "chevron-down",
-};
-
-function HeaderButton({
-    icon,
-    label,
-    active,
-    count,
-    onPress,
-    compact = false,
-}) {
-    return (
-        <TouchableOpacity
-            onPress={onPress}
-            activeOpacity={0.7}
-            className={`items-center justify-center px-1 ${
-                compact ? "min-w-[48px]" : "min-w-[58px]"
-            }`}
-        >
-            <View className="relative items-center">
-                <Ionicons
-                    name={icon}
-                    size={compact ? 21 : 23}
-                    color={active ? "#2563eb" : "#6b7280"}
-                />
-
-                {count > 0 && (
-                    <View className="absolute -top-2 -right-3 min-w-[17px] h-[17px] px-1 rounded-full bg-red-500 items-center justify-center">
-                        <Text className="text-white text-[9px] font-bold">
-                            {count > 99 ? "99+" : count > 15 ? "15+" : count}
-                        </Text>
-                    </View>
-                )}
-            </View>
-
-            <Text
-                numberOfLines={1}
-                className={`text-[10px] mt-1 ${
-                    active ? "text-blue-600" : "text-gray-600"
-                }`}
-            >
-                {label}
-            </Text>
-        </TouchableOpacity>
-    );
-}
-
 function MenuCard({ children, onPress }) {
     return (
         <TouchableOpacity
             onPress={onPress}
             activeOpacity={0.75}
-            className="border border-gray-200 dark:border-gray-700 rounded-xl p-3 items-center justify-center min-h-[100px] bg-white dark:bg-gray-900"
+            className="border border-gray-200 dark:border-gray-700 rounded-xl p-3 items-center justify-center min-h-[105px] bg-white dark:bg-gray-900"
         >
             {children}
         </TouchableOpacity>
@@ -138,7 +79,7 @@ function HeaderModal({
     );
 }
 
-function SingleHeader({
+export default function SingleHeader({
     messageOpen,
     activeChat,
     setActiveChat,
@@ -218,26 +159,47 @@ function SingleHeader({
 }) {
     const navigation = useNavigation();
     const route = useRoute();
-    const homepage = route.name;
 
-    const { isLoggedin, user } = useAuth();
+    const { user } = useAuth();
+
+    const {
+        menuVisible: menu,
+        setMenuVisible: setMenu,
+    } = useHeaderMenu();
 
     const {
         applicationCount,
         markApplicationsAsRead,
     } = useApplicationNotification();
 
-    const [menu, setMenu] = useState(false);
-    const [showProfileRequiredModal, setShowProfileRequiredModal] = useState(false);
+    // Modal states
+    const [showProfileRequiredModal, setShowProfileRequiredModal] =
+        useState(false);
+
     const [showApp, setShowApp] = useState(false);
     const [showCreatePost, setShowCreatePost] = useState(false);
     const [showAppDownload, setShowAppDownload] = useState(false);
     const [seeMoreApps, setSeeMoreApps] = useState(false);
+
+    // Reels
     const [reelVideos, setReelVideos] = useState([]);
     const [reelsLoading, setReelsLoading] = useState(true);
 
+    const homepage = route?.name;
+
     const dashboardLink =
-        user?.role === "admin" ? "AdminDashboard" : "StudentDashboard";
+        user?.role === "admin"
+            ? "AdminDashboard"
+            : "StudentDashboard";
+
+    const initials = `${user?.first_name?.[0] || ""}${
+        user?.last_name?.[0] || ""
+    }`;
+
+    const fullName = [
+        user?.first_name,
+        user?.last_name,
+    ].filter(Boolean).join(" ");
 
     const filteredLinks = useMemo(() => {
         return linkList.filter((item) => {
@@ -252,6 +214,10 @@ function SingleHeader({
         });
     }, [user?.admin_choice]);
 
+    const showApplicationCount =
+        jobProfile?.type === "creator" && applicationCount > 0;
+
+    // Load reels
     useEffect(() => {
         let mounted = true;
 
@@ -287,20 +253,22 @@ function SingleHeader({
         };
     }, []);
 
+    // Close menu and navigate
     const navigateTo = (screen, params) => {
         setMenu(false);
+
+        if (!screen) return;
+
         navigation.navigate(screen, params);
     };
 
+    // Dashboard
     const goToProfileDashboard = () => {
-        navigation.navigate(dashboardLink);
         setMenu(false);
+        navigation.navigate(dashboardLink);
     };
 
-    const handleMenuToggle = () => {
-        setMenu((prev) => !prev);
-    };
-
+    // Open reels
     const handleReels = () => {
         if (reelsLoading) return;
 
@@ -315,7 +283,10 @@ function SingleHeader({
                 reel?.viewed === false
         );
 
-        const reelToOpen = firstUnviewedReel || reelVideos[0];
+        const reelToOpen =
+            firstUnviewedReel || reelVideos[0];
+
+        setMenu(false);
 
         navigation.navigate("ReelVideo", {
             id: reelToOpen.id,
@@ -325,39 +296,58 @@ function SingleHeader({
         togglePopup?.();
     };
 
+    // Job section
     const openJobSection = () => {
         if (!jobProfile) {
-            setShow(true);
             setMenu(false);
+            setShow(true);
             return;
         }
 
         if (jobProfile.type === "creator") {
-            setShowJobCreate(true);
             setMenu(false);
+            setShowJobCreate(true);
             return;
         }
 
         navigateTo("JobFinder");
     };
 
+    // Applications
     const openApplications = async () => {
         setMenu(false);
 
-        if (jobProfile?.type) {
+        if (!jobProfile?.type) {
+            setShowProfileRequiredModal(true);
+            return;
+        }
+
+        try {
             await markApplicationsAsRead();
+
             navigation.navigate(
                 jobProfile.type === "creator"
                     ? "JobCreatorApplications"
                     : "JobFinderApplications"
             );
+        } catch (error) {
+            console.error(
+                "APPLICATION NAVIGATION ERROR:",
+                error
+            );
+
+            Alert.alert(
+                "Applications",
+                "Unable to open applications. Please try again."
+            );
         }
     };
 
+    // Other menu links
     const handleLinkPress = (list) => {
         if (list.toggle) {
-            setShowAdvertisement(true);
             setMenu(false);
+            setShowAdvertisement(true);
             return;
         }
 
@@ -370,10 +360,10 @@ function SingleHeader({
         }
     };
 
-    const initials = `${user?.first_name?.[0] || ""}${user?.last_name?.[0] || ""}`;
-
-    const showApplicationCount =
-        jobProfile?.type === "creator" && applicationCount > 0;
+    // App download panel
+    const toggleAppDownload = () => {
+        setShowAppDownload((previous) => !previous);
+    };
 
     return (
         <>
@@ -382,214 +372,58 @@ function SingleHeader({
                 backgroundColor="#ffffff"
             />
 
-            {/* Main Header */}
+            {/* =====================================
+                COMPACT MAIN HEADER
+            ====================================== */}
+
             <View className="bg-white border-b border-gray-200 shadow-sm z-40">
-                {/* Mobile Brand Row */}
-                <View className="sm:hidden flex-row items-center justify-between px-3 py-2">
+                <View className="flex-row items-center justify-between px-4 py-3">
+
+                    {/* Brand */}
                     <TouchableOpacity
                         onPress={() => navigation.navigate("Home")}
+                        activeOpacity={0.7}
                     >
                         <Text className="text-2xl font-bold italic text-gray-900">
                             An-Nuvia
                         </Text>
                     </TouchableOpacity>
 
-                    <View className="flex-row items-center gap-3">
+                    {/* Header Actions */}
+                    <View className="flex-row items-center gap-4">
+
                         <SearchUser />
 
                         <TouchableOpacity
                             onPress={() => setShowCreatePost(true)}
+                            activeOpacity={0.7}
                         >
                             <Ionicons
                                 name="add-circle-outline"
-                                size={27}
+                                size={28}
                                 color="#111827"
                             />
                         </TouchableOpacity>
-                    </View>
-                </View>
 
-                {/* Navigation Row */}
-                <View className="flex-row items-center justify-between px-2 py-2">
-                    {/* Desktop Logo */}
-                    <View className="hidden sm:flex flex-row items-center">
-                        <TouchableOpacity
-                            onPress={() => navigation.navigate("Home")}
-                        >
-                            <Image
-                                source={require("../../public/images/favicon.png")}
-                                className="w-24 h-12"
-                                resizeMode="contain"
-                            />
-                        </TouchableOpacity>
-
-                        <View className="ml-4">
-                            <SearchUser />
-                        </View>
-                    </View>
-
-                    {/* Main Navigation */}
-                    <View className="flex-1 flex-row items-center justify-around">
-                        <HeaderButton
-                            icon="home-outline"
-                            label="Home"
-                            active={homepage === "Home" && !messageOpen}
-                            count={homeCount}
-                            onPress={() => {
-                                togglePopup?.();
-                                handleHomeClick?.();
-                                navigation.navigate("Home");
-                            }}
-                        />
-
-                        <HeaderButton
-                            icon="people-outline"
-                            label="Friend"
-                            active={homepage === "Friend" && !messageOpen}
-                            count={friendCount}
-                            onPress={() => {
-                                togglePopup?.();
-                                handleFriendClick?.();
-                                navigation.navigate("Friend");
-                            }}
-                        />
-
-                        <HeaderButton
-                            icon="chatbubble-ellipses-outline"
-                            label="Message"
-                            active={messageOpen}
-                            count={unreadCount}
-                            onPress={() => {
-                                handleMessageOpenHeader?.();
-                                handleMessageClick?.();
-                                togglePopup?.();
-                            }}
-                        />
-
-                        <HeaderButton
-                            icon="play-square-outline"
-                            label="Reels"
-                            active={homepage === "ReelVideo" && !messageOpen}
-                            count={reelCount}
-                            onPress={handleReels}
-                        />
-
-                        <HeaderButton
-                            icon="notifications-outline"
-                            label="Alerts"
-                            active={homepage === "Notifications" && !messageOpen}
-                            count={unreadNotification}
-                            onPress={() => {
-                                togglePopup?.();
-                                handleNotification?.();
-                                navigation.navigate("Notifications");
-                            }}
-                        />
-
-                        <HeaderButton
-                            icon="storefront-outline"
-                            label="Market"
-                            active={homepage === "OnlineSale" && !messageOpen}
-                            onPress={() => {
-                                togglePopup?.();
-                                navigation.navigate("OnlineSale");
-                            }}
-                            compact
-                        />
-                    </View>
-
-                    {/* Right Side */}
-                    <View className="flex-row items-center gap-3">
-                        {/* Applications */}
-                        {jobProfile?.type && (
-                            <TouchableOpacity
-                                onPress={openApplications}
-                                className="hidden lg:flex items-center"
-                            >
-                                <View className="relative">
-                                    <Ionicons
-                                        name={
-                                            jobProfile.type === "creator"
-                                                ? "clipboard-outline"
-                                                : "git-network-outline"
-                                        }
-                                        size={23}
-                                        color="#4b5563"
-                                    />
-
-                                    {showApplicationCount && (
-                                        <View className="absolute -top-2 -right-3 bg-red-500 rounded-full min-w-[18px] h-[18px] items-center justify-center px-1">
-                                            <Text className="text-white text-[9px] font-bold">
-                                                {applicationCount > 99
-                                                    ? "99+"
-                                                    : applicationCount}
-                                            </Text>
-                                        </View>
-                                    )}
-                                </View>
-
-                                <Text className="text-gray-600 text-[10px] mt-1">
-                                    Application
-                                </Text>
-                            </TouchableOpacity>
-                        )}
-
-                        {!jobProfile?.type && (
-                            <TouchableOpacity
-                                onPress={() => setShowProfileRequiredModal(true)}
-                                className="hidden lg:flex items-center"
-                            >
-                                <Ionicons
-                                    name="git-network-outline"
-                                    size={23}
-                                    color="#4b5563"
-                                />
-                                <Text className="text-gray-600 text-[10px] mt-1">
-                                    Application
-                                </Text>
-                            </TouchableOpacity>
-                        )}
-
-                        {/* App Information */}
-                        <TouchableOpacity
-                            onPress={() => setShowApp(true)}
-                            className="hidden lg:flex items-center"
-                        >
-                            <Ionicons
-                                name="phone-portrait-outline"
-                                size={22}
-                                color="#4b5563"
-                            />
-                            <Text className="text-gray-600 text-[10px] mt-1">
-                                App
-                            </Text>
-                        </TouchableOpacity>
-
-                        {/* User Menu */}
                         <TouchableOpacity
                             onPress={goToProfileDashboard}
+                            activeOpacity={0.7}
                             className="bg-gray-800 w-10 h-10 rounded-full items-center justify-center"
                         >
                             <Text className="text-white font-bold text-base uppercase">
-                                {initials}
+                                {initials || "U"}
                             </Text>
                         </TouchableOpacity>
 
-                        <TouchableOpacity
-                            onPress={handleMenuToggle}
-                            className="lg:hidden"
-                        >
-                            <Ionicons
-                                name="menu"
-                                size={27}
-                                color="#111827"
-                            />
-                        </TouchableOpacity>
                     </View>
                 </View>
             </View>
 
-            {/* Mobile Menu */}
+            {/* =====================================
+                FULL-SCREEN MENU
+                Opened by bottom Menu tab
+            ====================================== */}
+
             <Modal
                 visible={menu}
                 animationType="slide"
@@ -597,7 +431,10 @@ function SingleHeader({
                 onRequestClose={() => setMenu(false)}
             >
                 <View className="flex-1 bg-white dark:bg-gray-950">
+
+                    {/* Menu Header */}
                     <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-200 dark:border-gray-800">
+
                         <TouchableOpacity
                             onPress={() => setMenu(false)}
                             className="flex-row items-center gap-2"
@@ -607,28 +444,32 @@ function SingleHeader({
                                 size={23}
                                 color="#2563eb"
                             />
+
                             <Text className="text-lg font-bold text-gray-900 dark:text-white">
                                 Menu
                             </Text>
                         </TouchableOpacity>
 
                         <SearchUser />
+
                     </View>
 
                     {/* User Dashboard Card */}
                     <View className="mx-4 mt-3 bg-gray-900 rounded-xl p-4 flex-row items-center">
+
                         <TouchableOpacity
                             onPress={goToProfileDashboard}
                             className="w-14 h-14 rounded-full bg-gray-700 items-center justify-center"
                         >
                             <Text className="text-white text-xl font-bold">
-                                {initials}
+                                {initials || "U"}
                             </Text>
                         </TouchableOpacity>
 
                         <View className="flex-1 ml-3">
+
                             <Text className="text-white text-base font-bold uppercase">
-                                {user?.first_name} • {user?.last_name}
+                                {fullName || "My Account"}
                             </Text>
 
                             <TouchableOpacity
@@ -640,22 +481,44 @@ function SingleHeader({
                                     size={17}
                                     color="white"
                                 />
+
                                 <Text className="text-white ml-2 font-semibold">
                                     Dashboard
                                 </Text>
                             </TouchableOpacity>
+
                         </View>
+
+                        <TouchableOpacity
+                            onPress={goToProfileDashboard}
+                            className="p-2"
+                        >
+                            <Ionicons
+                                name="chevron-forward"
+                                size={22}
+                                color="white"
+                            />
+                        </TouchableOpacity>
+
                     </View>
 
+                    {/* Menu Content */}
                     <ScrollView
                         className="flex-1"
-                        contentContainerStyle={{ padding: 14 }}
+                        contentContainerStyle={{
+                            padding: 14,
+                            paddingBottom: 40,
+                        }}
                         showsVerticalScrollIndicator={false}
                     >
-                        {/* Job Card */}
-                        <View className="flex-row flex-wrap gap-3">
+
+                        {/* Job and Application Cards */}
+                        <View className="flex-row flex-wrap justify-between gap-y-3">
+
+                            {/* Job Card */}
                             <View className="w-[48%]">
                                 <MenuCard onPress={openJobSection}>
+
                                     <Ionicons
                                         name={
                                             !jobProfile
@@ -675,6 +538,7 @@ function SingleHeader({
                                                 ? "Post Job"
                                                 : "Find Job"}
                                     </Text>
+
                                 </MenuCard>
                             </View>
 
@@ -682,6 +546,7 @@ function SingleHeader({
                             {jobProfile && (
                                 <View className="w-[48%]">
                                     <MenuCard onPress={openApplications}>
+
                                         <View>
                                             <Ionicons
                                                 name={
@@ -707,12 +572,15 @@ function SingleHeader({
                                         <Text className="text-gray-900 dark:text-white font-semibold mt-2 text-sm">
                                             Application
                                         </Text>
+
                                     </MenuCard>
                                 </View>
                             )}
 
                             {/* Other Menu Items */}
                             {filteredLinks.map((list) => {
+
+                                // App information
                                 if (list.appSite) {
                                     return (
                                         <View
@@ -721,8 +589,8 @@ function SingleHeader({
                                         >
                                             <MenuCard
                                                 onPress={() => {
-                                                    setShowApp(true);
                                                     setMenu(false);
+                                                    setShowApp(true);
                                                 }}
                                             >
                                                 <Ionicons
@@ -730,6 +598,7 @@ function SingleHeader({
                                                     size={27}
                                                     color="#2563eb"
                                                 />
+
                                                 <Text className="text-gray-900 dark:text-white font-semibold mt-2 text-sm text-center">
                                                     {list.name}
                                                 </Text>
@@ -738,6 +607,7 @@ function SingleHeader({
                                     );
                                 }
 
+                                // Application downloads
                                 if (list.id === 7) {
                                     return (
                                         <View
@@ -745,18 +615,18 @@ function SingleHeader({
                                             className="w-[48%]"
                                         >
                                             <MenuCard
-                                                onPress={() =>
-                                                    setShowAppDownload((prev) => !prev)
-                                                }
+                                                onPress={toggleAppDownload}
                                             >
                                                 <Ionicons
                                                     name="download-outline"
                                                     size={27}
                                                     color="#2563eb"
                                                 />
+
                                                 <Text className="text-gray-900 dark:text-white font-semibold mt-2 text-sm text-center">
                                                     {list.name}
                                                 </Text>
+
                                                 <Ionicons
                                                     name={
                                                         showAppDownload
@@ -771,6 +641,7 @@ function SingleHeader({
                                     );
                                 }
 
+                                // Remaining links
                                 return (
                                     <View
                                         key={list.id}
@@ -792,7 +663,9 @@ function SingleHeader({
                                             {list.id === 5 && videoCount > 0 && (
                                                 <View className="absolute top-2 right-8 bg-red-500 rounded-full px-2 py-0.5">
                                                     <Text className="text-white text-[9px] font-bold">
-                                                        {videoCount > 15 ? "15+" : videoCount}
+                                                        {videoCount > 15
+                                                            ? "15+"
+                                                            : videoCount}
                                                     </Text>
                                                 </View>
                                             )}
@@ -804,12 +677,18 @@ function SingleHeader({
                                     </View>
                                 );
                             })}
+
                         </View>
 
-                        {/* Islamic App Downloads */}
+                        {/* =================================
+                            ISLAMIC APPLICATIONS
+                        ================================== */}
+
                         {showAppDownload && (
                             <View className="mt-5 border border-green-400 rounded-xl p-4">
+
                                 <View className="flex-row justify-between items-center mb-4">
+
                                     <Text className="text-gray-900 dark:text-white font-bold text-lg">
                                         Applications
                                     </Text>
@@ -823,16 +702,40 @@ function SingleHeader({
                                             color="#6b7280"
                                         />
                                     </TouchableOpacity>
+
                                 </View>
 
-                                <View className="flex-row flex-wrap gap-3">
+                                <View className="flex-row flex-wrap justify-between gap-y-3">
+
                                     {(seeMoreApps
                                         ? islamicApps
                                         : islamicApps.slice(0, 6)
                                     ).map((app) => (
+
                                         <TouchableOpacity
                                             key={app.id}
                                             activeOpacity={0.7}
+                                            onPress={() => {
+                                                if (app.link) {
+                                                    // Open only an actual URL
+                                                    // supplied by LinkDataHeader.
+                                                    import("react-native").then(
+                                                        ({ Linking }) => {
+                                                            Linking.openURL(app.link).catch(
+                                                                () => Alert.alert(
+                                                                    "Application",
+                                                                    "Unable to open this application."
+                                                                )
+                                                            );
+                                                        }
+                                                    );
+                                                } else {
+                                                    Alert.alert(
+                                                        app.name,
+                                                        "Application link is not available yet."
+                                                    );
+                                                }
+                                            }}
                                             className="w-[48%] border border-gray-200 dark:border-gray-700 rounded-xl p-4 items-center"
                                         >
                                             <Ionicons
@@ -845,24 +748,33 @@ function SingleHeader({
                                                 {app.name}
                                             </Text>
                                         </TouchableOpacity>
+
                                     ))}
+
                                 </View>
 
                                 <TouchableOpacity
-                                    onPress={() => setSeeMoreApps((prev) => !prev)}
+                                    onPress={() =>
+                                        setSeeMoreApps((previous) => !previous)
+                                    }
                                     className="bg-blue-600 rounded-full self-center px-6 py-2 mt-5"
                                 >
                                     <Text className="text-white font-semibold">
                                         {seeMoreApps ? "See Less" : "See More"}
                                     </Text>
                                 </TouchableOpacity>
+
                             </View>
                         )}
+
                     </ScrollView>
                 </View>
             </Modal>
 
-            {/* Chat */}
+            {/* =====================================
+                CHAT
+            ====================================== */}
+
             <ChatPage
                 fetchChats={fetchChats}
                 loadingChats={loadingChats}
@@ -889,7 +801,10 @@ function SingleHeader({
                 reelUsers={reelUsers}
             />
 
-            {/* Create Advertisement */}
+            {/* =====================================
+                CREATE ADVERTISEMENT
+            ====================================== */}
+
             {showAdvertisement && (
                 <CreateAdvertisementModal
                     onClose={() => setShowAdvertisement(false)}
@@ -897,13 +812,19 @@ function SingleHeader({
                 />
             )}
 
-            {/* Create Job */}
+            {/* =====================================
+                CREATE JOB
+            ====================================== */}
+
             <CreateJobModal
                 open={showJobCreate}
                 onClose={() => setShowJobCreate(false)}
             />
 
-            {/* Create Post */}
+            {/* =====================================
+                CREATE POST
+            ====================================== */}
+
             <Modal
                 visible={showCreatePost}
                 transparent
@@ -920,7 +841,10 @@ function SingleHeader({
                 </View>
             </Modal>
 
-            {/* Reel Viewer */}
+            {/* =====================================
+                REEL VIEWER
+            ====================================== */}
+
             {selectedReel && selectedUser?.user && (
                 <ReelViewerModal
                     chats={chats}
@@ -949,7 +873,6 @@ function SingleHeader({
                     setMediaIndex={setMediaIndex}
                     progress={progress}
                     setProgress={setProgress}
-                    nextReel={nextReel}
                     markReelViewed={markReelViewed}
                     open={open}
                     setOpen={setOpen}
@@ -964,12 +887,16 @@ function SingleHeader({
                 />
             )}
 
-            {/* App Information Modal */}
+            {/* =====================================
+                APP INFORMATION MODAL
+            ====================================== */}
+
             <HeaderModal
                 visible={showApp}
                 onClose={() => setShowApp(false)}
             >
                 <View className="p-6">
+
                     <TouchableOpacity
                         onPress={() => setShowApp(false)}
                         className="absolute right-4 top-4 z-10 w-9 h-9 rounded-full bg-gray-100 items-center justify-center"
@@ -1011,19 +938,25 @@ function SingleHeader({
                             size={19}
                             color="#6b7280"
                         />
+
                         <Text className="text-gray-500 font-semibold ml-2">
                             Get App
                         </Text>
                     </View>
+
                 </View>
             </HeaderModal>
 
-            {/* Profile Required Modal */}
+            {/* =====================================
+                PROFILE REQUIRED MODAL
+            ====================================== */}
+
             <HeaderModal
                 visible={showProfileRequiredModal}
                 onClose={() => setShowProfileRequiredModal(false)}
             >
                 <View className="p-6">
+
                     <View className="items-center">
                         <Ionicons
                             name="alert-circle-outline"
@@ -1042,6 +975,7 @@ function SingleHeader({
                     </Text>
 
                     <View className="flex-row justify-center gap-3 mt-6">
+
                         <TouchableOpacity
                             onPress={() => setShowProfileRequiredModal(false)}
                             className="px-5 py-3 rounded-lg border border-gray-300"
@@ -1062,11 +996,10 @@ function SingleHeader({
                                 Create Profile
                             </Text>
                         </TouchableOpacity>
+
                     </View>
                 </View>
             </HeaderModal>
         </>
     );
 }
-
-export default SingleHeader;

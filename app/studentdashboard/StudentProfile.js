@@ -1,8 +1,26 @@
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  Linking,
+  Alert,
+} from "react-native";
+import * as Clipboard from "expo-clipboard";
+import {
+  Mail,
+  Phone,
+  BadgeCheck,
+  Copy,
+  Check,
+  ChevronRight,
+} from "lucide-react-native";
+
 import api from "../Api/axios";
-import { Mail, Phone } from "lucide-react";
-import Performance from "./Performance"; 
-import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import Performance from "./Performance";
 import StudentProfileFriendDashboard from "./StudentProfileFriendDashboard";
 import LogoutButton from "../Form/LogOut";
 import MyPosts from "./mediaprofile/PostProfile";
@@ -11,611 +29,663 @@ import MyImages from "./mediaprofile/ImageProfile";
 import BiodataDashboard from "./BioDataDashboard";
 import ProfileUpgradeModal from "../components/ProfileUpgradeModal";
 import { useAuth } from "../layout/AuthProvider";
-import { BadgeCheck, Copy, Check } from "lucide-react";
 import UpgradeBadge from "../components/UpgradeBadge";
-import { toast } from "react-toastify";
 
-export default function StudentProfilePage({togglePopup,  image, setImage, postComments, setPostComments, loading, setLoading, showUsersPopup, setShowUsersPopup,
-        newComment, setNewComment, showEmoji, setShowEmoji, emojiList, setEmojiList, chats,  setMessages, setActiveChat,commentsByPost, setCommentsByPost,
-      video, setVideo, showUpgradeModal, setShowUpgradeModal}) {
+export default function StudentProfilePage({
+  togglePopup,
+  image,
+  setImage,
+  postComments,
+  setPostComments,
+  loading,
+  setLoading,
+  showUsersPopup,
+  setShowUsersPopup,
+  newComment,
+  setNewComment,
+  showEmoji,
+  setShowEmoji,
+  emojiList,
+  setEmojiList,
+  chats,
+  setMessages,
+  setActiveChat,
+  commentsByPost,
+  setCommentsByPost,
+  video,
+  setVideo,
+  showUpgradeModal,
+  setShowUpgradeModal,
+}) {
   const [profile, setProfile] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [editVisibility, setEditVisibility] = useState(false);
   const [visibility, setVisibility] = useState({});
-  const [isloading, setIsLoading] = useState(true);
   const [user, setUser] = useState(null);
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [showEditModal, setShowEditModal] = useState(false);
+  const [visibleProfile, setVisibleProfile] = useState(1);
+  const [copied, setCopied] = useState(false);
+
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedPost, setSelectedPost] = useState(null);
   const [editContent, setEditContent] = useState("");
-  const [copied, setCopied] = useState(false);
+
   const [badges, setBadges] = useState({
-  total: 0,
-  assignment: 0,
-  exam: 0,
-});
+    total: 0,
+    assignment: 0,
+    exam: 0,
+  });
 
-    const { authUser, setAuthUser } = useAuth();
+  const { authUser, setAuthUser } = useAuth();
 
-
-
-useEffect(() => {
-  api.get("/api/user/badges")
-    .then(res => {
-      setBadges(res.data);
-    })
-    .catch(() => {
-      setBadges({ total: 0, assignment: 0, exam: 0 });
-    });
-}, []);
-
+  // Fetch badges
   useEffect(() => {
-        const loadData = async () => {
-          setIsLoading(true);
-      
-          try {
-            await api.get("/sanctum/csrf-cookie");
-      
-            const userRes = await api.get("/api/user-status", { withCredentials: true });
-      
-            const currentUser =
-              userRes.data.status === "logged_in" ? userRes.data.user : null;
-      
-            setUser(currentUser);
-      
-            const protectedRoutes = [
-              "/student/dashboard"
-            ];
-      
-            if (!currentUser && protectedRoutes.includes(location.pathname)) {
-              navigate("/login");
-            }
-          } catch (err) {
-            console.error(err);
-            setUser(null);
-          } finally {
-            setIsLoading(false);
-          }
-        };
-      
-        loadData();
-      }, [location.pathname]);
-      
-  
+    let mounted = true;
 
+    api.get("/api/user/badges")
+      .then((res) => {
+        if (mounted) setBadges(res.data);
+      })
+      .catch(() => {
+        if (mounted) {
+          setBadges({ total: 0, assignment: 0, exam: 0 });
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Fetch logged-in user
+  useEffect(() => {
+    let mounted = true;
+
+    const loadUser = async () => {
+      try {
+        await api.get("/sanctum/csrf-cookie");
+
+        const userRes = await api.get("/api/user-status", {
+          withCredentials: true,
+        });
+
+        const currentUser =
+          userRes.data.status === "logged_in"
+            ? userRes.data.user
+            : null;
+
+        if (mounted) {
+          setUser(currentUser);
+        }
+      } catch (error) {
+        console.error("Unable to load user:", error);
+
+        if (mounted) setUser(null);
+      }
+    };
+
+    loadUser();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Fetch profile
   const fetchProfile = async () => {
     setLoadingProfile(true);
 
-  try {
-    const res = await api.get(`/api/profile`);
-    setProfile(res.data);
-    setVisibility(res.data.visibility || {
-      dob: false,
-      location: false,
-      email: false,
-      gender: false,
-      phone: false
-    });
-  } catch (err) {
-    console.error(err);
-  } finally {
-    setLoadingProfile(false);
-  }
-};
+    try {
+      const res = await api.get("/api/profile");
+
+      setProfile(res.data);
+
+      setVisibility(
+        res.data.visibility || {
+          dob: false,
+          location: false,
+          email: false,
+          gender: false,
+          phone: false,
+        }
+      );
+    } catch (error) {
+      console.error("Failed to fetch profile:", error);
+    } finally {
+      setLoadingProfile(false);
+    }
+  };
 
   useEffect(() => {
     fetchProfile();
-},[]);
-
-
+  }, []);
 
   const handleToggleVisibility = (field) => {
-    setVisibility((prev) => ({ ...prev, [field]: !prev[field] }));
+    setVisibility((prev) => ({
+      ...prev,
+      [field]: !prev[field],
+    }));
   };
 
-const [visibleProfile, setVisibleProfile] = useState(1)
-  
-    const handleVisibleProfile = (id) => {
-      setVisibleProfile(id)
+  const handleVisibleProfile = (id) => {
+    setVisibleProfile(id);
+  };
+
+  // Copy author profile link
+  const handleCopyLink = async () => {
+    const url = profile?.upgrade?.subscription_url;
+
+    if (!url) return;
+
+    try {
+      await Clipboard.setStringAsync(url);
+
+      setCopied(true);
+      Alert.alert("Success", "Link copied successfully.");
+
+      setTimeout(() => {
+        setCopied(false);
+      }, 5000);
+    } catch (error) {
+      Alert.alert("Error", "Unable to copy link.");
     }
+  };
 
-  
-const badge = (
-          <div>
-          <div className=" mt-0 gap-4">
-        <div className=" py-4 rounded">
-          <p className="text-lg text-white font-bold">🏅 <span className=" font-bold">{badges.total}</span> Badges </p>
-          
-        </div>
-      </div>
+  const openAuthorLink = async () => {
+    const url = profile?.upgrade?.subscription_url;
 
-    </div>
-  )
-  
+    if (!url) return;
 
-  if (loadingProfile) return <Loader  />
+    try {
+      await Linking.openURL(url);
+    } catch (error) {
+      Alert.alert("Error", "Unable to open this link.");
+    }
+  };
 
-  if (!profile) return <p>Profile not found</p>;
+  const getInitial = (name) => {
+    if (!name) return "?";
+    return name.charAt(0).toUpperCase();
+  };
 
-// svg
-  const headerDashboard = (
-    <div className="flex justify-end mb-4">
-          <div className="flex items-center gap-1 sm:gap-4">
-            <div className="inline-flex items-center gap-2">
-              <p className="admin font-bold text-[14px] sm:text-[15px] whitespace-nowrap">Assalamu Alaykum</p>
-              <span className="font-semibold capitalize text-xs sm:text-[15px] whitespace-nowrap">
-                <b>{profile?.role || ""}</b>
-              </span>
-              <span className="font-semibold text-xs sm:text-[15px] whitespace-nowrap">
-                <b>{profile?.first_name || "No user"}</b>
-              </span>
-            </div>
+  const avatarColors = [
+    "#F87171",
+    "#60A5FA",
+    "#4ADE80",
+    "#C084FC",
+    "#F472B6",
+    "#FACC15",
+    "#FB923C",
+    "#818CF8",
+    "#2DD4BF",
+    "#22D3EE",
+    "#34D399",
+    "#A3E635",
+    "#FBBF24",
+    "#FB7185",
+    "#E879F9",
+    "#A78BFA",
+    "#38BDF8",
+    "#94A3B8",
+    "#9CA3AF",
+    "#A1A1AA",
+  ];
 
-            <LogoutButton />
-          </div>
-        </div>
-  )
-  const profile_content = (
-    <div className="max-w-5xl lg:ml-64 mx-auto">
-    <div className="text-white flex sm:w-full w-80 px-2 overflow-x-auto overflow-y-hidden scrollbar-thin scrollbar-thumb-gray-400 scrollbar-track-gray-100  mt-7 border-blue-200 border-b-2 mb-5  px-2 py-2 flex flex-row gap-2 no-scrollbar">
-      
-          <button onClick={() => {handleVisibleProfile(1);}} className={`py-2 px-6 rounded-lg text-sm whitespace-nowrap font-semibold cursor-pointer ${visibleProfile
-             === 1 ? "bg-blue-600 text-white hover:bg-blue-700 hover:text-gray-100" : "bg-gray-800 text-white hover:bg-gray-700 hover:text-gray-100 "
-          }`}>All Post</button>
-          <button onClick={() => {handleVisibleProfile(2);}} className={`py-2 px-6 rounded-lg  text-sm font-semibold whitespace-nowrap cursor-pointer ${visibleProfile
-             === 2 ? "bg-blue-600 text-white hover:bg-blue-700 hover:text-gray-100" : "bg-gray-800 text-white hover:bg-gray-700 hover:text-gray-100 "
-          }`}>Video</button>
-          <button onClick={() => {handleVisibleProfile(3);}} className={`py-2 px-6 rounded-lg  text-sm font-semibold whitespace-nowrap cursor-pointer ${visibleProfile
-             === 3 ? "bg-blue-600 text-white hover:bg-blue-700 hover:text-gray-100" : "bg-gray-800 text-white hover:bg-gray-700 hover:text-gray-100 "
-          }`}>Photo</button>
-          <button onClick={() => {handleVisibleProfile(4);}} className={`py-2 px-6 rounded-lg  text-sm font-semibold whitespace-nowrap cursor-pointer ${visibleProfile
-             === 4 ? "bg-blue-600 text-white hover:bg-blue-700 hover:text-gray-100" : "bg-gray-800 text-white hover:bg-gray-700 hover:text-gray-100 "
-          }`}>Student Performance</button>
-        </div>
-        
-        <div className={`${visibleProfile === 1 ? 'block' : 'hidden'}`}>
-                    <MyPosts chats={chats} 
-                    image={image} setImage={setImage} video={video} setVideo={setVideo}
-                    postComments={postComments} setPostComments={setPostComments} loading={loading} 
-                    setLoading={setLoading} showUsersPopup={showUsersPopup} setShowUsersPopup={setShowUsersPopup}
-                    newComment={newComment} setNewComment={setNewComment} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                    showEmoji={showEmoji} setShowEmoji={setShowEmoji}
-                    emojiList={emojiList} setEmojiList={setEmojiList}
-                    editContent={editContent} setEditContent={setEditContent}
-                    showDeleteModal={showDeleteModal} setShowDeleteModal={setShowDeleteModal}
-                    showEditModal={showEditModal} setShowEditModal={setShowEditModal}
-                    selectedPost={selectedPost} setSelectedPost={setSelectedPost}
-                  
-                    />
-                  </div>
-                  <div className={`${visibleProfile === 2 ? 'block' : 'hidden'}`}>
-                    <MyVideos chats={chats} 
-                    editContent={editContent} setEditContent={setEditContent}
-                    showDeleteModal={showDeleteModal} setShowDeleteModal={setShowDeleteModal}
-                    showEditModal={showEditModal} setShowEditModal={setShowEditModal}
-                    selectedPost={selectedPost} setSelectedPost={setSelectedPost}
-                    emojiList={emojiList} setEmojiList={setEmojiList} setLoading={setLoading}
-                    postComments={postComments} setPostComments={setPostComments} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                    showEmoji={showEmoji} setShowEmoji={setShowEmoji} newComment={newComment}
-                    setNewComment={setNewComment} loading={loading}
-                    user={user} image={image} setImage={setImage} video={video} setVideo={setVideo}
-                    />
-                    </div>
-                    <div className={`${visibleProfile === 3 ? 'block' : 'hidden'}`}>
-                    <MyImages chats={chats} 
-                    editContent={editContent} setEditContent={setEditContent}
-                    showDeleteModal={showDeleteModal} setShowDeleteModal={setShowDeleteModal}
-                    showEditModal={showEditModal} setShowEditModal={setShowEditModal}
-                    selectedPost={selectedPost} setSelectedPost={setSelectedPost}
-                    emojiList={emojiList} setEmojiList={setEmojiList} setLoading={setLoading}
-                    postComments={postComments} setPostComments={setPostComments} commentsByPost={commentsByPost}
-                    setCommentsByPost={setCommentsByPost}
-                    showEmoji={showEmoji} setShowEmoji={setShowEmoji} newComment={newComment}
-                    setNewComment={setNewComment} loading={loading}
-                    user={user} image={image} setImage={setImage} video={video} setVideo={setVideo}
-                    />
-                    </div>
-        <div className={`${visibleProfile === 4 ? 'block' : 'hidden'}`}>
-            <Performance badges={badges} />
-        </div>
-        </div>
-  )
-  
-  
-      
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
+  const getColor = (name = "") => {
+    const index = name.charCodeAt(0) % avatarColors.length;
+    return avatarColors[index];
+  };
 
-const getColor = (name = "") => {
-  const index = name.charCodeAt(0) % colors.length;
-  return colors[index];
-};
+  if (loadingProfile) {
+    return <Loader />;
+  }
 
-const getInitial = (name) => {
-  if (!name) return "?";
-  return name.charAt(0).toUpperCase();
-};
+  if (!profile) {
+    return (
+      <View className="flex-1 items-center justify-center p-6">
+        <Text className="text-gray-500 text-base">
+          Profile not found
+        </Text>
+      </View>
+    );
+  }
 
+  const ProfileTab = ({ id, title }) => (
+    <Pressable
+      onPress={() => handleVisibleProfile(id)}
+      className={`px-5 py-3 rounded-lg mr-2 ${
+        visibleProfile === id
+          ? "bg-blue-600"
+          : "bg-gray-800"
+      }`}
+    >
+      <Text className="text-white text-sm font-semibold">
+        {title}
+      </Text>
+    </Pressable>
+  );
 
-const content = (
-  <div className="max-w-6xl lg:ml-64 mx-auto px-4 py-4">
+  return (
+    <View className="flex-1">
+      {/* HEADER */}
+      <View className="flex-row items-center justify-end mb-4 px-3">
+        <View className="flex-row items-center gap-2">
+          <View>
+            <Text className="text-gray-800 font-bold text-sm">
+              Assalamu Alaykum
+            </Text>
 
-    {/* PROFILE CARD */}
-    <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#111827] via-[#0f172a] to-[#1e293b] shadow-2xl">
+            <Text className="text-gray-600 text-xs capitalize">
+              {profile.role || ""}
+            </Text>
 
-      {/* TOP BANNER */}
-      <div className="h-36 sm:h-44 bg-gradient-to-r from-cyan-500 via-gray-600 to-purple-600" />
+            <Text className="text-gray-800 text-xs font-semibold">
+              {profile.first_name || "No user"}
+            </Text>
+          </View>
 
-      {/* MAIN CONTENT */}
-      <div className="relative px-5 sm:px-8 pb-8">
+          <LogoutButton />
+        </View>
+      </View>
 
-        <div className="-mt-16 sm:-mt-20 flex flex-col md:flex-row md:items-end gap-6">
+      <ScrollView
+        className="flex-1"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 30 }}
+      >
+        {/* PROFILE CARD */}
+        <View className="mx-3 rounded-3xl overflow-hidden bg-slate-900 border border-white/10">
+          {/* COVER */}
+          <View className="h-32 bg-cyan-600" />
 
-          {/* AVATAR */}
-          <div
-            className={`w-28 h-28 sm:w-36 sm:h-36 rounded-full border-4 border-[#111827] shadow-2xl flex items-center justify-center text-white text-5xl sm:text-7xl font-bold ${getColor(
-              profile.first_name
-            )}`}
-          >
-            {getInitial(profile.first_name)}
-          </div>
-
-          {/* USER DETAILS */}
-          <div className="flex-1 text-center md:text-left md:pb-3">
-
-            {/* NAME + UPGRADE BADGE */}
-            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2">
-
-              <h2 className="text-2xl sm:text-4xl font-bold text-white break-words">
-                {profile.first_name}{" "}
-                <span>
-                  {profile.last_name}
-                </span>
-              </h2>
-
-              {/* GREEN UPGRADE BADGE */}
-              <UpgradeBadge
-                upgrade={profile.upgrade}
-                size={25}
-              />
-
-            </div>
-
-            
-            {/* PROFILE ID */}
-            <div className='flex items-center gap-2 sm:gap-5 mt-2 '>
-            <div className="inline-flex capitalize font-bold items-center  px-4 py-1.5 rounded-xl bg-white/50 border border-white/10 text-xs sm:text-sm text-white">
-              {profile.role} ID: #{profile.id}
-            </div>
-
-            {/* UPGRADE PROFILE BUTTON */}
-            <div className=" flex flex-wrap justify-center md:justify-start gap-3">
-
-            {profile.upgrade?.status !== "approved" && (
-              <button
-                  onClick={() => setShowUpgradeModal(true)}
-                  className="inline-flex items-center gap-2 px-4 py-1.5 rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-lg bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white"
+          <View className="px-4 pb-6">
+            {/* AVATAR */}
+            <View className="items-center -mt-14">
+              <View
+                style={{ backgroundColor: getColor(profile.first_name || "") }}
+                className="w-28 h-28 rounded-full border-4 border-slate-900 items-center justify-center"
               >
-                  <BadgeCheck size={19} />
-                  Upgrade Profile
-              </button>
-          )}
+                <Text className="text-white text-5xl font-bold">
+                  {getInitial(profile.first_name)}
+                </Text>
+              </View>
+            </View>
 
-            </div>
-            </div>
- <div className="flex items-center justify-start text-white gap-6 mt-2 text-sm">
-                                <div className="flex items-center gap-1">
-                                    <span className="">Following: </span>
-                                    <span className="font-bold">{profile?.following_count ?? 0}</span>
-                                </div>
+            {/* NAME */}
+            <View className="items-center mt-3">
+              <View className="flex-row flex-wrap items-center justify-center gap-2">
+                <Text className="text-white text-2xl font-bold text-center">
+                  {profile.first_name} {profile.last_name}
+                </Text>
 
-                                <div className="flex items-center gap-1">
-                                    <span className="">Followers: </span>
-                                    <span className="font-bold">{profile?.followers_count ?? 0}</span>
-                                </div>
+                <UpgradeBadge
+                  upgrade={profile.upgrade}
+                  size={25}
+                />
+              </View>
 
-                                <div className="flex items-center gap-1">
-                                    <span className="">Friends: </span>
-                                    <span className="font-bold">{profile?.friends_count ?? 0}</span>
-                                </div>
-                            </div>
+              {/* PROFILE ID */}
+              <View className="bg-white/20 border border-white/10 rounded-xl px-4 py-2 mt-3">
+                <Text className="text-white text-xs font-bold capitalize">
+                  {profile.role} ID: #{profile.id}
+                </Text>
+              </View>
 
-
-            {/* CONTACT INFO */}
-            <div className="mt-5 flex flex-wrap justify-center md:justify-start gap-3">
-
-              {visibility.email && (
-                <div className="flex items-center gap-2 bg-white/5 border border-white/10 px-4 py-2 rounded-2xl text-sm text-gray-200 backdrop-blur-xl">
-                  <Mail className="w-4 h-4 text-cyan-400" />
-
-                  <span className="break-all">
-                    {profile.email}
-                  </span>
-                </div>
-              )}
-
-              {visibility.phone && (
-                <div className="flex items-center gap-2 bg-white/5 border border-white/10 px-4 py-2 rounded-2xl text-sm text-gray-200 backdrop-blur-xl">
-                  <Phone className="w-4 h-4 text-green-400" />
-
-                  <span>
-                    {profile.phone}
-                  </span>
-                </div>
-              )}
-
-            </div>
-
-            {/* UPGRADE PROFILE DETAILS */}
-            {profile.upgrade?.status === "approved" && (
-              <div className="mt-5">
-
-                {/* AUTHOR */}
-                                       {profile.upgrade?.status === "approved" && (
-            <div className="mt-2">
-                {profile?.upgrade?.subscription_url && (
-                    <div className="p-3">
-                        <p className="text-sm font-bold text-green-700 mb-2">
-                            Author Profile Link
-                        </p>
-
-                        <div className="flex gap-2 items-center">
-                            <a
-                                href={profile.upgrade.subscription_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                               className="
-                                    min-w-0 flex-1
-                                    text-xs text-blue-600
-                                    hover:text-blue-700 p-2
-                                    break-all border border-blue-50 rounded-lg
-                                "
-                            >
-                                {profile.upgrade.subscription_url}
-                            </a>
-
-                            
-                <button
-                    type="button"
-                    onClick={async () => {
-                        try {
-                            await navigator.clipboard.writeText(
-                                profile.upgrade.subscription_url
-                            );
-
-                            setCopied(true);
-                            toast.success("Link copied successfully.");
-
-                            setTimeout(() => {
-                                setCopied(false);
-                            }, 5000);
-
-                        } catch {
-                            toast.error("Unable to copy link.");
-                        }
-                    }}
-                    className={`${
-                        copied
-                            ? "bg-green-600 hover:bg-green-700"
-                            : "bg-gray-900 hover:bg-black"
-                    } text-white p-2 rounded-lg shrink-0 transition-colors`}
-                    title={copied ? "Copied" : "Copy author profile link"}
+              {/* UPGRADE BUTTON */}
+              {profile.upgrade?.status !== "approved" && (
+                <Pressable
+                  onPress={() => setShowUpgradeModal(true)}
+                  className="flex-row items-center bg-green-600 rounded-xl px-4 py-2 mt-3"
                 >
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                </button>
+                  <BadgeCheck size={19} color="#FFFFFF" />
+                  <Text className="text-white font-semibold text-sm ml-2">
+                    Upgrade Profile
+                  </Text>
+                </Pressable>
+              )}
+            </View>
 
-                        </div>
-                    </div>
+            {/* FOLLOW COUNTS */}
+            <View className="flex-row justify-center flex-wrap gap-5 mt-5">
+              <View className="items-center">
+                <Text className="text-gray-300 text-xs">
+                  Following
+                </Text>
+                <Text className="text-white font-bold">
+                  {profile.following_count ?? 0}
+                </Text>
+              </View>
+
+              <View className="items-center">
+                <Text className="text-gray-300 text-xs">
+                  Followers
+                </Text>
+                <Text className="text-white font-bold">
+                  {profile.followers_count ?? 0}
+                </Text>
+              </View>
+
+              <View className="items-center">
+                <Text className="text-gray-300 text-xs">
+                  Friends
+                </Text>
+                <Text className="text-white font-bold">
+                  {profile.friends_count ?? 0}
+                </Text>
+              </View>
+            </View>
+
+            {/* CONTACT INFORMATION */}
+            <View className="mt-5 gap-3">
+              {visibility.email && profile.email && (
+                <View className="flex-row items-center bg-white/10 rounded-xl p-3">
+                  <Mail size={18} color="#22D3EE" />
+                  <Text className="text-gray-200 text-sm ml-3 flex-1">
+                    {profile.email}
+                  </Text>
+                </View>
+              )}
+
+              {visibility.phone && profile.phone && (
+                <View className="flex-row items-center bg-white/10 rounded-xl p-3">
+                  <Phone size={18} color="#4ADE80" />
+                  <Text className="text-gray-200 text-sm ml-3">
+                    {profile.phone}
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            {/* APPROVED UPGRADE DETAILS */}
+            {profile.upgrade?.status === "approved" && (
+              <View className="mt-5">
+                {/* AUTHOR PROFILE LINK */}
+                {profile.upgrade?.subscription_url && (
+                  <View className="bg-white/10 rounded-xl p-3">
+                    <Text className="text-green-400 font-bold text-sm mb-2">
+                      Author Profile Link
+                    </Text>
+
+                    <Pressable
+                      onPress={openAuthorLink}
+                      className="flex-row items-center"
+                    >
+                      <Text className="text-blue-300 text-xs flex-1">
+                        {profile.upgrade.subscription_url}
+                      </Text>
+
+                      <ChevronRight size={18} color="#93C5FD" />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={handleCopyLink}
+                      className={`flex-row items-center justify-center rounded-lg p-3 mt-3 ${
+                        copied ? "bg-green-600" : "bg-gray-800"
+                      }`}
+                    >
+                      {copied ? (
+                        <Check size={16} color="#FFFFFF" />
+                      ) : (
+                        <Copy size={16} color="#FFFFFF" />
+                      )}
+
+                      <Text className="text-white text-sm font-semibold ml-2">
+                        {copied ? "Copied" : "Copy Profile Link"}
+                      </Text>
+                    </Pressable>
+                  </View>
                 )}
-            </div>
-        )}
+
                 {/* MARKETER */}
                 {profile.upgrade.profile_type === "marketer" && (
-                  <div className="max-w-2xl">
-
-                    <p className="text-green-400 font-semibold flex items-center gap-2 mb-2">
-                      <BadgeCheck size={18} />
-                      Open for Business
-                    </p>
+                  <View className="mt-4">
+                    <View className="flex-row items-center mb-2">
+                      <BadgeCheck size={18} color="#4ADE80" />
+                      <Text className="text-green-400 font-semibold ml-2">
+                        Open for Business
+                      </Text>
+                    </View>
 
                     {profile.upgrade.business_description && (
-                      <div className="bg-white/5 border border-white/10 rounded-2xl p-4 text-gray-200 text-sm leading-relaxed whitespace-pre-wrap">
+                      <Text className="text-gray-200 text-sm leading-6 bg-white/10 rounded-xl p-4">
                         {profile.upgrade.business_description}
-                      </div>
+                      </Text>
                     )}
-
-                  </div>
+                  </View>
                 )}
 
                 {/* QUESTION PAGE */}
                 {profile.upgrade.profile_type === "question_page" && (
-                  <div className="mt-2">
+                  <View className="mt-4">
+                    <View className="flex-row items-center">
+                      <BadgeCheck size={18} color="#4ADE80" />
+                      <Text className="text-green-400 font-semibold ml-2">
+                        Question & Answer Page
+                      </Text>
+                    </View>
 
-                    <p className="text-green-400 font-semibold flex items-center gap-2">
-                      <BadgeCheck size={18} />
-                      Question & Answer Page
-                    </p>
-
-                    <div className="flex flex-wrap gap-2 mt-3">
+                    <View className="flex-row flex-wrap gap-2 mt-3">
                       {(profile.upgrade.question_categories || []).map(
                         (category) => (
-                          <span
+                          <View
                             key={category}
-                            className="px-3 py-1 rounded-full bg-green-500/10 border border-green-500/20 text-green-300 text-xs capitalize"
+                            className="bg-green-500/20 border border-green-500/30 rounded-full px-3 py-2"
                           >
-                            {category.replaceAll("_", " ")}
-                          </span>
+                            <Text className="text-green-300 text-xs capitalize">
+                              {category.replace(/_/g, " ")}
+                            </Text>
+                          </View>
                         )
                       )}
-                    </div>
-
-                  </div>
+                    </View>
+                  </View>
                 )}
-
-              </div>
+              </View>
             )}
 
-          </div>
+            {/* BADGES */}
+            <View className="mt-5 items-center">
+              <Text className="text-white text-lg font-bold">
+                🏅 {badges.total} Badges
+              </Text>
+            </View>
+          </View>
+        </View>
 
-          {/* EXISTING BADGE */}
-          {badge && (
-            <div className="md:pb-3 flex justify-end -translate-y-4 sm:translate-y-0 -mb-4 sm:mb-0 md:justify-end">
-              {badge}
-            </div>
-          )}
-
-        </div>
-      </div>
-
-      {/* OVERLAY */}
-      <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent pointer-events-none" />
-
-    </div>
-
-   
-
-  </div>
-);
-
-
-
-  return(
-    <div>
-         
-        {headerDashboard}
-        {content}
-        <BiodataDashboard profile={profile} visibility={visibility}
-         handleToggleVisibility={handleToggleVisibility} editVisibility={editVisibility} />
-        <StudentProfileFriendDashboard  togglePopup={togglePopup} setActiveChat={setActiveChat}
-         setMessages={setMessages} />
-        {profile_content}
-
-      {showUpgradeModal && (
-          <ProfileUpgradeModal
-              onClose={() => setShowUpgradeModal(false)}
-              currentUser={authUser}
-              onUpgradeSaved={(updatedUser) => {
-                  // Update logged-in user
-                  setAuthUser((prev) => ({
-                      ...prev,
-                      ...updatedUser,
-                      upgrade: updatedUser.upgrade,
-                  }));
-
-                  // Update displayed profile immediately
-                  setProfile((prev) => ({
-                      ...prev,
-                      ...updatedUser,
-                      upgrade: updatedUser.upgrade,
-                  }));
-              }}
+        {/* BIODATA */}
+        <View className="mt-4">
+          <BiodataDashboard
+            profile={profile}
+            visibility={visibility}
+            handleToggleVisibility={handleToggleVisibility}
+            editVisibility={editVisibility}
           />
+        </View>
+
+        {/* FRIEND DASHBOARD */}
+        <View className="mt-4">
+          <StudentProfileFriendDashboard
+            togglePopup={togglePopup}
+            setActiveChat={setActiveChat}
+            setMessages={setMessages}
+          />
+        </View>
+
+        {/* PROFILE CONTENT TABS */}
+        <View className="mt-6">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: 12,
+              paddingBottom: 12,
+            }}
+          >
+            <ProfileTab id={1} title="All Post" />
+            <ProfileTab id={2} title="Video" />
+            <ProfileTab id={3} title="Photo" />
+            <ProfileTab id={4} title="Student Performance" />
+          </ScrollView>
+
+          <View className="px-2">
+            {visibleProfile === 1 && (
+              <MyPosts
+                chats={chats}
+                image={image}
+                setImage={setImage}
+                video={video}
+                setVideo={setVideo}
+                postComments={postComments}
+                setPostComments={setPostComments}
+                loading={loading}
+                setLoading={setLoading}
+                showUsersPopup={showUsersPopup}
+                setShowUsersPopup={setShowUsersPopup}
+                newComment={newComment}
+                setNewComment={setNewComment}
+                commentsByPost={commentsByPost}
+                setCommentsByPost={setCommentsByPost}
+                showEmoji={showEmoji}
+                setShowEmoji={setShowEmoji}
+                emojiList={emojiList}
+                setEmojiList={setEmojiList}
+                editContent={editContent}
+                setEditContent={setEditContent}
+                showDeleteModal={showDeleteModal}
+                setShowDeleteModal={setShowDeleteModal}
+                showEditModal={false}
+                setShowEditModal={() => {}}
+                selectedPost={selectedPost}
+                setSelectedPost={setSelectedPost}
+              />
+            )}
+
+            {visibleProfile === 2 && (
+              <MyVideos
+                chats={chats}
+                editContent={editContent}
+                setEditContent={setEditContent}
+                showDeleteModal={showDeleteModal}
+                setShowDeleteModal={setShowDeleteModal}
+                showEditModal={false}
+                setShowEditModal={() => {}}
+                selectedPost={selectedPost}
+                setSelectedPost={setSelectedPost}
+                emojiList={emojiList}
+                setEmojiList={setEmojiList}
+                setLoading={setLoading}
+                postComments={postComments}
+                setPostComments={setPostComments}
+                commentsByPost={commentsByPost}
+                setCommentsByPost={setCommentsByPost}
+                showEmoji={showEmoji}
+                setShowEmoji={setShowEmoji}
+                newComment={newComment}
+                setNewComment={setNewComment}
+                loading={loading}
+                user={user}
+                image={image}
+                setImage={setImage}
+                video={video}
+                setVideo={setVideo}
+              />
+            )}
+
+            {visibleProfile === 3 && (
+              <MyImages
+                chats={chats}
+                editContent={editContent}
+                setEditContent={setEditContent}
+                showDeleteModal={showDeleteModal}
+                setShowDeleteModal={setShowDeleteModal}
+                showEditModal={false}
+                setShowEditModal={() => {}}
+                selectedPost={selectedPost}
+                setSelectedPost={setSelectedPost}
+                emojiList={emojiList}
+                setEmojiList={setEmojiList}
+                setLoading={setLoading}
+                postComments={postComments}
+                setPostComments={setPostComments}
+                commentsByPost={commentsByPost}
+                setCommentsByPost={setCommentsByPost}
+                showEmoji={showEmoji}
+                setShowEmoji={setShowEmoji}
+                newComment={newComment}
+                setNewComment={setNewComment}
+                loading={loading}
+                user={user}
+                image={image}
+                setImage={setImage}
+                video={video}
+                setVideo={setVideo}
+              />
+            )}
+
+            {visibleProfile === 4 && (
+              <Performance badges={badges} />
+            )}
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* PROFILE UPGRADE MODAL */}
+      {showUpgradeModal && (
+        <ProfileUpgradeModal
+          onClose={() => setShowUpgradeModal(false)}
+          currentUser={authUser}
+          onUpgradeSaved={(updatedUser) => {
+            setAuthUser((prev) => ({
+              ...prev,
+              ...updatedUser,
+              upgrade: updatedUser.upgrade,
+            }));
+
+            setProfile((prev) => ({
+              ...prev,
+              ...updatedUser,
+              upgrade: updatedUser.upgrade,
+            }));
+          }}
+        />
       )}
-    </div>
-  )
+    </View>
+  );
 }
 
-
+// LOADING COMPONENT
 function Loader() {
   return (
-    <div className="min-h-screen p-2 lg:ml-64 animate-pulse bg-gray-700 rounded-2xl">
+    <ScrollView className="flex-1 bg-gray-800 p-4">
+      <View className="items-end mb-5">
+        <View className="w-32 h-5 bg-gray-600 rounded" />
+      </View>
 
-      <div className="max-w-5xl mx-auto space-y-3">
+      <View className="bg-gray-700 rounded-3xl overflow-hidden">
+        <View className="h-32 bg-gray-600" />
 
-        {/* HEADER */}
-        <div className="flex justify-end mb-4">
-          <div className="flex items-center gap-3">
-            <div className="h-4 w-32 rounded bg-white/50" />
-            <div className="h-10 w-10 rounded-full bg-white/50" />
-          </div>
-        </div>
+        <View className="p-5">
+          <View className="items-center -mt-14">
+            <View className="w-28 h-28 rounded-full bg-gray-500 border-4 border-gray-700" />
+          </View>
 
-        {/* PROFILE CARD */}
-        <div className="bg-white/50 border border-white/10 rounded-3xl overflow-hidden">
+          <View className="items-center mt-5 gap-3">
+            <View className="h-6 w-48 bg-gray-500 rounded" />
+            <View className="h-4 w-32 bg-gray-500 rounded" />
+            <View className="h-8 w-36 bg-gray-500 rounded-xl" />
+          </View>
 
-          {/* COVER */}
-          <div className="h-32 bg-white/50" />
+          <View className="mt-6 gap-3">
+            <View className="h-12 bg-gray-600 rounded-xl" />
+            <View className="h-12 bg-gray-600 rounded-xl" />
+          </View>
+        </View>
+      </View>
 
-          <div className="p-6 relative">
-
-            {/* AVATAR */}
-            <div className="absolute -top-12 left-6">
-              <div className="w-24 h-24 rounded-full bg-white/50 border-4 border-[#0b1120]" />
-            </div>
-
-            {/* CONTENT */}
-            <div className="pt-8 space-y-4">
-
-              <div className="h-6 w-52 rounded bg-white/50" />
-
-              <div className="h-4 w-full rounded bg-white/50" />
-
-              <div className="h-4 w-3/4 rounded bg-white/50" />
-
-              <div className="flex gap-3 mt-4">
-                <div className="h-8 w-24 rounded-full bg-white/50" />
-                <div className="h-8 w-24 rounded-full bg-white/50" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* PERSONAL INFO */}
-        <div className="bg-white/50 border border-white/10 rounded-3xl p-5">
-
-          <div className="flex items-center gap-3 mb-6">
-            <div className="w-12 h-12 rounded-2xl bg-white/50" />
-            <div className="h-5 w-40 rounded bg-white/50" />
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-5">
-
-            {[1, 2, 3, 4].map((item) => (
-              <div
-                key={item}
-                className="flex items-start gap-3"
-              >
-                <div className="w-10 h-10 rounded-xl bg-white/50" />
-
-                <div className="flex-1 space-y-2">
-                  <div className="h-3 w-24 rounded bg-white/50" />
-                  <div className="h-4 w-full rounded bg-white/50" />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-
-      </div>
-    </div>
+      <View className="mt-5 bg-gray-700 rounded-3xl p-5 gap-4">
+        <View className="h-5 w-40 bg-gray-500 rounded" />
+        <View className="h-4 w-full bg-gray-500 rounded" />
+        <View className="h-4 w-3/4 bg-gray-500 rounded" />
+      </View>
+    </ScrollView>
   );
 }

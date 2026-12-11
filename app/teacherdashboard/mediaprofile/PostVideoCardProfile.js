@@ -1,13 +1,454 @@
-import { useRef, useState, useEffect, useCallback } from "react";
-import api from "../../Api/axios";
+
+import React, {
+  useCallback,
+  useEffect,
+  useState,
+} from "react";
+
 import {
-  FaFacebook,
-  FaWhatsapp,
-  FaTwitter,
-  FaTelegram,
-} from "react-icons/fa";
-import { MessageCircle, X, Check, Send } from "lucide-react";
+  View,
+  Text,
+  Image,
+  Pressable,
+  ScrollView,
+  Modal,
+  ActivityIndicator,
+  BackHandler,
+} from "react-native";
+
+import {
+  VideoView,
+  useVideoPlayer,
+  useEvent,
+} from "expo-video";
+
+import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
+
 import ProfileVideoCommentReactionShare from "../../pages/post/previewimagevideo/ProfileVideoCommentReactionShare";
+
+
+/* =========================================================
+   FORMAT VIDEO TIME
+========================================================= */
+
+const formatTime = (value) => {
+  const seconds = Number(value);
+
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "00:00";
+  }
+
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+};
+
+
+/* =========================================================
+   PROFILE VIDEO CARD
+========================================================= */
+
+function ProfileVideoCardPlayer({
+  url,
+  isVisible = true,
+  onPlay,
+  onPress,
+}) {
+  const player = useVideoPlayer(url, (player) => {
+    player.loop = true;
+    player.muted = true;
+    player.timeUpdateEventInterval = 1;
+  });
+
+  const [playing, setPlaying] = useState(false);
+
+  const playingEvent = useEvent(player, "playingChange", {
+    isPlaying: player.playing,
+  });
+
+  useEffect(() => {
+    setPlaying(playingEvent.isPlaying);
+  }, [playingEvent.isPlaying]);
+
+  useEffect(() => {
+    if (isVisible) {
+      player.play();
+    } else {
+      player.pause();
+    }
+  }, [isVisible, player]);
+
+  useEffect(() => {
+    const subscription = player.addListener("playingChange", (event) => {
+      if (event.isPlaying && onPlay) {
+        onPlay();
+      }
+    });
+
+    return () => subscription.remove();
+  }, [player, onPlay]);
+
+  return (
+    <Pressable
+      onPress={onPress}
+      className="w-full aspect-video bg-black rounded-xl overflow-hidden"
+    >
+      <VideoView
+        player={player}
+        style={{ width: "100%", height: "100%" }}
+        contentFit="cover"
+        nativeControls={false}
+      />
+
+      {!playing && (
+        <View className="absolute inset-0 items-center justify-center bg-black/20">
+          <View className="w-12 h-12 rounded-full bg-black/60 items-center justify-center">
+            <Ionicons name="play" size={25} color="white" />
+          </View>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+
+/* =========================================================
+   VIDEO PREVIEW PLAYER
+========================================================= */
+
+function ProfileVideoPreview({
+  url,
+  onClose,
+}) {
+  const player = useVideoPlayer(url, (player) => {
+    player.loop = false;
+    player.muted = true;
+    player.volume = 1;
+    player.playbackRate = 1;
+    player.timeUpdateEventInterval = 0.25;
+  });
+
+  const [showControls, setShowControls] = useState(true);
+  const [showSpeed, setShowSpeed] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [muted, setMuted] = useState(true);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [duration, setDuration] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [buffering, setBuffering] = useState(true);
+
+  const playingEvent = useEvent(player, "playingChange", {
+    isPlaying: player.playing,
+  });
+
+  const timeEvent = useEvent(player, "timeUpdate", {
+    currentTime: player.currentTime,
+  });
+
+  const statusEvent = useEvent(player, "statusChange", {
+    status: player.status,
+  });
+
+  const isPlaying = playingEvent.isPlaying;
+
+  useEffect(() => {
+    player.play();
+
+    return () => {
+      player.pause();
+    };
+  }, [player]);
+
+  useEffect(() => {
+    if (Number.isFinite(timeEvent.currentTime)) {
+      setCurrentTime(timeEvent.currentTime);
+    }
+
+    if (Number.isFinite(player.duration) && player.duration > 0) {
+      setDuration(player.duration);
+    }
+  }, [timeEvent.currentTime, player]);
+
+  useEffect(() => {
+    if (statusEvent.status === "readyToPlay") {
+      setBuffering(false);
+
+      if (Number.isFinite(player.duration) && player.duration > 0) {
+        setDuration(player.duration);
+      }
+    } else if (statusEvent.status === "loading") {
+      setBuffering(true);
+    }
+  }, [statusEvent.status, player]);
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setShowControls(true);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setShowControls(false);
+      setShowSpeed(false);
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, [isPlaying, currentTime]);
+
+  const showVideoControls = useCallback(() => {
+    setShowControls(true);
+  }, []);
+
+  const togglePlay = () => {
+    if (isPlaying) {
+      player.pause();
+    } else {
+      player.play();
+    }
+
+    showVideoControls();
+  };
+
+  const toggleMute = () => {
+    const nextMuted = !muted;
+
+    setMuted(nextMuted);
+    player.muted = nextMuted;
+
+    showVideoControls();
+  };
+
+  const changeVolume = (value) => {
+    const nextValue = Math.max(0, Math.min(1, value));
+
+    setVolume(nextValue);
+    player.volume = nextValue;
+
+    const nextMuted = nextValue === 0;
+
+    setMuted(nextMuted);
+    player.muted = nextMuted;
+
+    showVideoControls();
+  };
+
+  const changeSpeed = (value) => {
+    setPlaybackRate(value);
+    player.playbackRate = value;
+
+    showVideoControls();
+  };
+
+  const seek = (value) => {
+    const nextValue = Math.max(0, Math.min(duration, value));
+
+    player.currentTime = nextValue;
+    setCurrentTime(nextValue);
+
+    showVideoControls();
+  };
+
+  const toggleFullscreen = () => {
+    // VideoView allows native fullscreen through its fullscreen button.
+    // The native player remains usable without the browser Fullscreen API.
+    showVideoControls();
+  };
+
+  return (
+    <View className="flex-1 bg-black justify-center">
+      <Pressable
+        onPress={showVideoControls}
+        className="flex-1 justify-center"
+      >
+        <VideoView
+          player={player}
+          style={{ width: "100%", height: "100%" }}
+          contentFit="contain"
+          nativeControls={false}
+          allowsFullscreen
+          allowsPictureInPicture
+        />
+
+        {buffering && (
+          <View className="absolute inset-0 items-center justify-center">
+            <ActivityIndicator size="large" color="white" />
+          </View>
+        )}
+
+        {showControls && (
+          <>
+            {/* TOP CONTROLS */}
+
+            <View className="absolute top-5 right-3 left-3 flex-row items-center justify-end">
+              <View className="flex-row items-center gap-2">
+                <Pressable
+                  onPress={toggleMute}
+                  className="w-10 h-10 rounded-full bg-black/70 items-center justify-center"
+                >
+                  <Ionicons
+                    name={muted ? "volume-mute" : "volume-high"}
+                    size={21}
+                    color="white"
+                  />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => changeVolume(volume >= 1 ? 0 : 1)}
+                  className="px-3 h-10 rounded-full bg-black/70 flex-row items-center justify-center"
+                >
+                  <Text className="text-white text-xs">
+                    Volume {Math.round((muted ? 0 : volume) * 100)}%
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setShowSpeed((prev) => !prev)}
+                  className="px-3 h-10 rounded-full bg-black/70 items-center justify-center"
+                >
+                  <Text className="text-white text-xs font-semibold">
+                    {playbackRate}x
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={toggleFullscreen}
+                  className="w-10 h-10 rounded-full bg-black/70 items-center justify-center"
+                >
+                  <Ionicons name="expand" size={20} color="white" />
+                </Pressable>
+              </View>
+            </View>
+
+            {/* SPEED OPTIONS */}
+
+            {showSpeed && (
+              <View className="absolute top-20 right-3 bg-black/90 rounded-xl p-3">
+                <Text className="text-white text-xs mb-3 font-semibold">
+                  Playback speed
+                </Text>
+
+                {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
+                  <Pressable
+                    key={speed}
+                    onPress={() => {
+                      changeSpeed(speed);
+                      setShowSpeed(false);
+                    }}
+                    className="py-2 px-3"
+                  >
+                    <Text
+                      className={`text-sm ${
+                        playbackRate === speed
+                          ? "text-blue-400 font-bold"
+                          : "text-white"
+                      }`}
+                    >
+                      {speed}x
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+
+            {/* CENTER PLAY / PAUSE */}
+
+            <View className="absolute inset-0 items-center justify-center">
+              <Pressable
+                onPress={togglePlay}
+                className="w-16 h-16 rounded-full bg-black/60 items-center justify-center"
+              >
+                <Ionicons
+                  name={isPlaying ? "pause" : "play"}
+                  size={34}
+                  color="white"
+                />
+              </Pressable>
+            </View>
+
+            {/* BOTTOM PROGRESS */}
+
+            <View className="absolute bottom-5 left-4 right-4">
+              <View className="flex-row items-center justify-between mb-2">
+                <Text className="text-white text-xs">
+                  {formatTime(currentTime)}
+                </Text>
+
+                <Text className="text-white text-xs">
+                  {formatTime(duration)}
+                </Text>
+              </View>
+
+              <View className="h-2 bg-white/30 rounded-full overflow-hidden">
+                <View
+                  className="h-full bg-white rounded-full"
+                  style={{
+                    width: `${
+                      duration > 0
+                        ? Math.min((currentTime / duration) * 100, 100)
+                        : 0
+                    }%`,
+                  }}
+                />
+              </View>
+
+              <View className="flex-row items-center justify-between mt-3">
+                <Pressable
+                  onPress={() => seek(Math.max(0, currentTime - 10))}
+                  className="px-3 py-2 rounded-lg bg-black/60"
+                >
+                  <Text className="text-white text-xs">-10s</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => seek(Math.min(duration, currentTime + 10))}
+                  className="px-3 py-2 rounded-lg bg-black/60"
+                >
+                  <Text className="text-white text-xs">+10s</Text>
+                </Pressable>
+              </View>
+
+              {/* VOLUME CONTROLS */}
+
+              <View className="flex-row items-center mt-3 gap-3">
+                <Pressable onPress={toggleMute}>
+                  <Ionicons
+                    name={muted ? "volume-mute" : "volume-medium"}
+                    size={20}
+                    color="white"
+                  />
+                </Pressable>
+
+                <View className="flex-1 flex-row gap-1">
+                  {[0, 0.25, 0.5, 0.75, 1].map((level) => (
+                    <Pressable
+                      key={level}
+                      onPress={() => changeVolume(level)}
+                      className={`flex-1 h-2 rounded-full ${
+                        !muted && volume >= level
+                          ? "bg-white"
+                          : "bg-white/30"
+                      }`}
+                    />
+                  ))}
+                </View>
+
+                <Text className="text-white text-xs">
+                  {muted ? "Muted" : `${Math.round(volume * 100)}%`}
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
+      </Pressable>
+    </View>
+  );
+}
+
+
+/* =========================================================
+   MAIN COMPONENT
+========================================================= */
 
 export default function PostVideoCardProfile({
   v,
@@ -16,7 +457,7 @@ export default function PostVideoCardProfile({
   setSelectedPost,
   setShowEditModal,
   setShowDeleteModal,
-  chats,
+  chats = [],
   selectedPost,
   loadingProfile,
   showDeleteModal,
@@ -62,1777 +503,669 @@ export default function PostVideoCardProfile({
   handleShare,
   sending,
   messageOpenShare,
-  selectedChats,
+  selectedChats = [],
   setSelectedChats,
   shareToChat,
   postIdModal,
   setSending,
   setMessageOpenShare,
-}) {
-  const videoRef = useRef(null);
-  const previewVideoRef = useRef(null);
-  const videoContainerRef = useRef(null);
-  const controlsTimerRef = useRef(null);
 
-  const [playing, setPlaying] = useState(false);
+  // Pass false when this card is outside the visible feed area.
+  isVisible = true,
+}) {
   const [open, setOpen] = useState(false);
   const [openOption, setOpenOption] = useState(false);
 
-  const viewedRef = useRef(false);
+  const [viewed, setViewed] = useState(false);
 
-  /* -------------------------------------------------
-     PREVIEW VIDEO STATES
-  ------------------------------------------------- */
+  const markVideoViewed = useCallback(async () => {
+    if (viewed || !post?.id) return;
 
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [videoLoading, setVideoLoading] = useState(false);
-
-  const [duration, setDuration] = useState(0);
-  const [currentTime, setCurrentTime] = useState(0);
-
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(true);
-
-  const [playbackRate, setPlaybackRate] = useState(1);
-
-  const [showSpeed, setShowSpeed] = useState(false);
-  const [showOverlay, setShowOverlay] = useState(true);
-
-  const [isSeeking, setIsSeeking] = useState(false);
-
-  /* -------------------------------------------------
-     FORMAT TIME
-  ------------------------------------------------- */
-
-  const formatTime = (value) => {
-    const seconds = Number(value);
-
-    if (!Number.isFinite(seconds) || seconds < 0) {
-      return "00:00";
-    }
-
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
-
-    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(
-      2,
-      "0"
-    )}`;
-  };
-
-  /* -------------------------------------------------
-     OPTIONS
-  ------------------------------------------------- */
-
-  const handleOption = () => {
-    setOpenOption((prev) => !prev);
-  };
-
-  /* -------------------------------------------------
-     CARD VIDEO OBSERVER
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!videoRef.current) return;
-
-        if (entry.isIntersecting) {
-          videoRef.current.play().catch(() => {});
-          setPlaying(true);
-        } else {
-          videoRef.current.pause();
-          setPlaying(false);
-        }
-      },
-      {
-        threshold: 0.6,
-      }
-    );
-
-    if (videoRef.current) {
-      observer.observe(videoRef.current);
-    }
-
-    return () => observer.disconnect();
-  }, []);
-
-  /* -------------------------------------------------
-     MARK POST VIDEO AS VIEWED
-  ------------------------------------------------- */
-
-  const onPlay = async () => {
-    if (viewedRef.current) return;
-
-    viewedRef.current = true;
+    setViewed(true);
 
     try {
       await api.post(`/api/post/${post.id}/view`);
     } catch (error) {
       console.error("Failed to mark video as viewed:", error);
+      setViewed(false);
     }
-  };
-
-  /* -------------------------------------------------
-     SHOW CONTROLS
-  ------------------------------------------------- */
-
-  const showVideoControls = useCallback(() => {
-    setShowOverlay(true);
-
-    if (controlsTimerRef.current) {
-      clearTimeout(controlsTimerRef.current);
-    }
-
-    if (isPlaying && !videoLoading) {
-      controlsTimerRef.current = setTimeout(() => {
-        setShowOverlay(false);
-        setShowSpeed(false);
-      }, 2500);
-    }
-  }, [isPlaying, videoLoading]);
-
-  /* -------------------------------------------------
-     CLEAN CONTROL TIMER
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    return () => {
-      if (controlsTimerRef.current) {
-        clearTimeout(controlsTimerRef.current);
-      }
-    };
-  }, []);
-
-  /* -------------------------------------------------
-     VIDEO CONTROL VISIBILITY
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    if (!open) return;
-
-    setShowOverlay(true);
-
-    if (controlsTimerRef.current) {
-      clearTimeout(controlsTimerRef.current);
-    }
-
-    if (isPlaying && !videoLoading) {
-      controlsTimerRef.current = setTimeout(() => {
-        setShowOverlay(false);
-        setShowSpeed(false);
-      }, 2500);
-    }
-  }, [open, isPlaying, videoLoading]);
-
-  /* -------------------------------------------------
-     AUTO PLAY PREVIEW
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    if (!open) return;
-
-    const video = previewVideoRef.current;
-
-    if (!video) return;
-
-    setDuration(0);
-    setCurrentTime(0);
-    setVideoLoading(true);
-    setIsPlaying(false);
-    setShowOverlay(true);
-    setShowSpeed(false);
-
-    video.volume = volume;
-    video.muted = isMuted;
-    video.playbackRate = playbackRate;
-
-    const playVideo = async () => {
-      try {
-        await video.play();
-      } catch (error) {
-        /*
-         Browser may block autoplay when audio is enabled.
-         Retry muted.
-        */
-        try {
-          video.muted = true;
-          setIsMuted(true);
-
-          await video.play();
-        } catch (error2) {
-          console.error("Preview autoplay failed:", error2);
-        }
-      }
-    };
-
-    playVideo();
-
-    return () => {
-      try {
-        video.pause();
-      } catch (error) {}
-    };
-  }, [open, v.url]);
-
-  /* -------------------------------------------------
-     VOLUME
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    if (!previewVideoRef.current) return;
-
-    previewVideoRef.current.volume = volume;
-    previewVideoRef.current.muted = isMuted;
-  }, [volume, isMuted]);
-
-  /* -------------------------------------------------
-     PLAYBACK SPEED
-  ------------------------------------------------- */
-
-  useEffect(() => {
-    if (!previewVideoRef.current) return;
-
-    previewVideoRef.current.playbackRate = playbackRate;
-  }, [playbackRate]);
-
-  /* -------------------------------------------------
-     PLAY / PAUSE
-  ------------------------------------------------- */
-
-  const togglePlay = async (e) => {
-    e?.stopPropagation();
-
-    const video = previewVideoRef.current;
-
-    if (!video) return;
-
-    try {
-      if (video.paused || video.ended) {
-        await video.play();
-      } else {
-        video.pause();
-      }
-    } catch (error) {
-      console.error("Video play/pause error:", error);
-    }
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     MUTE
-  ------------------------------------------------- */
-
-  const toggleMute = (e) => {
-    e.stopPropagation();
-
-    const video = previewVideoRef.current;
-
-    const nextMuted = !isMuted;
-
-    setIsMuted(nextMuted);
-
-    if (video) {
-      video.muted = nextMuted;
-    }
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     VOLUME RANGE
-  ------------------------------------------------- */
-
-  const handleVolumeChange = (e) => {
-    e.stopPropagation();
-
-    const value = Number(e.target.value);
-
-    if (!Number.isFinite(value)) return;
-
-    setVolume(value);
-
-    const video = previewVideoRef.current;
-
-    if (video) {
-      video.volume = value;
-    }
-
-    if (value > 0) {
-      setIsMuted(false);
-
-      if (video) {
-        video.muted = false;
-      }
-    } else {
-      setIsMuted(true);
-
-      if (video) {
-        video.muted = true;
-      }
-    }
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     SEEK START
-  ------------------------------------------------- */
-
-  const handleSeekStart = (e) => {
-    e.stopPropagation();
-
-    setIsSeeking(true);
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     SEEK CHANGE
-  ------------------------------------------------- */
-
-  const handleSeekChange = (e) => {
-    e.stopPropagation();
-
-    const value = Number(e.target.value);
-
-    if (!Number.isFinite(value)) return;
-
-    setCurrentTime(value);
-
-    if (previewVideoRef.current) {
-      previewVideoRef.current.currentTime = value;
-    }
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     SEEK END
-  ------------------------------------------------- */
-
-  const handleSeekEnd = (e) => {
-    e.stopPropagation();
-
-    setIsSeeking(false);
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     VIDEO METADATA
-  ------------------------------------------------- */
-
-  const handleLoadedMetadata = (e) => {
-    const video = e.currentTarget;
-
-    const videoDuration = video.duration;
-
-    if (
-      Number.isFinite(videoDuration) &&
-      videoDuration > 0
-    ) {
-      setDuration(videoDuration);
-    }
-
-    setCurrentTime(video.currentTime || 0);
-    setVideoLoading(false);
-  };
-
-  /* -------------------------------------------------
-     CAN PLAY
-  ------------------------------------------------- */
-
-  const handleVideoCanPlay = (e) => {
-    const video = e.currentTarget;
-
-    if (
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    ) {
-      setDuration(video.duration);
-    }
-
-    setVideoLoading(false);
-  };
-
-  /* -------------------------------------------------
-     PLAYING
-  ------------------------------------------------- */
-
-  const handleVideoPlaying = (e) => {
-    const video = e.currentTarget;
-
-    if (
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    ) {
-      setDuration(video.duration);
-    }
-
-    setIsPlaying(true);
-    setVideoLoading(false);
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     WAITING / BUFFERING
-  ------------------------------------------------- */
-
-  const handleVideoWaiting = () => {
-    setVideoLoading(true);
-  };
-
-  /* -------------------------------------------------
-     PAUSE
-  ------------------------------------------------- */
-
-  const handleVideoPause = () => {
-    setIsPlaying(false);
-    setShowOverlay(true);
-  };
-
-  /* -------------------------------------------------
-     TIME UPDATE
-  ------------------------------------------------- */
-
-  const handleTimeUpdate = (e) => {
-    const video = e.currentTarget;
-
-    if (!isSeeking) {
-      setCurrentTime(video.currentTime || 0);
-    }
-
-    if (
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    ) {
-      setDuration(video.duration);
-    }
-  };
-
-  /* -------------------------------------------------
-     DURATION CHANGE
-  ------------------------------------------------- */
-
-  const handleDurationChange = (e) => {
-    const video = e.currentTarget;
-
-    if (
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    ) {
-      setDuration(video.duration);
-    }
-  };
-
-  /* -------------------------------------------------
-     VIDEO END
-  ------------------------------------------------- */
-
-  const handleVideoEnded = (e) => {
-    const video = e.currentTarget;
-
-    setCurrentTime(video.duration || 0);
-    setIsPlaying(false);
-    setShowOverlay(true);
-
-    if (
-      Number.isFinite(video.duration) &&
-      video.duration > 0
-    ) {
-      setDuration(video.duration);
-    }
-  };
-
-  /* -------------------------------------------------
-     FULLSCREEN
-  ------------------------------------------------- */
-
-  const handleFullscreen = async (e) => {
-    e.stopPropagation();
-
-    const container = videoContainerRef.current;
-
-    if (!container) return;
-
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (container.requestFullscreen) {
-        await container.requestFullscreen();
-      }
-    } catch (error) {
-      console.error("Fullscreen error:", error);
-    }
-
-    showVideoControls();
-  };
-
-  /* -------------------------------------------------
-     CLOSE PREVIEW
-  ------------------------------------------------- */
+  }, [viewed, post?.id]);
 
   const closePreview = () => {
-    if (controlsTimerRef.current) {
-      clearTimeout(controlsTimerRef.current);
-    }
-
-    if (previewVideoRef.current) {
-      previewVideoRef.current.pause();
-    }
-
-    setIsPlaying(false);
-    setShowOverlay(true);
-    setShowSpeed(false);
     setOpen(false);
     setOpenOption(false);
   };
 
+  const closeShareToChat = () => {
+    setMessageOpenShare(false);
+    setSelectedChats([]);
+  };
+
+  const toggleSelectedChat = (chatId) => {
+    setSelectedChats((previous) => {
+      const current = Array.isArray(previous) ? previous : [];
+
+      return current.includes(chatId)
+        ? current.filter((id) => id !== chatId)
+        : [...current, chatId];
+    });
+  };
+
+  const sendToSelectedChats = async () => {
+    if (!selectedChats.length || sending) return;
+
+    try {
+      setSending(true);
+
+      for (const chatId of selectedChats) {
+        await shareToChat(chatId);
+      }
+
+      setSelectedChats([]);
+      setMessageOpenShare(false);
+    } catch (error) {
+      console.error("Failed to share video to chats:", error);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleEdit = () => {
+    setSelectedPost(post);
+    setEditContent(post?.content || "");
+    setShowEditModal(true);
+    setOpenOption(false);
+    closePreview();
+  };
+
+  const handleDeleteOption = () => {
+    setSelectedPost(post);
+    setShowDeleteModal(true);
+    setOpenOption(false);
+  };
+
+  const handleShareOption = () => {
+    setOpenOption(false);
+    setShares(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!selectedPost?.id || loadingProfile) return;
+
+    await handleDelete(selectedPost.id);
+  };
+
+  const getChatUser = (chat) => {
+    return (
+      chat?.other_user ||
+      chat?.other ||
+      chat?.teacher ||
+      chat?.student
+    );
+  };
+
+  const getChatName = (chat) => {
+    const user = getChatUser(chat);
+
+    const firstName = user?.first_name || "";
+    const lastName = user?.last_name || "";
+
+    return (
+      `${firstName} ${lastName}`.trim() ||
+      user?.name ||
+      chat?.name ||
+      "Unknown User"
+    );
+  };
+
+  const getChatAvatar = (chat) => {
+    const user = getChatUser(chat);
+
+    return (
+      user?.profile_image ||
+      user?.profile_picture ||
+      user?.avatar ||
+      chat?.image ||
+      null
+    );
+  };
+
+  const modalVisible =
+    open ||
+    shares ||
+    messageOpenShare ||
+    showDeleteModal;
+
   return (
-    <>
+    <View className="w-full">
+
       {/* =====================================================
-          PROFILE VIDEO CARD
+          VIDEO CARD
       ===================================================== */}
 
-      <div
-        className="relative aspect-video bg-black cursor-pointer rounded overflow-hidden"
-        onClick={() => setOpen(true)}
+      <ProfileVideoCardPlayer
+        url={v?.url}
+        isVisible={isVisible && !open}
+        onPlay={markVideoViewed}
+        onPress={() => setOpen(true)}
+      />
+
+      {/* =====================================================
+          MAIN MODAL
+
+          Share, chat-share and delete screens are rendered
+          inside this same Modal to avoid stacking native
+          Modal components on Android.
+      ===================================================== */}
+
+      <Modal
+        visible={!!modalVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (messageOpenShare) {
+            closeShareToChat();
+          } else if (shares) {
+            setShares(false);
+          } else if (showDeleteModal) {
+            setShowDeleteModal(false);
+          } else {
+            closePreview();
+          }
+        }}
       >
-        <video
-          ref={videoRef}
-          src={v.url}
-          className="w-full h-72 object-cover"
-          muted
-          playsInline
-          preload="metadata"
-          onPlay={onPlay}
-        />
+        <View className="flex-1 bg-black/90 justify-center">
 
-        {!playing && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className="bg-black/60 p-2 rounded-full text-white">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="size-5"
-                fill="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </div>
-          </div>
-        )}
-      </div>
+          {/* =================================================
+              SHARE TO CHAT SCREEN
+          ================================================= */}
 
-      {/* =====================================================
-          PREVIEW MODAL
-      ===================================================== */}
+          {messageOpenShare ? (
+            <View className="flex-1 bg-white dark:bg-neutral-950 mt-12 rounded-t-3xl p-5">
 
-      {open && (
-        <div className="fixed inset-0 bg-black/80 z-[9999] flex items-center justify-center p-2 sm:p-4">
-          <div className="relative w-full h-[90vh] flex items-center justify-center">
-            {/* =================================================
-                TOP RIGHT BUTTONS
-            ================================================= */}
+              <View className="flex-row items-center justify-between mb-5">
+                <View>
+                  <Text className="text-xl font-bold text-gray-900 dark:text-white">
+                    Share to chat
+                  </Text>
 
-            <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-[200] flex items-center gap-3">
-              {/* CLOSE */}
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closePreview();
-                }}
-                className="text-black bg-white text-xl p-1 sm:w-10 w-8 sm:h-10 h-8 rounded-full flex items-center justify-center shadow-lg hover:bg-gray-100 transition"
-              >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="2"
-                  stroke="currentColor"
-                  className="w-5 h-5"
+                  <Text className="text-xs text-gray-500 mt-1">
+                    Select one or more chats
+                  </Text>
+                </View>
+
+                <Pressable
+                  onPress={closeShareToChat}
+                  className="w-9 h-9 rounded-full bg-gray-200 dark:bg-neutral-800 items-center justify-center"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M6 18 18 6M6 6l12 12"
-                  />
-                </svg>
-              </button>
+                  <Ionicons name="close" size={21} color="white" />
+                </Pressable>
+              </View>
 
-              {/* OPTIONS */}
-              <button
-                type="button"
-                onClick={handleOption}
-                className="sm:w-10 w-8 sm:h-10 h-8 flex items-center justify-center text-black bg-white rounded-full hover:bg-gray-100 transition shadow-lg"
+              {/* SELECTED COUNT */}
+
+              <View className="flex-row items-center justify-between mb-3">
+                <Text className="text-xs text-gray-500">
+                  {selectedChats.length === 0
+                    ? "No chat selected"
+                    : `${selectedChats.length} chat${
+                        selectedChats.length > 1 ? "s" : ""
+                      } selected`}
+                </Text>
+
+                {selectedChats.length > 0 && (
+                  <Pressable onPress={() => setSelectedChats([])}>
+                    <Text className="text-red-500 text-xs font-semibold">
+                      Clear
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {/* CHAT LIST */}
+
+              <ScrollView
+                className="flex-1"
+                showsVerticalScrollIndicator={false}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth="1.5"
-                  stroke="currentColor"
-                  className="w-6 h-6"
+                {chats.map((chat) => {
+                  const isSelected = selectedChats.includes(chat.id);
+                  const name = getChatName(chat);
+                  const avatar = getChatAvatar(chat);
+
+                  return (
+                    <Pressable
+                      key={chat.id}
+                      onPress={() => toggleSelectedChat(chat.id)}
+                      className={`flex-row items-center p-3 mb-2 rounded-xl border ${
+                        isSelected
+                          ? "bg-blue-50 dark:bg-blue-950 border-blue-500"
+                          : "border-gray-200 dark:border-neutral-800"
+                      }`}
+                    >
+                      {avatar ? (
+                        <Image
+                          source={{ uri: avatar }}
+                          className="w-12 h-12 rounded-full"
+                        />
+                      ) : (
+                        <View className="w-12 h-12 rounded-full bg-blue-600 items-center justify-center">
+                          <Text className="text-white font-bold text-lg">
+                            {name.charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                      )}
+
+                      <View className="flex-1 ml-3">
+                        <Text
+                          numberOfLines={1}
+                          className={`font-semibold text-sm ${
+                            isSelected
+                              ? "text-blue-600"
+                              : "text-gray-900 dark:text-white"
+                          }`}
+                        >
+                          {name}
+                        </Text>
+
+                        <Text className="text-xs text-gray-500 mt-1">
+                          {chat.type === "group" ? "Group" : "Chat"}
+                        </Text>
+                      </View>
+
+                      <View
+                        className={`w-7 h-7 rounded-full items-center justify-center ${
+                          isSelected
+                            ? "bg-blue-600"
+                            : "border border-gray-400"
+                        }`}
+                      >
+                        {isSelected && (
+                          <Ionicons
+                            name="checkmark"
+                            size={17}
+                            color="white"
+                          />
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })}
+
+                {chats.length === 0 && (
+                  <View className="py-12 items-center">
+                    <Ionicons
+                      name="chatbubbles-outline"
+                      size={40}
+                      color="gray"
+                    />
+
+                    <Text className="text-gray-500 mt-3">
+                      No chats available
+                    </Text>
+                  </View>
+                )}
+              </ScrollView>
+
+              {/* SEND */}
+
+              <Pressable
+                disabled={sending || selectedChats.length === 0}
+                onPress={sendToSelectedChats}
+                className={`mt-4 rounded-xl py-4 flex-row items-center justify-center ${
+                  sending || selectedChats.length === 0
+                    ? "bg-gray-400"
+                    : "bg-blue-600"
+                }`}
+              >
+                {sending ? (
+                  <ActivityIndicator color="white" />
+                ) : (
+                  <>
+                    <Ionicons
+                      name="send"
+                      size={17}
+                      color="white"
+                    />
+
+                    <Text className="text-white font-semibold ml-2">
+                      Send
+                      {selectedChats.length > 0
+                        ? ` (${selectedChats.length})`
+                        : ""}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+
+              <Pressable
+                onPress={closeShareToChat}
+                disabled={sending}
+                className="mt-2 rounded-xl py-3 bg-gray-200 dark:bg-neutral-800 items-center"
+              >
+                <Text className="text-gray-800 dark:text-white font-semibold">
+                  Cancel
+                </Text>
+              </Pressable>
+            </View>
+
+          ) : showDeleteModal ? (
+
+            /* =================================================
+               DELETE CONFIRMATION
+            ================================================= */
+
+            <View className="flex-1 items-center justify-center px-6">
+              <View className="bg-white dark:bg-neutral-900 rounded-2xl p-5 w-full max-w-sm">
+
+                <View className="items-center mb-3">
+                  <View className="w-14 h-14 rounded-full bg-red-100 items-center justify-center">
+                    <Ionicons
+                      name="trash-outline"
+                      size={27}
+                      color="#ef4444"
+                    />
+                  </View>
+                </View>
+
+                <Text className="text-center text-base font-semibold text-gray-900 dark:text-white">
+                  Are you sure you want to delete this post?
+                </Text>
+
+                <View className="flex-row justify-end gap-3 mt-6">
+                  <Pressable
+                    onPress={() => setShowDeleteModal(false)}
+                    className="px-4 py-3 rounded-lg bg-gray-200 dark:bg-neutral-700"
+                  >
+                    <Text className="text-gray-800 dark:text-white font-semibold">
+                      Cancel
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={handleConfirmDelete}
+                    disabled={loadingProfile}
+                    className="px-4 py-3 rounded-lg bg-red-500 min-w-20 items-center"
+                  >
+                    {loadingProfile ? (
+                      <ActivityIndicator color="white" />
+                    ) : (
+                      <Text className="text-white font-semibold">
+                        Delete
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+          ) : shares ? (
+
+            /* =================================================
+               SHARE OPTIONS
+            ================================================= */
+
+            <View className="flex-1 items-center justify-center px-5">
+              <View className="w-full max-w-md bg-white dark:bg-neutral-900 rounded-2xl p-5">
+
+                <View className="flex-row items-center justify-between mb-5">
+                  <View className="flex-1 items-center">
+                    <Text className="text-lg font-bold text-gray-900 dark:text-white">
+                      Share
+                    </Text>
+
+                    <Text className="text-xs text-gray-500 mt-1">
+                      Choose how you want to share this
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => setShares(false)}
+                    className="absolute right-0 top-0 w-8 h-8 rounded-full bg-gray-800 items-center justify-center"
+                  >
+                    <Ionicons name="close" size={18} color="white" />
+                  </Pressable>
+                </View>
+
+                {/* CHAT SHARE */}
+
+                <Pressable
+                  onPress={() => {
+                    setMessageOpenShare(true);
+                    setShares(false);
+                  }}
+                  className="flex-row items-center p-3 rounded-xl border border-gray-200 dark:border-neutral-700 mb-5"
                 >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 6.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 12.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 18.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z"
+                  <View className="w-12 h-12 rounded-full bg-blue-100 items-center justify-center">
+                    <Ionicons
+                      name="chatbubble-ellipses"
+                      size={24}
+                      color="#2563eb"
+                    />
+                  </View>
+
+                  <View className="ml-3 flex-1">
+                    <Text className="font-semibold text-sm text-gray-900 dark:text-white">
+                      Chat List
+                    </Text>
+
+                    <Text className="text-xs text-gray-500 mt-1">
+                      Share with your chats
+                    </Text>
+                  </View>
+
+                  <Ionicons
+                    name="chevron-forward"
+                    size={19}
+                    color="gray"
                   />
-                </svg>
-              </button>
+                </Pressable>
+
+                {/* SOCIAL SHARE */}
+
+                <View className="border-t border-gray-200 dark:border-neutral-700 pt-4">
+                  <View className="flex-row justify-between">
+
+                    <Pressable
+                      onPress={() => handleShare("facebook")}
+                      className="flex-1 items-center py-2"
+                    >
+                      <FontAwesome5
+                        name="facebook"
+                        size={25}
+                        color="#1877F2"
+                      />
+
+                      <Text className="text-gray-700 dark:text-gray-300 text-xs mt-2">
+                        Facebook
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => handleShare("whatsapp")}
+                      className="flex-1 items-center py-2"
+                    >
+                      <FontAwesome5
+                        name="whatsapp"
+                        size={25}
+                        color="#25D366"
+                      />
+
+                      <Text className="text-gray-700 dark:text-gray-300 text-xs mt-2">
+                        WhatsApp
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => handleShare("twitter")}
+                      className="flex-1 items-center py-2"
+                    >
+                      <FontAwesome5
+                        name="twitter"
+                        size={25}
+                        color="#1DA1F2"
+                      />
+
+                      <Text className="text-gray-700 dark:text-gray-300 text-xs mt-2">
+                        Twitter
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => handleShare("telegram")}
+                      className="flex-1 items-center py-2"
+                    >
+                      <FontAwesome5
+                        name="telegram"
+                        size={25}
+                        color="#229ED9"
+                      />
+
+                      <Text className="text-gray-700 dark:text-gray-300 text-xs mt-2">
+                        Telegram
+                      </Text>
+                    </Pressable>
+
+                  </View>
+                </View>
+              </View>
+            </View>
+
+          ) : (
+
+            /* =================================================
+               VIDEO PREVIEW
+            ================================================= */
+
+            <View className="flex-1 bg-black">
+
+              {/* TOP BUTTONS */}
+
+              <View className="absolute top-12 left-4 right-4 z-50 flex-row items-center justify-between">
+                <Pressable
+                  onPress={closePreview}
+                  className="w-10 h-10 rounded-full bg-white items-center justify-center"
+                >
+                  <Ionicons name="close" size={23} color="black" />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setOpenOption((prev) => !prev)}
+                  className="w-10 h-10 rounded-full bg-white items-center justify-center"
+                >
+                  <Ionicons
+                    name="ellipsis-vertical"
+                    size={21}
+                    color="black"
+                  />
+                </Pressable>
+              </View>
 
               {/* OPTIONS MENU */}
+
               {openOption && (
-                <div className="absolute top-12 left-0 w-40 bg-white border rounded-lg shadow-xl overflow-hidden z-[250]">
-                  {post.content &&
-                    post.content.trim() !== "" && (
-                      <button
-                        type="button"
-                        className="flex items-center gap-2 font-bold text-[15px] w-full px-3 py-2.5 hover:text-gray-600 text-gray-800 hover:bg-gray-50"
-                        onClick={() => {
-                          setSelectedPost(post);
-                          setEditContent(post.content);
-                          setShowEditModal(true);
-                          handleOption();
-                        }}
-                      >
+                <View className="absolute top-24 right-4 z-50 bg-white rounded-xl w-44 overflow-hidden shadow-xl">
+
+                  {post?.content?.trim() !== "" && post?.content && (
+                    <Pressable
+                      onPress={handleEdit}
+                      className="px-4 py-3 border-b border-gray-100"
+                    >
+                      <Text className="text-gray-900 font-semibold">
                         Edit
-                      </button>
-                    )}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedPost(post);
-                      setShowDeleteModal(true);
-                      handleOption();
-                    }}
-                    className="flex items-center gap-2 font-bold text-[15px] w-full px-3 py-2.5 hover:text-gray-600 text-gray-800 hover:bg-gray-50"
-                  >
-                    Delete
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleOption();
-                      setShares(!shares);
-                    }}
-                    className="flex items-center gap-2 font-bold text-[15px] w-full px-3 py-2.5 hover:text-gray-600 text-gray-800 hover:bg-gray-50"
-                  >
-                    Share
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* =================================================
-                VIDEO CONTAINER
-            ================================================= */}
-
-            <div
-              ref={videoContainerRef}
-              className="
-                    relative
-                    h-full
-                    w-full
-                    max-w-xl
-                    flex
-                    items-center
-                    justify-center
-                    overflow-hidden
-                    bg-neutral-900
-                    sm:rounded-2xl
-                    shadow-2xl
-                    select-none
-                    touch-none
-                "
-              onMouseMove={showVideoControls}
-              onMouseEnter={showVideoControls}
-              onClick={showVideoControls}
-            >
-              {/* =================================================
-                  VIDEO
-              ================================================= */}
-
-              <video
-                ref={previewVideoRef}
-                src={v.url}
-                className="w-full h-full object-contain"
-                playsInline
-                preload="metadata"
-                onLoadedMetadata={handleLoadedMetadata}
-                onCanPlay={handleVideoCanPlay}
-                onDurationChange={handleDurationChange}
-                onPlaying={handleVideoPlaying}
-                onWaiting={handleVideoWaiting}
-                onPause={handleVideoPause}
-                onTimeUpdate={handleTimeUpdate}
-                onEnded={handleVideoEnded}
-              />
-
-              {/* =================================================
-                  LOADING
-              ================================================= */}
-
-              {videoLoading && (
-                <div className="absolute inset-0 z-[120] flex items-center justify-center pointer-events-none">
-                  <span className="w-10 h-10 border-4 border-white/30 border-t-white rounded-full animate-spin" />
-                </div>
-              )}
-
-              {/* =================================================
-                  TOP VIDEO CONTROLS
-              ================================================= */}
-
-              <div
-                className={`
-                  absolute
-                  top-3
-                  right-3
-                  z-[140]
-                  flex
-                  items-center
-                  justify-end
-                  gap-1 sm:gap-2
-                  transition-all
-                  duration-300
-                  ${
-                    showOverlay
-                      ? "opacity-100 translate-y-0"
-                      : "opacity-0 -translate-y-2 pointer-events-none"
-                  }
-                `}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {/* MUTE */}
-                <button
-                  type="button"
-                  onClick={toggleMute}
-                  className="w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
-                  title={isMuted ? "Unmute" : "Mute"}
-                >
-                  {isMuted ? (
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      className="w-5 h-5"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="m3 3 18 18M10.5 6.5 8 9H5v6h3l4 4v-5.5M16 9.5a4 4 0 0 1 0 5"
-                      />
-                    </svg>
-                  ) : (
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                      className="w-5 h-5"
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M5 9v6h4l5 4V5l-5 4H5Z"
-                      />
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M18 8.5a6 6 0 0 1 0 7"
-                      />
-                    </svg>
+                      </Text>
+                    </Pressable>
                   )}
-                </button>
 
-                {/* VOLUME RANGE */}
-                <div className="flex items-center gap-2 bg-black/60 rounded-full px-3 h-10">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    className="w-4 h-4 text-white"
+                  <Pressable
+                    onPress={handleDeleteOption}
+                    className="px-4 py-3 border-b border-gray-100"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M5 9v6h4l5 4V5l-5 4H5Z"
-                    />
-                  </svg>
+                    <Text className="text-gray-900 font-semibold">
+                      Delete
+                    </Text>
+                  </Pressable>
 
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    value={isMuted ? 0 : volume}
-                    onChange={handleVolumeChange}
-                    className="w-20 h-[3px] accent-white cursor-pointer"
-                  />
-                </div>
-
-                {/* SPEED */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setShowSpeed((prev) => !prev);
-                    showVideoControls();
-                  }}
-                  className="h-10 px-3 rounded-full bg-black/60 text-white text-xs font-semibold hover:bg-black/80 transition"
-                >
-                  {playbackRate}x
-                </button>
-
-                {/* FULLSCREEN */}
-                <button
-                  type="button"
-                  onClick={handleFullscreen}
-                  className="w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80 transition"
-                  title="Fullscreen"
-                >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    className="w-5 h-5"
+                  <Pressable
+                    onPress={handleShareOption}
+                    className="px-4 py-3"
                   >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"
-                    />
-                  </svg>
-                </button>
-
-                {/* SPEED RANGE */}
-                {showSpeed && (
-                  <div
-                    className="absolute top-12 right-10 w-48 bg-black/90 rounded-lg px-3 py-3 shadow-xl"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <div className="flex items-center justify-between text-white text-xs mb-2">
-                      <span>Speed</span>
-                      <span className="font-bold">
-                        {playbackRate}x
-                      </span>
-                    </div>
-
-                    <input
-                      type="range"
-                      min="0.5"
-                      max="2"
-                      step="0.25"
-                      value={playbackRate}
-                      onChange={(e) => {
-                        setPlaybackRate(Number(e.target.value));
-                        showVideoControls();
-                      }}
-                      className="w-full h-[3px] accent-white cursor-pointer"
-                    />
-
-                    <div className="flex justify-between text-[10px] text-white/70 mt-1">
-                      <span>0.5x</span>
-                      <span>1x</span>
-                      <span>1.5x</span>
-                      <span>2x</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* =================================================
-                  CENTER PLAY / PAUSE
-              ================================================= */}
-
-              <button
-                type="button"
-                onClick={togglePlay}
-                className={`
-                  absolute
-                  left-1/2
-                  top-1/2
-                  -translate-x-1/2
-                  -translate-y-1/2
-                  z-[130]
-                  w-16
-                  h-16
-                  rounded-full
-                  bg-black/60
-                  text-white
-                  flex
-                  items-center
-                  justify-center
-                  transition-all
-                  duration-300
-                  hover:bg-black/80
-                  ${
-                    showOverlay
-                      ? "opacity-100 scale-100"
-                      : "opacity-0 scale-90 pointer-events-none"
-                  }
-                `}
-              >
-                {isPlaying ? (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    className="w-8 h-8"
-                  >
-                    <path d="M7 5h3v14H7V5Zm7 0h3v14h-3V5Z" />
-                  </svg>
-                ) : (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 24 24"
-                    fill="currentColor"
-                    className="w-8 h-8 ml-1"
-                  >
-                    <path d="M8 5v14l11-7-11-7Z" />
-                  </svg>
-                )}
-              </button>
-
-              {/* =================================================
-                  BOTTOM PROGRESS
-              ================================================= */}
-
-              <div
-                className={`
-                  absolute
-                  left-3
-                  right-3
-                  bottom-3
-                  sm:left-5
-                  sm:right-5
-                  z-[140]
-                  transition-all
-                  duration-300
-                  ${
-                    showOverlay
-                      ? "opacity-100 translate-y-0"
-                      : "opacity-0 translate-y-2 pointer-events-none"
-                  }
-                `}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center gap-2 text-white text-[11px]">
-                  <span className="w-10 shrink-0">
-                    {formatTime(currentTime)}
-                  </span>
-
-                  <input
-                    type="range"
-                    min="0"
-                    max={duration > 0 ? duration : 1}
-                    step="0.01"
-                    value={
-                      duration > 0
-                        ? Math.min(currentTime, duration)
-                        : 0
-                    }
-                    onMouseDown={handleSeekStart}
-                    onTouchStart={handleSeekStart}
-                    onChange={handleSeekChange}
-                    onMouseUp={handleSeekEnd}
-                    onTouchEnd={handleSeekEnd}
-                    disabled={!duration}
-                    className="flex-1 h-[3px] accent-white cursor-pointer"
-                  />
-
-                  <span className="w-10 text-right shrink-0">
-                    {formatTime(duration)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* =================================================
-                REACTION / COMMENT / SHARE
-            ================================================= */}
-
-            <div className="absolute right-0 top-1/2 -translate-y-1/2 flex flex-col items-center gap-2 z-[160]">
-              <ProfileVideoCommentReactionShare
-                post={post}
-                counts={counts}
-                total={total_reaction}
-                me={me}
-                firstUser={firstUser}
-                others={others}
-                allUsers={allUsers}
-                myReaction={myReaction}
-                reactionList={reactionList}
-                reactionLoading={reactionLoading}
-                toggleReaction={toggleReaction}
-                onLikeClick={onLikeClick}
-                showReactions={showReactions}
-                setShowReactions={setShowReactions}
-                showEmojiPicker={showEmojiPicker}
-                setShowEmojiPicker={setShowEmojiPicker}
-                showUsersPopup={showUsersPopup}
-                setShowUsersPopup={setShowUsersPopup}
-                currentUser={currentUser}
-                getColor={getColor}
-                postComments={postComments}
-                setPostComments={setPostComments}
-                commentsByPost={commentsByPost}
-                setCommentsByPost={setCommentsByPost}
-                commentInputRef={commentInputRef}
-                focusCommentInput={focusCommentInput}
-                newComment={newComment}
-                setNewComment={setNewComment}
-                loading={loading}
-                setLoading={setLoading}
-                showEmoji={showEmoji}
-                setShowEmoji={setShowEmoji}
-                emojiList={emojiList}
-                setEmojiList={setEmojiList}
-                chats={chats}
-                setPostIdModal={setPostIdModal}
-                shares={shares}
-                setShares={setShares}
-                setMessageOpenShare={setMessageOpenShare}
-                handleShare={handleShare}
-                sending={sending}
-                messageOpenShare={messageOpenShare}
-                selectedChats={selectedChats}
-                setSelectedChats={setSelectedChats}
-                setSending={setSending}
-                shareToChat={shareToChat}
-                postIdModal={postIdModal}
-                setOpen={setOpen}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =====================================================
-          SHARE MODAL
-      ===================================================== */}
-{shares && (
-  <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-sm
-        relative
-        shadow-2xl
-        border
-        border-gray-200/20
-      "
-    >
-
-      {/* ========================================================= */}
-      {/* CLOSE                                                     */}
-      {/* ========================================================= */}
-
-      <button
-        type="button"
-        onClick={() => setShares(false)}
-        className="
-          absolute
-          right-3
-          top-3
-          w-8
-          h-8
-          rounded-full
-          bg-gray-800
-          text-white
-          flex
-          items-center
-          justify-center
-          hover:bg-red-500
-          transition
-        "
-      >
-        <X size={17} />
-      </button>
-
-      {/* ========================================================= */}
-      {/* TITLE                                                     */}
-      {/* ========================================================= */}
-
-      <div className="text-center mb-5">
-        <h2 className="text-lg font-bold">
-          Share
-        </h2>
-
-        <p className="text-xs opacity-60 mt-1">
-          Choose how you want to share this
-        </p>
-      </div>
-
-      {/* ========================================================= */}
-      {/* CHAT LIST                                                  */}
-      {/* ========================================================= */}
-
-      <button
-        type="button"
-        onClick={() => {
-          setMessageOpenShare(true);
-          setShares(false);
-        }}
-        className="
-          w-full
-          flex
-          items-center
-          gap-3
-          p-3
-          rounded-xl
-          border
-          border-gray-200/20
-          hover:bg-blue-50
-          hover:text-blue-600
-          transition
-          mb-4
-        "
-      >
-        <div
-          className="
-            w-11
-            h-11
-            rounded-full
-            bg-blue-100
-            text-blue-600
-            flex
-            items-center
-            justify-center
-          "
-        >
-          <MessageCircle size={23} />
-        </div>
-
-        <div className="flex-1 text-left">
-          <div className="font-semibold text-sm">
-            Chat List
-          </div>
-
-          <div className="text-xs opacity-60">
-            Share with your chats
-          </div>
-        </div>
-      </button>
-
-      {/* ========================================================= */}
-      {/* SOCIAL SHARE                                               */}
-      {/* ========================================================= */}
-
-      <div className="border-t border-gray-200/20 pt-4">
-
-        <div className="
-          grid
-          grid-cols-4
-          gap-2
-          text-center
-        ">
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("facebook")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-600
-              transition
-            "
-          >
-            <FaFacebook size={25} />
-
-            <span className="text-[11px]">
-              Facebook
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("whatsapp")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-green-50
-              hover:text-green-500
-              transition
-            "
-          >
-            <FaWhatsapp size={25} />
-
-            <span className="text-[11px]">
-              WhatsApp
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("twitter")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-sky-50
-              hover:text-sky-500
-              transition
-            "
-          >
-            <FaTwitter size={25} />
-
-            <span className="text-[11px]">
-              Twitter
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              handleShare("telegram")
-            }
-            className="
-              flex
-              flex-col
-              items-center
-              gap-1
-              p-2
-              rounded-xl
-              hover:bg-blue-50
-              hover:text-blue-400
-              transition
-            "
-          >
-            <FaTelegram size={25} />
-
-            <span className="text-[11px]">
-              Telegram
-            </span>
-          </button>
-
-        </div>
-      </div>
-    </div>
-  </div>
-)}
-
-
-{/* ============================================================= */}
-{/* SHARE TO CHAT MODAL                                           */}
-{/* ============================================================= */}
-
-{messageOpenShare && (
-  <div className="
-    fixed
-    inset-0
-    bg-black/70
-    z-[60]
-    flex
-    items-center
-    justify-center
-    p-4
-  ">
-    <div
-      className="
-        bg-[var(--bg-color)]
-        text-[var(--text-color)]
-        rounded-2xl
-        p-5
-        w-full
-        max-w-md
-        max-h-[85vh]
-        overflow-hidden
-        shadow-2xl
-        border
-        border-gray-200/20
-        flex
-        flex-col
-      "
-    >
-
-      {/* ======================================================= */}
-      {/* HEADER                                                   */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-4
-      ">
-        <div>
-          <h2 className="font-bold text-lg">
-            Share to chat
-          </h2>
-
-          <p className="text-xs opacity-60 mt-1">
-            Select one or more chats
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMessageOpenShare(false);
-            setSelectedChats([]);
-          }}
-          className="
-            w-8
-            h-8
-            rounded-full
-            bg-gray-800
-            text-white
-            flex
-            items-center
-            justify-center
-            hover:bg-red-500
-            transition
-          "
-        >
-          <X size={17} />
-        </button>
-      </div>
-
-      {/* ======================================================= */}
-      {/* SELECTED COUNT                                          */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex
-        items-center
-        justify-between
-        mb-3
-      ">
-        <span className="text-xs opacity-60">
-          {selectedChats.length === 0
-            ? "No chat selected"
-            : `${selectedChats.length} chat${
-                selectedChats.length > 1
-                  ? "s"
-                  : ""
-              } selected`}
-        </span>
-
-        {selectedChats.length > 0 && (
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedChats([])
-            }
-            className="
-              text-xs
-              text-red-500
-              hover:text-red-600
-            "
-          >
-            Clear
-          </button>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* CHAT LIST                                               */}
-      {/* ======================================================= */}
-
-      <div className="
-        flex-1
-        overflow-y-auto
-        space-y-2
-        pr-1
-        scrollbar scrollbar-thumb-gray-200 scrollbar-track-transparent scrollbar-thin
-      ">
-        {chats.map((chat) => {
-
-          const isSelected =
-            selectedChats.includes(
-              chat.id
-            );
-
-          const chatUser =
-            chat.other_user ||
-            chat.other ||
-            chat.teacher ||
-            chat.student;
-
-          const firstName =
-            chatUser?.first_name || "";
-
-          const lastName =
-            chatUser?.last_name || "";
-
-          const fullName =
-            `${firstName} ${lastName}`
-              .trim() ||
-            chatUser?.name ||
-            chat.name ||
-            "Unknown User";
-
-          const avatar =
-            chatUser?.profile_image ||
-            chatUser?.profile_picture ||
-            chatUser?.avatar ||
-            chat.image ||
-            null;
-
-          return (
-            <button
-              type="button"
-              key={chat.id}
-              onClick={() => {
-                setSelectedChats((prev) =>
-                  prev.includes(chat.id)
-                    ? prev.filter(
-                        (id) =>
-                          id !== chat.id
-                      )
-                    : [
-                        ...prev,
-                        chat.id,
-                      ]
-                );
-              }}
-              className={`
-                w-full
-                flex
-                items-center
-                gap-3
-                p-3
-                rounded-xl
-                border
-                text-left
-                transition-all
-                duration-200
-                ${
-                  isSelected
-                    ? `
-                      bg-blue-50
-                      dark:bg-blue-900/20
-                      border-blue-500
-                      shadow-sm
-                    `
-                    : `
-                      border-gray-200/20
-                      hover:bg-gray-100/10
-                      hover:border-gray-300
-                    `
-                }
-              `}
-            >
-
-              {/* ================================================= */}
-              {/* AVATAR                                             */}
-              {/* ================================================= */}
-
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt={fullName}
-                  className="
-                    w-11
-                    h-11
-                    rounded-full
-                    object-cover
-                    flex-shrink-0
-                  "
-                />
-              ) : (
-                <div className="
-                  w-11
-                  h-11
-                  rounded-full
-                  bg-blue-500
-                  text-white
-                  flex
-                  items-center
-                  justify-center
-                  font-bold
-                  flex-shrink-0
-                ">
-                  {fullName
-                    .charAt(0)
-                    .toUpperCase()}
-                </div>
+                    <Text className="text-gray-900 font-semibold">
+                      Share
+                    </Text>
+                  </Pressable>
+                </View>
               )}
 
-              {/* ================================================= */}
-              {/* NAME                                               */}
-              {/* ================================================= */}
+              {/* VIDEO PLAYER */}
 
-              <div className="flex-1 min-w-0">
-
-                <div
-                  className={`
-                    font-medium
-                    text-sm
-                    truncate
-                    ${
-                      isSelected
-                        ? "text-blue-600"
-                        : ""
-                    }
-                  `}
-                >
-                  {fullName}
-                </div>
-
-                <div className="text-[11px] opacity-50 mt-0.5">
-                  {chat.type === "group"
-                    ? "Group"
-                    : "Chat"}
-                </div>
-
-              </div>
-
-              {/* ================================================= */}
-              {/* SELECT ICON                                       */}
-              {/* ================================================= */}
-
-              <div
-                className={`
-                  w-7
-                  h-7
-                  rounded-full
-                  flex
-                  items-center
-                  justify-center
-                  flex-shrink-0
-                  transition-all
-                  ${
-                    isSelected
-                      ? `
-                        bg-blue-600
-                        text-white
-                      `
-                      : `
-                        border-2
-                        border-gray-300
-                        text-transparent
-                      `
-                  }
-                `}
-              >
-                <Check
-                  size={16}
-                  strokeWidth={3}
+              <View className="flex-1 justify-center">
+                <ProfileVideoPreview
+                  key={v?.url}
+                  url={v?.url}
+                  onClose={closePreview}
                 />
-              </div>
+              </View>
 
-            </button>
-          );
-        })}
+              {/* REACTIONS / COMMENTS / SHARE */}
 
-        {/* ===================================================== */}
-        {/* EMPTY CHAT LIST                                       */}
-        {/* ===================================================== */}
-
-        {chats.length === 0 && (
-          <div className="
-            py-10
-            text-center
-            opacity-50
-          ">
-            <MessageCircle
-              size={35}
-              className="mx-auto mb-2"
-            />
-
-            <p className="text-sm">
-              No chats available
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ======================================================= */}
-      {/* SEND                                                     */}
-      {/* ======================================================= */}
-
-      <button
-        type="button"
-        disabled={
-          sending ||
-          selectedChats.length === 0
-        }
-        onClick={async () => {
-          try {
-            setSending(true);
-
-            for (
-              const chatId of selectedChats
-            ) {
-              await shareToChat(chatId);
-            }
-
-            setSelectedChats([]);
-            setMessageOpenShare(false);
-
-          } finally {
-            setSending(false);
-          }
-        }}
-        className={`
-          mt-4
-          w-full
-          rounded-xl
-          py-3
-          flex
-          items-center
-          justify-center
-          gap-2
-          font-medium
-          transition
-          ${
-            sending ||
-            selectedChats.length === 0
-              ? `
-                bg-gray-400
-                cursor-not-allowed
-                text-white
-              `
-              : `
-                bg-blue-600
-                hover:bg-blue-700
-                text-white
-              `
-          }
-        `}
-      >
-        {sending ? (
-          <>
-            <svg
-              className="
-                animate-spin
-                h-5
-                w-5
-              "
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-              />
-            </svg>
-
-            Sending...
-          </>
-        ) : (
-          <>
-            <Send size={18} />
-
-            Send
-            {selectedChats.length > 0 &&
-              ` (${selectedChats.length})`}
-          </>
-        )}
-      </button>
-
-      {/* ======================================================= */}
-      {/* CANCEL                                                   */}
-      {/* ======================================================= */}
-
-      <button
-        type="button"
-        onClick={() => {
-          setMessageOpenShare(false);
-          setSelectedChats([]);
-        }}
-        disabled={sending}
-        className="
-          mt-2
-          w-full
-          rounded-xl
-          py-2.5
-          bg-gray-200
-          text-gray-700
-          hover:bg-gray-300
-          transition
-        "
-      >
-        Cancel
-      </button>
-
-    </div>
-  </div>
-)}
-
-      {showDeleteModal && (
-        <div className="fixed inset-0 bg-black/50 flex z-[10002] items-center justify-center">
-          <div className="bg-white p-4 rounded w-72 text-center">
-            <p>
-              Are you sure you want to delete this post?
-            </p>
-
-            <div className="flex justify-end gap-2 mt-3">
-              <button
-                type="button"
-                className="text-white bg-gray-800 p-2 rounded text-sm"
-                onClick={() => setShowDeleteModal(false)}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleDelete(selectedPost.id)}
-                disabled={loadingProfile}
-                className="bg-red-500 text-white px-3 py-1 rounded"
-              >
-                {loadingProfile ? (
-                  <p className="flex items-center gap-2">
-                    <span className="animate-spin h-6 w-6 border-2 mx-auto border-white border-t-transparent rounded-full" />
-                  </p>
-                ) : (
-                  "Delete"
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+              <View className="absolute right-2 top-1/2 z-40">
+                <ProfileVideoCommentReactionShare
+                  post={post}
+                  counts={counts}
+                  total={total_reaction}
+                  me={me}
+                  firstUser={firstUser}
+                  others={others}
+                  allUsers={allUsers}
+                  myReaction={myReaction}
+                  reactionList={reactionList}
+                  reactionLoading={reactionLoading}
+                  toggleReaction={toggleReaction}
+                  onLikeClick={onLikeClick}
+                  showReactions={showReactions}
+                  setShowReactions={setShowReactions}
+                  showEmojiPicker={showEmojiPicker}
+                  setShowEmojiPicker={setShowEmojiPicker}
+                  showUsersPopup={showUsersPopup}
+                  setShowUsersPopup={setShowUsersPopup}
+                  currentUser={currentUser}
+                  getColor={getColor}
+                  postComments={postComments}
+                  setPostComments={setPostComments}
+                  commentsByPost={commentsByPost}
+                  setCommentsByPost={setCommentsByPost}
+                  commentInputRef={commentInputRef}
+                  focusCommentInput={focusCommentInput}
+                  newComment={newComment}
+                  setNewComment={setNewComment}
+                  loading={loading}
+                  setLoading={setLoading}
+                  showEmoji={showEmoji}
+                  setShowEmoji={setShowEmoji}
+                  emojiList={emojiList}
+                  setEmojiList={setEmojiList}
+                  chats={chats}
+                  setPostIdModal={setPostIdModal}
+                  shares={shares}
+                  setShares={setShares}
+                  setMessageOpenShare={setMessageOpenShare}
+                  handleShare={handleShare}
+                  sending={sending}
+                  messageOpenShare={messageOpenShare}
+                  selectedChats={selectedChats}
+                  setSelectedChats={setSelectedChats}
+                  setSending={setSending}
+                  shareToChat={shareToChat}
+                  postIdModal={postIdModal}
+                  setOpen={setOpen}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+    </View>
   );
 }
