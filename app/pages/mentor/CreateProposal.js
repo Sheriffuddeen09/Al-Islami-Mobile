@@ -1,20 +1,20 @@
 
-import React, { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
-    View,
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    Modal,
+    Platform,
+    ScrollView,
     Text,
     TextInput,
     TouchableOpacity,
-    ScrollView,
-    ActivityIndicator,
-    Modal,
-    FlatList,
-    Alert,
-    Platform,
+    View,
 } from "react-native";
 
-import { Picker } from "@react-native-picker/picker";
+import { Picker } from "@expo/ui/community/picker";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 import countryList from "react-native-country-list";

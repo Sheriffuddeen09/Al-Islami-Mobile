@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@amplitude/analytics-react-native": "1.5.16",
+    "@expo/ui": "~56.0.26",
     "@expo/vector-icons": "^15.0.3",
     "@giphy/react-native-sdk": "5.0.1",
     "@jitsi/react-native-sdk": "^13.4.2",
