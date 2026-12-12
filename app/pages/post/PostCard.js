@@ -1,30 +1,29 @@
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { FontAwesome5, Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    View,
-    Text,
-    Image,
-    TouchableOpacity,
-    Pressable,
-    ScrollView,
-    Modal,
     ActivityIndicator,
     Alert,
-    Share,
+    Image,
     Linking,
-    TextInput,
+    Modal,
+    Pressable,
+    ScrollView,
+    Share,
+    Text,
+    TouchableOpacity,
+    View
 } from "react-native";
-import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
 
-import { useAuth } from "../../layout/AuthProvider";
 import api from "../../Api/axios";
+import { useAuth } from "../../layout/AuthProvider";
 
-import PostOptions from "./PostOption";
+import LiveViewer from "../../live/LiveViewer";
 import ImageGrid from "./ImageGrid";
 import { PostFeedIdModal } from "./PostFeedIdModal";
+import PostOptions from "./PostOption";
 import PostVideoCard from "./PostVideoCard";
-import LiveViewer from "../../live/LiveViewer";
 
 // Set this to the public URL of your Al-Islami website.
 const APP_URL = process.env.EXPO_PUBLIC_APP_URL || "https://your-domain.com";

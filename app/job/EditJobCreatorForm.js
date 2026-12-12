@@ -1,32 +1,32 @@
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-  View,
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
   Text,
   TextInput,
-  Pressable,
-  Image,
-  ScrollView,
-  Modal,
-  FlatList,
-  ActivityIndicator,
+  View,
 } from "react-native";
 
 import * as ImagePicker from "expo-image-picker";
 
 import {
-  Upload,
-  ChevronDown,
-  Search,
-  X,
-  Check,
   Building2,
+  Check,
+  ChevronDown,
   MapPin,
+  Search,
+  Upload,
+  X,
 } from "lucide-react-native";
 
 import Toast from "react-native-toast-message";
-import countryList from "react-native-country-picker-modal/lib/countryCodes";
+import countryList from "react-select-country-list";
 
 const API_URL =
   process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000";

@@ -1,25 +1,23 @@
 
 import { useEffect, useState } from "react";
 import {
-  View,
-  Text,
-  Pressable,
   ActivityIndicator,
-  ScrollView,
+  Pressable,
+  Text,
+  View
 } from "react-native";
 
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router/react-navigation";
 
-import api from "../../Api/axios";
-import CallModal from "../../components/meeting/CallModal";
-import Toast from "react-native-toast-message";
+import api from "../Api/axios";
+import CallModal from "../chat/chatbox/CallModal";
 
 import {
-  Clock,
-  PhoneOff,
-  Ban,
   AlertTriangle,
+  Ban,
+  Clock,
   Home,
+  PhoneOff,
 } from "lucide-react-native";
 
 export default function MeetingRoom({

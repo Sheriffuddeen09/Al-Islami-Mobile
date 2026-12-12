@@ -1,22 +1,25 @@
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-    View,
-    Text,
-    Image,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
-    Modal,
+    Image,
     Linking,
-    Share,
+    Modal,
     RefreshControl,
+    ScrollView,
+    Share,
     StatusBar,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
-import { useNavigation, useRoute } from "@react-navigation/native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
+import {
+    useNavigation,
+    useRoute,
+} from "expo-router/react-navigation";
 
 import api from "../Api/axios";
 import ApplyJobModal from "./ApplyJobModal";

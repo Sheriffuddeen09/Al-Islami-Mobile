@@ -1,5 +1,5 @@
 
-import React, {
+import {
     useCallback,
     useEffect,
     useRef,
@@ -7,13 +7,13 @@ import React, {
 } from "react";
 
 import {
-    View,
-    Text,
-    Pressable,
     ActivityIndicator,
     Modal,
+    Pressable,
     StatusBar,
+    Text,
     useWindowDimensions,
+    View,
 } from "react-native";
 
 import {
@@ -23,7 +23,7 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 
 import api from "../../Api/axios";
 

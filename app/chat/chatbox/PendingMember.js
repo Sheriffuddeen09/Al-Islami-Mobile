@@ -1,6 +1,21 @@
-import { Check, Loader2, X, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
-import { toast } from "react-hot-toast";
+
+import React, { useEffect, useState } from "react";
+import {
+  View,
+  Text,
+  Modal,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  Alert,
+} from "react-native";
+
+import {
+  Check,
+  X,
+  XCircle,
+} from "lucide-react-native";
+
 import api from "../../Api/axios";
 
 export default function PendingMembersModal({
@@ -8,221 +23,303 @@ export default function PendingMembersModal({
   isOpen,
   onClose,
   authUser,
-  pending,
+  pending = [],
   setPending,
 }) {
-  // ✅ separate loading state (FIX FOR YOUR BUG)
   const [loadingState, setLoadingState] = useState({
     userId: null,
-    action: null, // "approve" | "reject"
+    action: null,
   });
 
   const [isFetching, setIsFetching] = useState(false);
 
-  const isAdmin = authUser?.id && chat?.my_role === "admin";
+  const isAdmin = !!authUser?.id && chat?.my_role === "admin";
 
-    
-    const colors = [
-        "bg-red-400",
-        "bg-blue-400",
-        "bg-green-400",
-        "bg-purple-400",
-        "bg-pink-400",
-        "bg-yellow-400",
-        "bg-orange-400",
-        "bg-indigo-400",
-        "bg-teal-400",
-        "bg-cyan-400",
-        "bg-emerald-400",
-        "bg-lime-400",
-        "bg-amber-400",
-        "bg-rose-400",
-        "bg-fuchsia-400",
-        "bg-violet-400",
-        "bg-sky-400",
-        "bg-slate-400",
-        "bg-gray-400",
-        "bg-zinc-400",
-        "bg-stone-400",
-        "bg-neutral-400",
-        "bg-red-500",
-        "bg-blue-500",
-    ];
+  const colors = [
+    "#F87171",
+    "#60A5FA",
+    "#4ADE80",
+    "#C084FC",
+    "#F472B6",
+    "#FACC15",
+    "#FB923C",
+    "#818CF8",
+    "#2DD4BF",
+    "#22D3EE",
+    "#34D399",
+    "#A3E635",
+    "#FBBF24",
+    "#FB7185",
+    "#E879F9",
+    "#A78BFA",
+    "#38BDF8",
+    "#94A3B8",
+    "#9CA3AF",
+    "#A1A1AA",
+    "#A8A29E",
+    "#A3A3A3",
+    "#EF4444",
+    "#3B82F6",
+  ];
 
   const getColor = (name = "") => {
-    return colors[name.charCodeAt(0) % colors.length];
+    const index = name
+      ? name.charCodeAt(0) % colors.length
+      : 0;
+
+    return colors[index];
   };
 
-  const getInitial = (name = "") => name?.charAt(0).toUpperCase() || "?";
+  const getInitial = (name = "") =>
+    name?.charAt(0).toUpperCase() || "?";
 
-  // =========================
   // FETCH PENDING USERS
-  // =========================
   useEffect(() => {
     if (!isOpen || !chat?.id || !isAdmin) return;
+
+    let mounted = true;
 
     const fetchPending = async () => {
       try {
         setIsFetching(true);
 
-        const res = await api.get(`/api/groups/${chat.id}/pending-members`);
+        const res = await api.get(
+          `/api/groups/${chat.id}/pending-members`
+        );
 
-        setPending(res.data);
+        if (mounted) {
+          setPending(res.data);
+        }
       } catch (err) {
-        console.error(err);
-        toast.error("Failed to load requests");
+        console.error("Fetch pending members error:", err);
+
+        if (mounted) {
+          Alert.alert("Error", "Failed to load requests");
+        }
       } finally {
-        setIsFetching(false);
+        if (mounted) {
+          setIsFetching(false);
+        }
       }
     };
 
     fetchPending();
+
+    return () => {
+      mounted = false;
+    };
   }, [isOpen, chat?.id, isAdmin]);
 
-  // =========================
   // APPROVE MEMBER
-  // =========================
   const approve = async (userId) => {
     try {
-      setLoadingState({ userId, action: "approve" });
-
-      await api.post(`/api/groups/${chat.id}/approve-member`, {
-        user_id: userId,
+      setLoadingState({
+        userId,
+        action: "approve",
       });
 
-      setPending((prev) => prev.filter((u) => u.id !== userId));
-      toast.success("Member approved");
+      await api.post(
+        `/api/groups/${chat.id}/approve-member`,
+        {
+          user_id: userId,
+        }
+      );
+
+      setPending((prev) =>
+        prev.filter((u) => u.id !== userId)
+      );
+
+      Alert.alert("Success", "Member approved");
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to approve");
+      console.error("Approve member error:", err);
+      Alert.alert("Error", "Failed to approve");
     } finally {
-      setLoadingState({ userId: null, action: null });
+      setLoadingState({
+        userId: null,
+        action: null,
+      });
     }
   };
 
-  // =========================
   // REJECT MEMBER
-  // =========================
   const reject = async (userId) => {
     try {
-      setLoadingState({ userId, action: "reject" });
-
-      await api.post(`/api/groups/${chat.id}/reject-member`, {
-        user_id: userId,
+      setLoadingState({
+        userId,
+        action: "reject",
       });
 
-      setPending((prev) => prev.filter((u) => u.id !== userId));
-      toast.success("Member rejected");
+      await api.post(
+        `/api/groups/${chat.id}/reject-member`,
+        {
+          user_id: userId,
+        }
+      );
+
+      setPending((prev) =>
+        prev.filter((u) => u.id !== userId)
+      );
+
+      Alert.alert("Success", "Member rejected");
     } catch (err) {
-      console.error(err);
-      toast.error("Failed to reject");
+      console.error("Reject member error:", err);
+      Alert.alert("Error", "Failed to reject");
     } finally {
-      setLoadingState({ userId: null, action: null });
+      setLoadingState({
+        userId: null,
+        action: null,
+      });
     }
   };
 
-  if (!isOpen || !isAdmin) return null;
+  if (!isAdmin) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-md flex items-center justify-center z-50">
-      <div className="bg-white w-80 rounded-xl shadow-lg flex flex-col max-h-[500px]">
+    <Modal
+      visible={isOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View className="flex-1 bg-black/50 justify-center items-center px-5">
+        <View className="bg-white dark:bg-neutral-900 w-full max-w-sm rounded-2xl overflow-hidden max-h-[75%]">
 
-        {/* HEADER */}
-        <div className="flex justify-between items-center p-3 border-b">
-          <h2 className="font-semibold">
-            Pending Requests {isFetching ? "" : `(${pending.length})`}
-          </h2>
+          {/* HEADER */}
+          <View className="flex-row justify-between items-center p-4 border-b border-gray-200 dark:border-neutral-700">
+            <Text className="font-semibold text-base text-gray-900 dark:text-white">
+              Pending Requests{" "}
+              {!isFetching && `(${pending.length})`}
+            </Text>
 
-          <button onClick={onClose} className="p-1 hover:bg-gray-100 rounded">
-            <X size={18} />
-          </button>
-        </div>
+            <Pressable
+              onPress={onClose}
+              className="p-2 rounded-full"
+              hitSlop={8}
+            >
+              <X size={20} color="#6B7280" />
+            </Pressable>
+          </View>
 
-        {/* LIST */}
-        <div className="overflow-y-auto flex-1 p-2">
+          {/* LIST */}
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{ padding: 8 }}
+            showsVerticalScrollIndicator
+          >
+            {/* LOADING SKELETON */}
+            {isFetching ? (
+              Array.from({ length: 5 }).map((_, index) => (
+                <View
+                  key={index}
+                  className="flex-row items-center justify-between p-3"
+                >
+                  <View className="flex-row items-center gap-3">
+                    <View className="w-10 h-10 rounded-full bg-gray-300 dark:bg-neutral-700" />
 
-          {/* LOADING SKELETON */}
-          {isFetching ? (
-            Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between p-2 animate-pulse">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-gray-300 rounded-full"></div>
-                  <div className="w-24 h-3 bg-gray-300 rounded"></div>
-                </div>
-                <div className="flex gap-2">
-                  <div className="w-6 h-6 bg-gray-300 rounded"></div>
-                  <div className="w-6 h-6 bg-gray-300 rounded"></div>
-                </div>
-              </div>
-            ))
-          ) : pending.length === 0 ? (
-            <p className="text-center text-gray-400 py-6">
-              No pending requests
-            </p>
-          ) : (
-            pending.map((user) => (
-              <div
-                key={user.id}
-                className="flex items-center justify-between p-2 border-b"
-              >
-                {/* USER */}
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-10 h-10 rounded-full text-white flex items-center justify-center font-bold ${getColor(
-                      user.first_name
-                    )}`}
+                    <View className="w-24 h-3 rounded bg-gray-300 dark:bg-neutral-700" />
+                  </View>
+
+                  <ActivityIndicator
+                    size="small"
+                    color="#9CA3AF"
+                  />
+                </View>
+              ))
+            ) : pending.length === 0 ? (
+              <Text className="text-center text-gray-400 py-8">
+                No pending requests
+              </Text>
+            ) : (
+              pending.map((user) => {
+                const approving =
+                  loadingState.userId === user.id &&
+                  loadingState.action === "approve";
+
+                const rejecting =
+                  loadingState.userId === user.id &&
+                  loadingState.action === "reject";
+
+                const busy =
+                  loadingState.userId === user.id;
+
+                return (
+                  <View
+                    key={user.id}
+                    className="flex-row items-center justify-between p-3 border-b border-gray-100 dark:border-neutral-800"
                   >
-                    {getInitial(user.first_name)}
-                  </div>
+                    {/* USER */}
+                    <View className="flex-row items-center gap-3 flex-1">
+                      <View
+                        className="w-10 h-10 rounded-full items-center justify-center"
+                        style={{
+                          backgroundColor: getColor(
+                            user.first_name
+                          ),
+                        }}
+                      >
+                        <Text className="text-white font-bold text-base">
+                          {getInitial(user.first_name)}
+                        </Text>
+                      </View>
 
-                  <span className="text-sm">
-                    {user.first_name} {user.last_name}
-                  </span>
-                </div>
+                      <Text
+                        className="text-sm text-gray-800 dark:text-white flex-1"
+                        numberOfLines={1}
+                      >
+                        {user.first_name} {user.last_name}
+                      </Text>
+                    </View>
 
-                {/* ACTIONS */}
-                <div className="flex gap-2">
+                    {/* ACTIONS */}
+                    <View className="flex-row items-center gap-2">
 
-                  {/* APPROVE */}
-                  <button
-                    onClick={() => approve(user.id)}
-                    disabled={
-                      loadingState.userId === user.id &&
-                      loadingState.action === "approve"
-                    }
-                    className="p-1 px-2 text-xs bg-green-100 text-green-700 rounded hover:bg-green-200"
-                  >
-                    {loadingState.userId === user.id &&
-                    loadingState.action === "approve" ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Check size={14} />
-                    )}
-                  </button>
+                      {/* APPROVE */}
+                      <Pressable
+                        onPress={() => approve(user.id)}
+                        disabled={busy}
+                        className="p-2 rounded-lg bg-green-100"
+                      >
+                        {approving ? (
+                          <ActivityIndicator
+                            size="small"
+                            color="#15803D"
+                          />
+                        ) : (
+                          <Check
+                            size={17}
+                            color="#15803D"
+                          />
+                        )}
+                      </Pressable>
 
-                  {/* REJECT */}
-                  <button
-                    onClick={() => reject(user.id)}
-                    disabled={
-                      loadingState.userId === user.id &&
-                      loadingState.action === "reject"
-                    }
-                    className="p-1 px-2 text-xs bg-red-100 text-red-700 rounded hover:bg-red-200"
-                  >
-                    {loadingState.userId === user.id &&
-                    loadingState.action === "reject" ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <XCircle size={14} />
-                    )}
-                  </button>
+                      {/* REJECT */}
+                      <Pressable
+                        onPress={() => reject(user.id)}
+                        disabled={busy}
+                        className="p-2 rounded-lg bg-red-100"
+                      >
+                        {rejecting ? (
+                          <ActivityIndicator
+                            size="small"
+                            color="#B91C1C"
+                          />
+                        ) : (
+                          <XCircle
+                            size={17}
+                            color="#B91C1C"
+                          />
+                        )}
+                      </Pressable>
 
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
   );
 }

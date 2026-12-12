@@ -1,31 +1,30 @@
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
-    View,
-    Text,
-    Image,
-    ScrollView,
-    TouchableOpacity,
+    Alert,
     Modal,
     Pressable,
+    ScrollView,
     StatusBar,
-    Alert,
+    Text,
+    TouchableOpacity,
+    View
 } from "react-native";
 
-import { useNavigation, useRoute } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation, useRoute } from "expo-router/react-navigation";
 
 import { useAuth } from "./AuthProvider";
 import { useHeaderMenu } from "./HeaderMenuContext";
 
 import {
-    linkList,
     islamicApps,
+    linkList,
 } from "../pages/homepageComponent/LinkDataHeader";
 
-import SearchUser from "./SearchUser";
 import ChatPage from "../chat/chatbox/Chatpage";
+import SearchUser from "./SearchUser";
 
 import CreateAdvertisementModal from "../advertisement/CreateAdvertisementModal";
 import CreateJobModal from "../job/CreateJobModal";

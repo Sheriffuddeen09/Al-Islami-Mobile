@@ -1,26 +1,24 @@
 
-import React, { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
-    RefreshControl,
     Modal,
+    RefreshControl,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
 import {
-    Eye,
     Check,
-    X,
-    Loader2,
+    Eye,
+    X
 } from "lucide-react-native";
 
+import Toast from "react-native-toast-message";
 import api from "../Api/axios";
-import toast from "react-hot-toast";
-
 import JobProfileDetailsModal from "./JobProfileDetailsModal";
 
 export default function JobProfileApproval() {
@@ -32,6 +30,13 @@ export default function JobProfileApproval() {
 
     const [approveLoading, setApproveLoading] = useState(null);
     const [declineLoading, setDeclineLoading] = useState(null);
+
+    const showSuccess = (message) => {
+            Toast.show({
+              type: "success",
+              text1: message,
+            });
+          };
 
     const fetchProfiles = useCallback(async (isRefresh = false) => {
         try {
@@ -46,7 +51,7 @@ export default function JobProfileApproval() {
             setProfiles(Array.isArray(res.data) ? res.data : []);
         } catch (error) {
             console.error("Fetch profiles error:", error);
-            toast.error("Unable to fetch profiles.");
+            showSuccess.error("Unable to fetch profiles.");
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -76,10 +81,10 @@ export default function JobProfileApproval() {
             await api.post(`/api/admin/job-profiles/${id}/approve`);
 
             removeProfile(id);
-            toast.success("Profile approved.");
+            showSuccess.success("Profile approved.");
         } catch (error) {
             console.error("Approve profile error:", error);
-            toast.error("Unable to approve profile.");
+            showSuccess.error("Unable to approve profile.");
         } finally {
             setApproveLoading(null);
         }
@@ -92,10 +97,10 @@ export default function JobProfileApproval() {
             await api.post(`/api/admin/job-profiles/${id}/decline`);
 
             removeProfile(id);
-            toast.success("Profile declined.");
+            showSuccess.success("Profile declined.");
         } catch (error) {
             console.error("Decline profile error:", error);
-            toast.error("Unable to decline profile.");
+            showSuccess.error("Unable to decline profile.");
         } finally {
             setDeclineLoading(null);
         }

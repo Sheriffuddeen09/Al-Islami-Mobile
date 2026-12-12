@@ -1,19 +1,19 @@
 
-import React, { useEffect, useState, useCallback } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
+import { useCallback, useEffect, useState } from "react";
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
     Alert,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
-import { useNavigation } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
 
 import api from "../../Api/axios";
-import StudentFriendCard from "./StudentFriendCard";
 import SidebarLeft from "./SidebarLeft";
+import StudentFriendCard from "./StudentFriendCard";
 
 export default function StudentFriend({
     students = [],

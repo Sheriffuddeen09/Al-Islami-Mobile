@@ -1,23 +1,23 @@
 
-import React, {
-    useState,
+import {
+    useCallback,
     useEffect,
     useRef,
-    useCallback,
+    useState,
 } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    Image,
-    TouchableOpacity,
-    Pressable,
     Animated,
+    Image,
     Linking,
+    Pressable,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 
 import { Ionicons } from "@expo/vector-icons";
 
@@ -25,8 +25,8 @@ import api from "../../Api/axios";
 
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
-import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
+import utc from "dayjs/plugin/utc";
 
 dayjs.extend(relativeTime);
 dayjs.extend(utc);

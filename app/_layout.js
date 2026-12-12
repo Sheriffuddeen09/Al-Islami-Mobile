@@ -4,13 +4,13 @@ import { Stack } from "expo-router";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import AuthProvider from "../src/layout/AuthProvider";
-import { CartProvider } from "../src/pages/sales/cart/CartContext";
-import { WishlistProvider } from "../src/pages/sales/cart/WishlistContext";
-import { HeaderMenuProvider } from "../src/layout/HeaderMenuContext";
+import AuthProvider from "../app/layout/AuthProvider";
+import { CartProvider } from "../app/pages/sales/cart/CartContext";
+import { WishlistProvider } from "../app/pages/sales/cart/WishlistContext";
+import { HeaderMenuProvider } from "../app/layout/HeaderMenuContext";
 
 // Shared application state
-import AppStateProviderWrapper from "../src/context/AppStateProviderWrapper";
+import AppStateProviderWrapper from "../app/context/AppStateProviderWrapper";
 
 const queryClient = new QueryClient({
     defaultOptions: {

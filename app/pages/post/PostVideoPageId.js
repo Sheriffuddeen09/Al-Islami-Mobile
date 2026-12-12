@@ -1,38 +1,37 @@
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
 } from "react";
 
 import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  ScrollView,
-  Modal,
-  ActivityIndicator,
-  TextInput,
-  Alert,
-  Linking,
-  Share,
-  PanResponder,
-  StatusBar,
-  useWindowDimensions,
+    ActivityIndicator,
+    Alert,
+    Image,
+    Linking,
+    Modal,
+    PanResponder,
+    Pressable,
+    ScrollView,
+    Share,
+    StatusBar,
+    Text,
+    useWindowDimensions,
+    View
 } from "react-native";
 
-import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
-import { useRoute, useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation, useRoute } from "expo-router/react-navigation";
 import { useVideoPlayer, VideoView } from "expo-video";
 
 import api from "../../Api/axios";
+import { useAuth } from "../../layout/AuthProvider";
 import PostComment from "./PostComment";
 import PostCommentInput from "./PostCommentInput";
 import PostOptionsId from "./PostOptionId";
-import { useAuth } from "../../layout/AuthProvider";
 
 const REACTIONS = ["❤️", "👍", "😂", "😮", "😢", "🔥"];
 

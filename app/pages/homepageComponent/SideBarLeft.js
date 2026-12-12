@@ -1,25 +1,24 @@
 
-import React, { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
-    Modal,
-    Linking,
     Alert,
-    ActivityIndicator,
+    Linking,
+    Modal,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View
 } from "react-native";
 
-import { useNavigation } from "@react-navigation/native";
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
 
-import { linkList, islamicApps } from "./LinkData";
+import { islamicApps, linkList } from "./LinkData";
 
-import JobProfileModal from "../../job/JobProfileModal";
 import CreateAdvertisementModal from "../../advertisement/CreateAdvertisementModal";
 import CreateJobModal from "../../job/CreateJobModal";
+import JobProfileModal from "../../job/JobProfileModal";
 import CreatePostHome from "../post/CreatePostHome";
 
 import { useAuth } from "../../layout/AuthProvider";

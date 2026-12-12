@@ -6,7 +6,7 @@ import {
   Pressable,
 } from "react-native";
 import { Bell } from "lucide-react-native";
-import api from "../../Api/axios";
+import api from "../Api/axios";
 
 export default function NotificationBell({ onPress }) {
   const [count, setCount] = useState(0);

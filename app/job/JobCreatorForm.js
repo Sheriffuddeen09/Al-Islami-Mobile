@@ -1,33 +1,33 @@
 
-import React, { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import {
-  View,
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
   Text,
   TextInput,
-  Pressable,
-  Image,
-  ScrollView,
-  Modal,
-  FlatList,
-  ActivityIndicator,
+  View,
 } from "react-native";
 
 import {
-  Upload,
   Building2,
-  MapPin,
-  Users,
-  Compass,
   ChevronDown,
+  Compass,
+  MapPin,
   Search,
+  Upload,
+  Users,
   X,
 } from "lucide-react-native";
 
 import * as ImagePicker from "expo-image-picker";
 import Toast from "react-native-toast-message";
+import countryList from "react-select-country-list";
 
-import countriesData from "world-countries";
 
 export default function JobCreatorForm({
   onSubmit,
@@ -46,11 +46,12 @@ export default function JobCreatorForm({
   const [countrySearch, setCountrySearch] = useState("");
   const [showSizes, setShowSizes] = useState(false);
 
-  const countries = useMemo(() => {
-    return countriesData
-      .map((country) => country.name.common)
-      .sort((a, b) => a.localeCompare(b));
-  }, []);
+  const countries = countryList
+    .map((country) => ({
+      label: country[0],
+      value: country[1],
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   const filteredCountries = useMemo(() => {
     const query = countrySearch.toLowerCase().trim();

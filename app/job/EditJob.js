@@ -1,15 +1,15 @@
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  ScrollView,
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
 } from "react-native";
 
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -17,17 +17,17 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 import {
+  ArrowLeft,
   Briefcase,
-  MapPin,
   Calendar,
   CreditCard,
   FileText,
+  MapPin,
   Save,
-  ArrowLeft,
 } from "lucide-react-native";
 
 import Toast from "react-native-toast-message";
-import api from "../../Api/axios";
+import api from "../Api/axios";
 
 const initialForm = {
   title: "",

@@ -1,22 +1,21 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 
 import {
-    View,
-    Text,
+    ActivityIndicator,
     Modal,
     ScrollView,
+    Text,
     TouchableOpacity,
-    ActivityIndicator,
+    View,
 } from "react-native";
 
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 
+import Toast from "react-native-toast-message";
 import api from "../Api/axios";
-import toast from "react-hot-toast";
-
-import JobFinderForm from "./JobFinderForm";
 import JobCreatorForm from "./JobCreatorForm";
+import JobFinderForm from "./JobFinderForm";
 
 export default function JobProfileModal({
     show,
@@ -36,6 +35,13 @@ export default function JobProfileModal({
         onClose();
     };
 
+    const showSuccess = (message) => {
+        Toast.show({
+          type: "success",
+          text1: message,
+        });
+      };
+      
     const onSubmit = async (formData) => {
         try {
             setLoading(true);
@@ -51,7 +57,7 @@ export default function JobProfileModal({
                 }
             );
 
-            toast.success("Profile created successfully.");
+            showSuccess.success("Profile created successfully.");
 
             await fetchJobProfile();
 
@@ -65,9 +71,9 @@ export default function JobProfileModal({
 
             if (error.response?.status === 422) {
                 setErrors(error.response.data.errors || {});
-                toast.error("Please correct the highlighted fields.");
+                showSuccess.error("Please correct the highlighted fields.");
             } else {
-                toast.error("Something went wrong.");
+                showSuccess.error("Something went wrong.");
             }
         } finally {
             setLoading(false);

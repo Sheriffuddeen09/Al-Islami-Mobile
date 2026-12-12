@@ -1,14 +1,14 @@
 
-import React, { useEffect, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { useRoute } from "expo-router/react-navigation";
+import { useEffect, useState } from "react";
 import {
-    View,
-    Text,
-    TouchableOpacity,
     ActivityIndicator,
     Alert,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
-import { useRoute } from "@react-navigation/native";
-import { Ionicons } from "@expo/vector-icons";
 import api from "../../Api/axios";
 
 export default function StudentAdded({

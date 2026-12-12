@@ -1,6 +1,6 @@
 
 import { useEffect, useRef, useState } from "react";
-import { initEcho } from "../../echo";
+import echo from "../../services/echo";
 import { useAuth } from "../../layout/AuthProvider";
 
 export function useTyping(chatId) {
@@ -19,7 +19,7 @@ export function useTyping(chatId) {
     let channel;
 
     try {
-      echo = initEcho();
+      echo = echo();
 
       if (!echo) return;
 

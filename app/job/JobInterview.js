@@ -1,14 +1,14 @@
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
     Linking,
+    ScrollView,
     StatusBar,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
 import {
@@ -16,7 +16,9 @@ import {
     MaterialCommunityIcons,
 } from "@expo/vector-icons";
 
-import { useRoute } from "@react-navigation/native";
+import {
+    useRoute,
+} from "expo-router/react-navigation";
 
 import api from "../Api/axios";
 

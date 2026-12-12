@@ -1,25 +1,25 @@
 
-import React, { useMemo, useState } from "react";
-import {
-  View,
-  Text,
-  Image,
-  ScrollView,
-  Pressable,
-  Modal,
-  ActivityIndicator,
-  Linking,
-  Share,
-} from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Clipboard from "expo-clipboard";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
+import { useMemo, useState } from "react";
+import {
+    ActivityIndicator,
+    Image,
+    Linking,
+    Modal,
+    Pressable,
+    ScrollView,
+    Share,
+    Text,
+    View,
+} from "react-native";
 
 import api from "../../Api/axios";
 
 import ImageFlex from "../../pages/post/ImageFlex";
-import { PostCommentInput } from "../../pages/post/PostCommentInput";
 import PostComment from "../../pages/post/PostComment";
+import { PostCommentInput } from "../../pages/post/PostCommentInput";
 import PostOptionsId from "../../pages/post/PostOptionId";
 import VideoPreviewModalPreview from "../../pages/post/VideoPreviewModalProfile";
 

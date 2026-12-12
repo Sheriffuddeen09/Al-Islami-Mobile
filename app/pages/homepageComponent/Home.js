@@ -1,8 +1,6 @@
 
 import React from "react";
-import { View } from "react-native";
-
-import SingleHeader from "../../layout/SingleHeader";
+import { View } from "react-native"; 
 import PostFeed from "../post/PostFeed";
 
 export default function HomePage({
@@ -151,98 +149,6 @@ export default function HomePage({
 }) {
     return (
         <View className="flex-1 bg-white dark:bg-black">
-
-            <SingleHeader
-                handleMessageOpen={handleMessageOpen}
-                messageOpen={messageOpen}
-                unreadCount={unreadCount}
-                setUnreadCount={setUnreadCount}
-                friendCount={friendCount}
-                setFriendCount={setFriendCount}
-                homeCount={homeCount}
-                setHomeCount={setHomeCount}
-                videoCount={videoCount}
-                setVideoCount={setVideoCount}
-                fetchUnreadCount={fetchUnreadCount}
-                handleMessageClick={handleMessageClick}
-                handleFriendClick={handleFriendClick}
-                handleHomeClick={handleHomeClick}
-                handleVideoClick={handleVideoClick}
-                handleNotification={handleNotification}
-                unreadNotification={unreadNotification}
-                setUnreadNotification={setUnreadNotification}
-                setMessageOpen={setMessageOpen}
-                activeChat={activeChat}
-                setActiveChat={setActiveChat}
-                chats={chats}
-                setChats={setChats}
-                handleMessageOpenHeader={handleMessageOpenHeader}
-                messagesMap={messagesMap}
-                setMessagesMap={setMessagesMap}
-                setUiMode={setUiMode}
-                uiMode={uiMode}
-                togglePopup={togglePopup}
-                showSettings={showSettings}
-                setShowSettings={setShowSettings}
-                setMessages={setMessages}
-                setCallMode={setCallMode}
-                callMode={callMode}
-                setIncomingCall={setIncomingCall}
-                incomingCall={incomingCall}
-                setMeetingData={setMeetingData}
-                meetingData={meetingData}
-                jobProfile={jobProfile}
-                setJobProfile={setJobProfile}
-                fetchJobProfile={fetchJobProfile}
-                handlePostCreated={handlePostCreated}
-                show={show}
-                setShow={setShow}
-                showSuccessModal={showSuccessModal}
-                setShowSuccessModal={setShowSuccessModal}
-                showAdvertisement={showAdvertisement}
-                setShowAdvertisement={setShowAdvertisement}
-                showJobCreate={showJobCreate}
-                setShowJobCreate={setShowJobCreate}
-                handleReelClick={handleReelClick}
-                reelCount={reelCount}
-                reelUsers={reelUsers}
-                openUserReels={openUserReels}
-                sending={sending}
-                setSending={setSending}
-                closeViewer={closeViewer}
-                nextReel={nextReel}
-                previousReel={previousReel}
-                selectedReel={selectedReel}
-                selectedUser={selectedUser}
-                markReelViewed={markReelViewed}
-                open={open}
-                setOpen={setOpen}
-                openReport={openReport}
-                setOpenReport={setOpenReport}
-                showImagePicker={showImagePicker}
-                setShowImagePicker={setShowImagePicker}
-                messageOpenShare={messageOpenShare}
-                setMessageOpenShare={setMessageOpenShare}
-                shares={shares}
-                setShares={setShares}
-                setMyReels={setMyReels}
-                setReelUsers={setReelUsers}
-                selectedReelIndex={selectedReelIndex}
-                selectedUserIndex={selectedUserIndex}
-                setMediaIndex={setMediaIndex}
-                mediaIndex={mediaIndex}
-                setProgress={setProgress}
-                progress={progress}
-                setMessage={setMessage}
-                message={message}
-                setReaction={setReaction}
-                reaction={reaction}
-                setShowOptions={setShowOptions}
-                showOptions={showOptions}
-                fetchChats={fetchChats}
-                loadingChats={loadingChats}
-            />
-
             <View className="flex-1">
                 <PostFeed
                     posts={posts}

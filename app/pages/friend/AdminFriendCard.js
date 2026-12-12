@@ -1,16 +1,15 @@
 
-import React from "react";
 
 import {
-    View,
-    Text,
-    TouchableOpacity,
     ActivityIndicator,
     Alert,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
-import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
 
 import api from "../../Api/axios";
 import { useAuth } from "../../layout/AuthProvider";

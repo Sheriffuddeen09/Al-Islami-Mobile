@@ -1,17 +1,17 @@
-import React, {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import ThemeLoader from "../layout/ThemeLoader";
-import api from "../Api/axios";
-import { useAuth } from "../layout/AuthProvider";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+} from "react";
+import api from "../Api/axios";
 import RealtimeListener from "../components/RealtimeListener";
-import { decryptMessage } from "../utils/decryptMessage";
+import { useAuth } from "../layout/AuthProvider";
+import ThemeLoader from "../layout/ThemeLoader";
+import { decryptMessage } from "../utils/encryption";
 
 const AppStateContext = createContext(null);
 

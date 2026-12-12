@@ -1,17 +1,17 @@
 
-import React, { useState } from "react";
+import { useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
-    Modal,
     ActivityIndicator,
+    Modal,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 
 import api from "../../Api/axios";
 

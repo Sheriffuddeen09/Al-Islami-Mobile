@@ -1,22 +1,22 @@
 
-import React, { useEffect, useState } from "react";
-import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
-    Modal,
-    Linking,
-    Alert,
-} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { linkList, islamicApps } from "../homepageComponent/LinkData";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
+import { useEffect, useState } from "react";
+import {
+    Alert,
+    Linking,
+    Modal,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
+} from "react-native";
 import { useAuth } from "../../layout/AuthProvider";
+import { islamicApps, linkList } from "../homepageComponent/LinkData";
 
-import JobProfileModal from "../../job/JobProfileModal";
 import CreateAdvertisementModal from "../../advertisement/CreateAdvertisementModal";
 import CreateJobModal from "../../job/CreateJobModal";
+import JobProfileModal from "../../job/JobProfileModal";
 import CreatePostHome from "../post/CreatePostHome";
 
 export default function SidebarLeft({

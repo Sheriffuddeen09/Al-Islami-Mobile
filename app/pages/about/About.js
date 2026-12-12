@@ -1,16 +1,16 @@
 
-import React, { useEffect, useState } from "react";
-import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
-    Pressable,
-    StatusBar,
-    Dimensions,
-} from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
+import { useEffect, useState } from "react";
+import {
+    Dimensions,
+    Pressable,
+    ScrollView,
+    StatusBar,
+    Text,
+    TouchableOpacity,
+    View,
+} from "react-native";
 import FeatureSlider from "./FeatureSlider";
 
 const { width } = Dimensions.get("window");

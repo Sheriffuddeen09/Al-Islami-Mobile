@@ -1,20 +1,20 @@
 
-import React, {
+import {
     createContext,
-    useState,
-    useEffect,
-    useContext,
     useCallback,
+    useContext,
+    useEffect,
+    useState,
 } from "react";
 
 import {
-    View,
-    Text,
     ActivityIndicator,
+    Text,
+    View,
 } from "react-native";
 
+import { useNavigation, useRoute } from "expo-router/react-navigation";
 import api from "../Api/axios";
-import { useNavigation, useRoute } from "@react-navigation/native";
 
 const AuthContext = createContext(null);
 

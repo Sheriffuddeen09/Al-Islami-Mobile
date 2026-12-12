@@ -1,5 +1,5 @@
 
-import React, {
+import {
     useCallback,
     useEffect,
     useMemo,
@@ -8,33 +8,32 @@ import React, {
 } from "react";
 
 import {
-    View,
-    Text,
+    ActivityIndicator,
+    FlatList,
     Image,
+    KeyboardAvoidingView,
+    Linking,
+    Modal,
+    Platform,
     Pressable,
     ScrollView,
-    FlatList,
-    Modal,
-    ActivityIndicator,
-    Linking,
     Share,
-    KeyboardAvoidingView,
-    Platform,
-    Alert,
+    Text,
+    View
 } from "react-native";
 
-import { Ionicons, FontAwesome } from "@expo/vector-icons";
+import { FontAwesome, Ionicons } from "@expo/vector-icons";
 
-import { useRoute, useNavigation } from "@react-navigation/native";
+import { useNavigation, useRoute } from "expo-router/react-navigation";
 
 import api from "../../Api/axios";
 
-import PostComment from "./PostComment";
-import ReplyImageSlider from "./ReplyImageSlider";
 import { useAuth } from "../../layout/AuthProvider";
+import ImageFlex from "./ImageFlex";
+import PostComment from "./PostComment";
 import { PostCommentInput } from "./PostCommentInput";
 import PostOptionsId from "./PostOptionId";
-import ImageFlex from "./ImageFlex";
+import ReplyImageSlider from "./ReplyImageSlider";
 
 // --------------------------------------------------
 // SERVER URL

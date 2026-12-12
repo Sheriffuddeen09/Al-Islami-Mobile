@@ -1,23 +1,22 @@
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
-    View,
+    ActivityIndicator,
+    Image,
+    Keyboard,
+    Modal,
+    ScrollView,
+    StatusBar,
     Text,
     TextInput,
     TouchableOpacity,
-    Image,
-    ScrollView,
-    Modal,
-    ActivityIndicator,
-    Pressable,
-    StatusBar,
-    Keyboard,
+    View
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 
 import api from "../Api/axios";
 

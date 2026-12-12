@@ -8,7 +8,7 @@ import {
     Alert,
 } from "react-native";
 
-import { useRoute } from "@react-navigation/native";
+import { useRoute } from "expo-router/react-navigation";
 import { Ionicons } from "@expo/vector-icons";
 
 import api from "../../Api/axios";

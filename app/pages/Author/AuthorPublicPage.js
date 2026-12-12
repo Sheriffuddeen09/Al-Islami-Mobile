@@ -1,20 +1,19 @@
 
-import React, { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ImageBackground,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
     Alert,
+    ImageBackground,
     Linking,
     RefreshControl,
-    Pressable,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View
 } from "react-native";
 
-import { useNavigation, useRoute } from "@react-navigation/native";
+import { useNavigation, useRoute } from "expo-router/react-navigation";
 
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 

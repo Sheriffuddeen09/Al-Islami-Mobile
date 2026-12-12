@@ -1,40 +1,36 @@
 
-import React, {
+import {
     useCallback,
     useEffect,
-    useRef,
-    useState,
+    useState
 } from "react";
 
 import {
-    View,
-    Text,
-    Image,
-    TouchableOpacity,
-    ScrollView,
-    Modal,
     ActivityIndicator,
     Alert,
-    Linking,
+    Modal,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import Slider from "@react-native-community/slider";
 import * as FileSystem from "expo-file-system/legacy";
 import * as MediaLibrary from "expo-media-library";
-import Slider from "@react-native-community/slider";
 import {
     useVideoPlayer,
     VideoView,
 } from "expo-video";
 
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 import { useAuth } from "../../layout/AuthProvider";
-import api from "../../Api/axios";
 
+import DownloadImageFlex from "./DownloadImageFlex";
 import ImageGridLibrary from "./ImageGridLibrary";
 import ImageGridLibraryPreview from "./ImageGridLibraryPreview";
-import DownloadImageFlex from "./DownloadImageFlex";
 
 const API_URL = "http://127.0.0.1:8000";
 

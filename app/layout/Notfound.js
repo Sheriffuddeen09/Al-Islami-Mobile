@@ -1,15 +1,15 @@
 
-import React, { useEffect } from "react";
+import { useEffect } from "react";
 
 import {
-    View,
+    StatusBar,
     Text,
     TouchableOpacity,
-    StatusBar,
+    View,
 } from "react-native";
 
-import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
 
 export default function NotFound() {
     const navigation = useNavigation();

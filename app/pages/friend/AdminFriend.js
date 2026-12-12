@@ -1,21 +1,21 @@
 
-import React, { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
     RefreshControl,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
-import { useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
+import { useNavigation } from "expo-router/react-navigation";
 
 import api from "../../Api/axios";
-import SidebarLeft from "./SidebarLeft";
 import AdminFriendCard from "./AdminFriendCard";
+import SidebarLeft from "./SidebarLeft";
 
 export default function AdminFriend({
     admins = [],
