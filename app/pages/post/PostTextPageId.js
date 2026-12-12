@@ -1,25 +1,25 @@
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FontAwesome5, Ionicons } from "@expo/vector-icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  ScrollView,
-  Modal,
-  ActivityIndicator,
-  Linking,
-  Share,
-  KeyboardAvoidingView,
-  Platform,
+    ActivityIndicator,
+    Image,
+    KeyboardAvoidingView,
+    Linking,
+    Modal,
+    Platform,
+    Pressable,
+    ScrollView,
+    Share,
+    Text,
+    View,
 } from "react-native";
-import { Ionicons, FontAwesome5 } from "@expo/vector-icons";
 
 import api from "../../Api/axios";
+import { useAuth } from "../../layout/AuthProvider";
 import PostComment from "./PostComment";
 import { PostCommentInput } from "./PostCommentInput";
 import PostOptionsId from "./PostOptionId";
-import { useAuth } from "../../layout/AuthProvider";
 
 export default function PostTextPageId({
   image,
@@ -574,7 +574,7 @@ export default function PostTextPageId({
               </Pressable>
 
               <Image
-                source={require("../../../../assets/favicon.png")}
+                source={require("../../../assets/favicon.png")}
                 className="w-10 h-10 rounded-full"
                 resizeMode="contain"
               />

@@ -12,11 +12,14 @@
   },
   "dependencies": {
     "@amplitude/analytics-react-native": "1.5.16",
+    "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo/ui": "~56.0.26",
     "@expo/vector-icons": "^15.0.3",
     "@giphy/react-native-sdk": "5.0.1",
     "@jitsi/react-native-sdk": "^13.4.2",
     "@livekit/react-native": "^3.2.0",
+    "@livekit/react-native-expo-plugin": "^1.2.0",
+    "@livekit/react-native-webrtc": "^150.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-clipboard/clipboard": "1.16.3",
     "@react-native-community/datetimepicker": "9.1.0",
@@ -30,6 +33,7 @@
     "@tanstack/react-query": "^5.108.7",
     "axios": "^1.21.1",
     "babel-preset-expo": "~56.0.0",
+    "country-list": "^2.4.1",
     "expo": "~56.0.24",
     "expo-audio": "~56.0.13",
     "expo-clipboard": "~56.0.4",
@@ -43,6 +47,7 @@
     "expo-image-manipulator": "~56.0.26",
     "expo-image-picker": "~56.0.25",
     "expo-linking": "~56.0.19",
+    "expo-media-library": "~56.0.11",
     "expo-print": "~56.0.4",
     "expo-router": "~56.2.22",
     "expo-secure-store": "~56.0.4",
@@ -91,6 +96,7 @@
     "react-native-worklets-core": "https://github.com/jitsi/react-native-worklets-core.git#fad63bad3229041d8b28b1ffce11499df81c6ecd",
     "react-select-country-list": "^2.2.4",
     "reselect": "5.2.0",
+    "rn-emoji-keyboard": "^1.7.0",
     "tailwindcss": "^3.4.19"
   },
   "devDependencies": {

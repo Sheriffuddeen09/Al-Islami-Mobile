@@ -1,35 +1,35 @@
 
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
 } from "react";
 
 import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  ScrollView,
-  FlatList,
-  Modal,
-  ActivityIndicator,
-  PanResponder,
-  Linking,
-  Share,
-  Platform,
-  KeyboardAvoidingView,
+    ActivityIndicator,
+    FlatList,
+    Image,
+    KeyboardAvoidingView,
+    Linking,
+    Modal,
+    PanResponder,
+    Platform,
+    Pressable,
+    ScrollView,
+    Share,
+    Text,
+    View,
 } from "react-native";
 
-import { useVideoPlayer, VideoView } from "expo-video";
+import { FontAwesome, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
-import { Ionicons, FontAwesome, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useVideoPlayer, VideoView } from "expo-video";
 
 import api from "../../Api/axios";
-import PostComment from "./PostComment";
 import { useAuth } from "../../layout/AuthProvider";
+import PostComment from "./PostComment";
 import { PostCommentInput } from "./PostCommentInput";
 import PostOptionsId from "./PostOptionId";
 
@@ -1471,7 +1471,7 @@ export default function PostReelPageId({
           </Pressable>
 
           <Image
-            source={require("../../../../assets/favicon.png")}
+            source={require("../../../assets/favicon.png")}
             className="w-10 h-10 rounded-full bg-white ml-3"
             resizeMode="contain"
           />

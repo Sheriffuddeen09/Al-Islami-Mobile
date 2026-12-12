@@ -1,26 +1,26 @@
 
 import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
 } from "react";
 
 import {
-    ActivityIndicator,
-    Alert,
-    Image,
-    Linking,
-    Modal,
-    PanResponder,
-    Pressable,
-    ScrollView,
-    Share,
-    StatusBar,
-    Text,
-    useWindowDimensions,
-    View
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Modal,
+  PanResponder,
+  Pressable,
+  ScrollView,
+  Share,
+  StatusBar,
+  Text,
+  useWindowDimensions,
+  View
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
@@ -1297,7 +1297,7 @@ export default function PostVideoPageId({
           </Pressable>
 
           <Image
-            source={require("../../../../assets/favicon.png")}
+            source={require("../../../assets/favicon.png")}
             className="w-10 h-10 rounded-full bg-white"
             resizeMode="contain"
           />

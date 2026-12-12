@@ -17,7 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import countryList from "react-select-country-list";
-import api from "../Api/axios";
+import api from "../../Api/axios";
 
 // --------------------------------------------------
 // Reusable native select modal

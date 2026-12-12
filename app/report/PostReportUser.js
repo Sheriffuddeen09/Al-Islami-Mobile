@@ -1,29 +1,28 @@
 
-import React, { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
-    View,
-    Text,
-    ScrollView,
-    TouchableOpacity,
     ActivityIndicator,
     Image,
     RefreshControl,
+    ScrollView,
+    Text,
+    TouchableOpacity,
+    View,
 } from "react-native";
 
-import { Video } from "expo-av";
+import { VideoView, useVideoPlayer } from "expo-video";
 
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import {
-    FileText,
-    User,
-    Calendar,
     AlertCircle,
-    MessageSquare,
-    Image as ImageIcon,
     ArrowLeft,
+    Calendar,
+    FileText,
     Film,
+    Image as ImageIcon,
+    MessageSquare
 } from "lucide-react-native";
 
 import api from "../Api/axios";
@@ -206,6 +205,10 @@ const PostReportUser = () => {
     // MEDIA ITEM
     // --------------------------------
 
+    const player = useVideoPlayer(videoUrl, (player) => {
+        player.loop = false;
+        });
+
     const renderMedia = (item) => {
 
         const mediaUrl = getMediaUrl(item);
@@ -231,15 +234,14 @@ const PostReportUser = () => {
 
                 {item.type === "video" && (
 
-                    <Video
-                        source={{ uri: mediaUrl }}
-                        className="h-64 w-full bg-black"
-                        useNativeControls
-                        resizeMode="contain"
-                        shouldPlay={false}
-                        isLooping={false}
+                     
+                    <VideoView
+                    className="h-64 w-full bg-black"
+                    player={player}
+                    style={{ width: "100%", height: 250 }}
+                    contentFit="contain"
+                    nativeControls
                     />
-
                 )}
 
             </View>
@@ -539,15 +541,14 @@ const PostReportUser = () => {
 
                                         </View>
 
-                                        <Video
-                                            source={{ uri: singleVideoUrl }}
+                                        <VideoView
                                             className="h-80 w-full overflow-hidden rounded-xl bg-black"
-                                            useNativeControls
-                                            resizeMode="contain"
-                                            shouldPlay={false}
-                                            isLooping={false}
-                                        />
-
+                                            player={player}
+                                            style={{ width: "100%", height: 250 }}
+                                            contentFit="contain"
+                                            nativeControls
+                                            />
+                                             
                                     </View>
 
                                 ) : null}

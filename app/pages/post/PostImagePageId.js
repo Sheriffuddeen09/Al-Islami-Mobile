@@ -35,9 +35,7 @@ import { PostCommentInput } from "./PostCommentInput";
 import PostOptionsId from "./PostOptionId";
 import ReplyImageSlider from "./ReplyImageSlider";
 
-// --------------------------------------------------
-// SERVER URL
-// --------------------------------------------------
+ 
 
 const getServerBaseUrl = () => {
     const baseURL = api.defaults.baseURL || "http://127.0.0.1:8000";
@@ -1187,7 +1185,7 @@ export default function PostImagePageId({
 
                 <Pressable onPress={goBack}>
                     <Image
-                        source={require("../../../../assets/favicon.png")}
+                        source={require("../../../assets/favicon.png")}
                         className="h-10 w-10 rounded-full bg-white"
                         resizeMode="contain"
                     />

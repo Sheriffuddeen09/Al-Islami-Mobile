@@ -8,7 +8,7 @@ import AuthProvider from "../app/layout/AuthProvider";
 import { CartProvider } from "../app/pages/sales/cart/CartContext";
 import { WishlistProvider } from "../app/pages/sales/cart/WishlistContext";
 import { HeaderMenuProvider } from "../app/layout/HeaderMenuContext";
-
+import { registerGlobals } from "@livekit/react-native";
 // Shared application state
 import AppStateProviderWrapper from "../app/context/AppStateProviderWrapper";
 
@@ -20,7 +20,7 @@ const queryClient = new QueryClient({
         },
     },
 });
-
+// registerGlobals();
 export default function RootLayout() {
     return (
         <QueryClientProvider client={queryClient}>

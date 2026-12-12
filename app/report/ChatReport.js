@@ -22,7 +22,7 @@ import {
     AlertCircle,
 } from "lucide-react-native";
 
-import api from "../../Api/axios";
+import api from "../Api/axios";
 
 export default function ChatReport() {
     const [reports, setReports] = useState([]);

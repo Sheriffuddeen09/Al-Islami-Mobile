@@ -1,21 +1,19 @@
-
-import React, { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  ScrollView,
-  Modal,
-  ActivityIndicator,
-  Alert,
-} from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
+import { useState } from "react";
+import {
+  Alert,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
 import api from "../../Api/axios";
 import imagePost from "../post/image/image.jpg";
-import ImageCrop from "./util/ImageCrop";
 import CreateReelModal from "./CreateReelModal";
+import ImageCrop from "./util/ImageCrop";
 import VideoTrimModal from "./VideoTrimModal";
 
 const MAX_VIDEO_SIZE = 50 * 1024 * 1024;

@@ -13,7 +13,7 @@ import {
 
 import { Ionicons } from "@expo/vector-icons";
 
-import api from "../Api/axios";
+import api from "../../../Api/axios";
 
 export default function ReportPost() {
 

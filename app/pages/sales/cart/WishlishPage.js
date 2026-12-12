@@ -1,20 +1,20 @@
 
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
-  View,
-  Text,
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
-  ActivityIndicator,
+  Text,
+  View,
 } from "react-native";
 
 import { Ionicons } from "@expo/vector-icons";
 
 import api from "../../../Api/axios";
-import WishlistDelete from "./WishlistDelete";
 import CheckoutModal from "./CheckoutPage";
+import WishlistDelete from "./WishlishDelete";
 
 const symbols = {
   USD: "$",

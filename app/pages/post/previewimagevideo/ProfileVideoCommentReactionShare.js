@@ -1,9 +1,5 @@
-import React, { useState } from "react";
-import EmojiPicker from "emoji-picker-react";
-import { Link } from "react-router-dom";
-import {
-  MessageCircle,
-} from "lucide-react";
+import { Link } from "expo-router";
+import EmojiPicker from "rn-emoji-keyboard";
 export default function ProfileVideoCommentReactionShare({
   chats,
     post,
@@ -429,7 +425,7 @@ commentsByPost,
               {allUsers.map((user) => (
                 <Link
                   key={user.id}
-                  to={`/profile/${user.id}`}
+                  href={`/profile/${user.id}`}
                   className="
                     flex
                     items-center
